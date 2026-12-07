@@ -1,0 +1,2205 @@
+[
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "subscription_start",
+    "user_text": "I want to subscribe",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_start",
+      "prev_intent": "alayon_general_assistant",
+      "current_intent": "subscription_start"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_general_assistant",
+      "current": "subscription_start",
+      "next": "subscription_start"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "account_outstanding",
+    "user_text": "Pa Check ulit kung may utang pa ako",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "account_outstanding",
+      "prev_intent": "alayon_help",
+      "current_intent": "account_outstanding"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "account_outstanding",
+      "next": "account_outstanding"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "alayon_help",
+    "user_text": "Alayon help",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "alayon_help",
+      "prev_intent": "subscription_status",
+      "current_intent": "alayon_help"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_status",
+      "current": "alayon_help",
+      "next": "alayon_help"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_opt_out",
+    "user_text": "Unsubscribe ko bi",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_opt_out",
+      "prev_intent": "subscription_terms",
+      "current_intent": "subscription_opt_out"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_terms",
+      "current": "subscription_opt_out",
+      "next": "subscription_opt_out"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "alayon_help",
+    "user_text": "Alayon Help",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "alayon_help",
+      "prev_intent": "subscription_status",
+      "current_intent": "alayon_help"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_status",
+      "current": "alayon_help",
+      "next": "alayon_help"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "subscription_start",
+    "user_text": "Alayon Subscribe",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_start",
+      "prev_intent": "alayon_help",
+      "current_intent": "subscription_start"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "subscription_start",
+      "next": "subscription_start"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_status",
+    "user_text": "Check subscription status",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_status",
+      "prev_intent": "alayon_help",
+      "current_intent": "subscription_status"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "subscription_status",
+      "next": "subscription_status"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "subscription_start",
+    "user_text": "Can I check the subscription terms?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_start",
+      "prev_intent": "alayon_help",
+      "current_intent": "subscription_start"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "subscription_start",
+      "next": "subscription_start"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "subscription_terms",
+    "user_text": "Can I check the subscription terms?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_terms",
+      "prev_intent": "alayon_help",
+      "current_intent": "subscription_terms"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "subscription_terms",
+      "next": "subscription_terms"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_opt_out",
+    "user_text": "Yes Confirm",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "exact"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_opt_out",
+      "prev_intent": "subscription_opt_out",
+      "current_intent": "subscription_opt_out"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_opt_out",
+      "current": "subscription_opt_out",
+      "next": "subscription_opt_out"
+    },
+    "match": {
+      "prev": {
+        "mode": "exact"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_opt_out",
+    "user_text": "Yes Confirm",
+    "response_text": "We are sad to let you go, but revisit us anytime at Alayon. Just text Alayon Help.",
+    "context_text": "Customer Confirm Unsubscribing and Cancel their Subscription.",
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_opt_out",
+      "prev_intent": "subscription_opt_out",
+      "current_intent": "subscription_opt_out"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_opt_out",
+      "current": "subscription_opt_out",
+      "next": "subscription_opt_out"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_start",
+    "user_text": "Okay unsaun man pag subscribe?",
+    "response_text": null,
+    "context_text": "Customer Ask on How to Subscribe to Alayon Service.",
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_start",
+      "prev_intent": "subscription_status",
+      "current_intent": "subscription_start"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_status",
+      "current": "subscription_start",
+      "next": "subscription_start"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_start",
+    "user_text": "Okay unsaun man pag subscribe?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_start",
+      "prev_intent": "subscription_opt_out",
+      "current_intent": "subscription_start"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_opt_out",
+      "current": "subscription_start",
+      "next": "subscription_start"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "general",
+    "dialect": "english",
+    "intent": "subscription_status",
+    "user_text": "Check Subscription Status",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "galoan_status",
+      "prev_intent": "alayon_help",
+      "current_intent": "subscription_status"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "subscription_status",
+      "next": "galoan_status"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "tagalog",
+    "intent": "product_information",
+    "user_text": "Tag pera an refill?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "product_information",
+      "prev_intent": "alayon_help",
+      "current_intent": "product_information"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "alayon_help",
+      "current": "product_information",
+      "next": "product_information"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "subscription",
+    "dialect": "english",
+    "intent": "subscription_confirm",
+    "user_text": "Continue",
+    "response_text": null,
+    "context_text": null,
+    "quality": 0.9,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "subscription_confirm",
+      "prev_intent": "subscription_terms",
+      "current_intent": "subscription_confirm"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "subscription_terms",
+      "current": "subscription_confirm",
+      "next": "subscription_confirm"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "account_outstanding",
+    "user_text": "Check my account outstanding",
+    "response_text": null,
+    "context_text": null,
+    "quality": 0.9,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "account_outstanding",
+      "prev_intent": "account_summary",
+      "current_intent": "account_outstanding"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "account_summary",
+      "current": "account_outstanding",
+      "next": "account_outstanding"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "alayon_help",
+    "user_text": "Alayon Help",
+    "response_text": "It seems like we don't have any specific information about your account at the moment. Could you provide me with your contact number or any other details so I can assist you better? If you're looking to refill your container, make a payment, or have any other inquiry, please let me know and I'll be happy to help!",
+    "context_text": null,
+    "quality": 0.9,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "alayon_help",
+      "prev_intent": "account_outstanding",
+      "current_intent": "alayon_help"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "account_outstanding",
+      "current": "alayon_help",
+      "next": "alayon_help"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "alayon_help",
+    "user_text": "Alayon Help",
+    "response_text": null,
+    "context_text": null,
+    "quality": 0.8,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "match": {
+        "next": {
+          "mode": "any"
+        },
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        }
+      },
+      "next_intent": "alayon_help",
+      "prev_intent": "account_summary",
+      "current_intent": "alayon_help"
+    },
+    "transitions": {
+      "prevKey": "prev_intent",
+      "currentKey": "current_intent",
+      "nextKey": "next_intent",
+      "prev": "account_summary",
+      "current": "alayon_help",
+      "next": "alayon_help"
+    },
+    "match": {
+      "prev": {
+        "mode": "any"
+      },
+      "current": {
+        "mode": "exact"
+      },
+      "next": {
+        "mode": "any"
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "next_delivery",
+    "user_text": "Kailan po ang next delivery namin?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "next_delivery",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "next_delivery",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "next_delivery",
+    "user_text": "When is my next delivery?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "next_delivery",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "next_delivery",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "next_delivery",
+    "user_text": "Kailan darating ang tubig namin?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "next_delivery",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "next_delivery",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "next_delivery",
+    "user_text": "San-o an sunod nga delivery?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "next_delivery",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "next_delivery",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "next_delivery",
+    "user_text": "Anong araw po ang susunod na deliver ng galon?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "next_delivery",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "next_delivery",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_status",
+    "user_text": "Nasaan na po ang order ko?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_status",
+    "user_text": "Where is my order?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_status",
+    "user_text": "Ano na status ng order ko RF-20261205-0001?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_status",
+    "user_text": "Na-deliver na ba yung order namin?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_status",
+    "user_text": "Hain na an akon order?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_start",
+    "user_text": "Order po ako ng tubig",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_start",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_start",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_start",
+    "user_text": "Pa-refill po ng 3 galon",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_start",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_start",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_start",
+    "user_text": "I want to order water",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_start",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_start",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_start",
+    "user_text": "Magpapa-deliver po ako ng 2 round",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_start",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_start",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_start",
+    "user_text": "Pa-order hin tubig",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_start",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_start",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Oo, ituloy na po ang order na 2 galon",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_create",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_create",
+    "user_text": "Yes, place the order for 3 gallons",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_create",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Sige po, confirm ko na ang order",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_create",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Go na po, i-deliver nyo bukas ang 2 slim",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_create",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Oo, padara na an 2 ka galon",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_create",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_cancel",
+    "user_text": "Pa-cancel po ng order ko",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_cancel",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_cancel",
+    "user_text": "Cancel my order please",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_cancel",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_cancel",
+    "user_text": "Huwag na po ituloy ang order",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_cancel",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_cancel",
+    "user_text": "I-cancel ko po yung RF-20261205-0001",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_cancel",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_history",
+    "user_text": "Ano-ano po ang mga order ko?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_history",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_history",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_history",
+    "user_text": "Show my recent orders",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_history",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_history",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_history",
+    "user_text": "May pending po ba akong order?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_history",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_history",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_history",
+    "user_text": "Ilan na order namin ngayong buwan?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_history",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "order_history",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "containers",
+    "dialect": "taglish",
+    "intent": "account_container_status",
+    "user_text": "Ilan pa po ang galon na hawak namin?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_container_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_container_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "containers",
+    "dialect": "english",
+    "intent": "account_container_status",
+    "user_text": "How many of your containers do I have?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_container_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_container_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "containers",
+    "dialect": "english",
+    "intent": "account_container_status",
+    "user_text": "Pira pa an galon nga akon gin-hulam?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_container_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_container_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "containers",
+    "dialect": "taglish",
+    "intent": "account_container_status",
+    "user_text": "Ilang galon pa ang hindi pa naibabalik?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_container_status",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_container_status",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "catalog",
+    "dialect": "taglish",
+    "intent": "payment_methods",
+    "user_text": "Anong payment methods po ang tinatanggap nyo?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "payment_methods",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "payment_methods",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "catalog",
+    "dialect": "english",
+    "intent": "payment_methods",
+    "user_text": "Can I pay with GCash?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "payment_methods",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "payment_methods",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "catalog",
+    "dialect": "taglish",
+    "intent": "payment_methods",
+    "user_text": "Pwede po ba Maya?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "payment_methods",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "payment_methods",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "catalog",
+    "dialect": "taglish",
+    "intent": "payment_methods",
+    "user_text": "Paano po magbayad?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "payment_methods",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "payment_methods",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "taglish",
+    "intent": "account_summary",
+    "user_text": "Magkano na po ang utang ko?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_summary",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_summary",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "english",
+    "intent": "account_summary",
+    "user_text": "What is my balance?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_summary",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_summary",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "taglish",
+    "intent": "account_summary",
+    "user_text": "Pakita po ng account ko",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_summary",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_summary",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "account",
+    "dialect": "taglish",
+    "intent": "account_summary",
+    "user_text": "May balanse pa ba ako?",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "account_summary",
+      "prev_intent": "alayon_general_assistant",
+      "next_intent": "account_summary",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Order po ulit ako ng 4 galon na round, deliver bukas",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "order_cancel",
+      "next_intent": "order_create",
+      "note": "repeat order after a finished order/cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Mag-order po ulit kami ng 2 slim, padeliver bukas",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "order_cancel",
+      "next_intent": "order_create",
+      "note": "repeat order after a finished order/cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Pa-order ulit po ng 3 galon, same address",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "order_cancel",
+      "next_intent": "order_create",
+      "note": "repeat order after a finished order/cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "english",
+    "intent": "order_create",
+    "user_text": "I would like to order again, 5 round gallons tomorrow",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "order_cancel",
+      "next_intent": "order_create",
+      "note": "repeat order after a finished order/cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  },
+  {
+    "kind": "promoted",
+    "scope": "orders",
+    "dialect": "taglish",
+    "intent": "order_create",
+    "user_text": "Order ulit hin 2 ka galon, padara buwas",
+    "response_text": null,
+    "context_text": null,
+    "quality": 1,
+    "is_active": true,
+    "source": "manual",
+    "metadata": {
+      "data_source": "pos",
+      "current_intent": "order_create",
+      "prev_intent": "order_cancel",
+      "next_intent": "order_create",
+      "note": "repeat order after a finished order/cancel",
+      "match": {
+        "prev": {
+          "mode": "any"
+        },
+        "current": {
+          "mode": "exact"
+        },
+        "next": {
+          "mode": "any"
+        }
+      }
+    }
+  }
+]

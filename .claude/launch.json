@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "studio",
+      "url": "http://localhost:3100",
+      "port": 3100
+    },
+    {
+      "name": "web-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["web/server.js"],
+      "port": 3100
+    }
+  ]
+}

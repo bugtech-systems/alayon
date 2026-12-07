@@ -1,0 +1,43 @@
+import { Router } from 'express';
+import { healthRouter } from './health.js';
+import { modelsRouter } from './models.js';
+import { chatRouter } from './chat.js';
+import { sessionsRouter } from './sessions.js';
+import { messagesRouter } from './messages.js';
+import { intentsRouter } from './intents.js';
+import { trainingRouter } from './training.js';
+import { settingsRouter } from './settings.js';
+import { analyticsRouter } from './analytics.js';
+import { catalogRouter } from './catalog.js';
+import { toolsRouter } from './tools.js';
+import { ragRouter } from './rag.js';
+import { customersRouter } from './customers.js';
+import { playgroundRouter } from './playground.js';
+import agentRouter from './agent.js';
+import { learningRouter } from './learning.js';
+import { loopReportsRouter } from './loopReports.js';
+import { scenariosRouter } from './scenarios.js';
+import { storesRouter } from './stores.js';
+
+export const apiRouter = Router();
+
+apiRouter.use(healthRouter);
+apiRouter.use(modelsRouter);
+apiRouter.use(chatRouter);
+apiRouter.use(sessionsRouter);
+apiRouter.use(messagesRouter);
+apiRouter.use(intentsRouter);
+apiRouter.use(trainingRouter);
+apiRouter.use(settingsRouter);
+apiRouter.use(analyticsRouter);
+apiRouter.use(catalogRouter);
+apiRouter.use(toolsRouter);
+apiRouter.use(ragRouter);
+apiRouter.use(customersRouter);
+apiRouter.use(playgroundRouter);
+apiRouter.use(learningRouter);
+apiRouter.use(loopReportsRouter);
+apiRouter.use(scenariosRouter);
+apiRouter.use(storesRouter);
+
+apiRouter.use('/agent', agentRouter);

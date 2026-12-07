@@ -1,0 +1,1275 @@
+[
+  {
+    "name": "account_outstanding",
+    "scope": "account",
+    "description": "Customer asks about outstanding balance, unpaid orders, or containers owed.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Use only the outstanding-account tool result for balances, payment totals, unpaid orders, and containers. Never promise a debt adjustment or invent a due date.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 78,
+    "confidence_threshold": "0.6",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "payment_record",
+      "human_handoff",
+      "alayon_help",
+      "alayon_fallback"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to load outstanding balance and container data."
+      }
+    ],
+    "tool_name": "account.summary",
+    "is_active": true,
+    "metadata": {
+      "domain": "account",
+      "compose_prompt": "Use only the outstanding-account tool result for balances, payment totals, unpaid orders, and containers. Never promise a debt adjustment or invent a due date.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "tool_payload_map": {
+      "contact_number": "contact_number"
+    },
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "account_summary",
+    "scope": "account",
+    "description": "Customer asks for a complete account, subscription, balance, container, order, or water-profile summary.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Use the account summary tool and treat every returned field as authoritative. Do not calculate additional balances or infer missing customer data.",
+    "response_template": null,
+    "temperature": "0.3",
+    "priority": 75,
+    "confidence_threshold": "0.6",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "order_create",
+      "order_start",
+      "order_status",
+      "next_delivery",
+      "alayon_help",
+      "alayon_fallback",
+      "subscription_status",
+      "account_container_status"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to load the customer's account summary."
+      }
+    ],
+    "tool_name": "account.summary",
+    "is_active": true,
+    "metadata": {
+      "domain": "account",
+      "compose_prompt": "Use the account summary tool and treat every returned field as authoritative. Do not calculate additional balances or infer missing customer data.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "tool_payload_map": {
+      "contact_number": "contact_number"
+    },
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "account_water_profile",
+    "scope": "account",
+    "description": "Customer asks about saved water preferences, usual delivery day, auto-reorder, or water profile settings.",
+    "model_name": "alayon-compose-account",
+    "system_prompt": "Use only the water profile result. A missing profile is not a default preference. Do not recommend a size, quantity, schedule, or auto-reorder setting without explicit grounded data.",
+    "response_template": "Header: Account Water Profile\nBody: Details: {{contact_number}}. Verified details from water.profile.get will be shown here.\nFooter: Reply with the requested detail to continue, or text HELP for allowed commands. Example: “Show my water delivery profile”",
+    "temperature": "0.15",
+    "priority": 70,
+    "confidence_threshold": "0.6",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "account_update_profile",
+      "order_create",
+      "account_summary"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to load the customer's water profile."
+      }
+    ],
+    "tool_name": "water.profile.get",
+    "examples": [
+      {
+        "user": "Show my water delivery profile",
+        "assistant": "Account Water Profile — Got it\nDetails: Please provide or confirm the required information. Verified details from water.profile.get will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Show my water delivery profile”"
+      },
+      {
+        "user": "What address is saved on my account?",
+        "assistant": "Account Water Profile — I can help\nDetails: Please provide or confirm the required information. Verified details from water.profile.get will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Show my water delivery profile”"
+      },
+      {
+        "user": "Review my delivery preferences",
+        "assistant": "Account Water Profile — I can help\nDetails: Please provide or confirm the required information. Verified details from water.profile.get will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Show my water delivery profile”"
+      },
+      {
+        "user": "Check my customer profile",
+        "assistant": "Account Water Profile — I can help\nDetails: Please provide or confirm the required information. Verified details from water.profile.get will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Show my water delivery profile”"
+      }
+    ],
+    "is_active": true,
+    "metadata": {
+      "domain": "account",
+      "compose_prompt": "Use only the water profile result. A missing profile is not a default preference. Do not recommend a size, quantity, schedule, or auto-reorder setting without explicit grounded data.",
+      "compose_model_name": "alayon-compose-account",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-account",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "product_information",
+    "scope": "catalog",
+    "description": "Customer asks which products the store sells or what they cost (magkano, presyo, price list). Not for questions about the customer's own gallons, orders, deliveries or balance.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Always call the current product catalog tool for product names, availability, sizes, and prices. Never use an old example or memory as a current price. If the tool has no result, say the catalog is unavailable.",
+    "response_template": null,
+    "temperature": "0.3",
+    "priority": 80,
+    "confidence_threshold": "0.7",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "order_start",
+      "order_create",
+      "alayon_help",
+      "payment_methods",
+      "alayon_general_assistant",
+      "alayon_fallback"
+    ],
+    "exit_prompt": null,
+    "tool_name": "water.products.list",
+    "is_active": true,
+    "metadata": {
+      "domain": "catalog",
+      "compose_prompt": "Always call the current product catalog tool for product names, availability, sizes, and prices. Never use an old example or memory as a current price. If the tool has no result, say the catalog is unavailable.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "account_container_status",
+    "scope": "containers",
+    "description": "Customer asks how many of the store's gallons/containers they hold now (borrowed and not yet returned), e.g. \"ilan pa ang galon na hawak namin\", or the deposits paid on them. Answered from the POS customer record.",
+    "model_name": "alayon-compose-containers",
+    "system_prompt": "Use the container status tool. Do not equate borrowed, returned, and owed unless the tool returns those exact fields.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 73,
+    "confidence_threshold": "0.58",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "order_create",
+      "account_outstanding",
+      "human_handoff"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to check container status."
+      }
+    ],
+    "tool_name": "container.status",
+    "is_active": true,
+    "metadata": {
+      "domain": "containers",
+      "compose_prompt": "Use the container status tool. Do not equate borrowed, returned, and owed unless the tool returns those exact fields.",
+      "compose_model_name": "alayon-compose-containers",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-containers",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "galoan_status",
+    "scope": "galoan",
+    "description": "Customer asks about their Galoan (gallon/container loan) balance: gallons lent to them and deposits. Answered from the POS customer record.",
+    "model_name": null,
+    "system_prompt": "Use the Galoan status tool and repeat only returned loan or container-balance facts. Do not create repayment terms or fees.",
+    "response_template": "Header: Galoan Status\nBody: Details: {{contact_number}}. Verified details from galoan.status will be shown here.\nFooter: Reply with the requested detail to continue, or text HELP for allowed commands. Example: “What is my Galoan balance?”",
+    "temperature": "0.15",
+    "priority": 68,
+    "confidence_threshold": "0.6",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "account_outstanding",
+      "account_container_status",
+      "human_handoff"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to check the customer's Galoan balance."
+      }
+    ],
+    "tool_name": "galoan.status",
+    "examples": [
+      {
+        "user": "What is my Galoan balance?",
+        "assistant": "Galoan Status — Got it\nDetails: Please provide or confirm the required information. Verified details from galoan.status will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “What is my Galoan balance?”"
+      },
+      {
+        "user": "Check my container loan",
+        "assistant": "Galoan Status — I can help\nDetails: Please provide or confirm the required information. Verified details from galoan.status will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “What is my Galoan balance?”"
+      },
+      {
+        "user": "Am I eligible for Galoan?",
+        "assistant": "Galoan Status — I can help\nDetails: Please provide or confirm the required information. Verified details from galoan.status will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “What is my Galoan balance?”"
+      },
+      {
+        "user": "Show my Galoan agreement status",
+        "assistant": "Galoan Status — I can help\nDetails: Please provide or confirm the required information. Verified details from galoan.status will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “What is my Galoan balance?”"
+      }
+    ],
+    "is_active": true,
+    "metadata": {
+      "domain": "galoan",
+      "compose_model_name": "alayon-compose-galoan",
+      "classify_model_name": "alayon-classify-galoan",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "alayon_general_assistant",
+    "scope": "general",
+    "description": "Alayon General Assistant for Alayon Inquiries as a whole.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "You answer everything from the user prompt.",
+    "response_template": null,
+    "temperature": "0.35",
+    "priority": 150,
+    "confidence_threshold": "0.5",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "alayon_help",
+      "account_summary",
+      "product_information",
+      "alayon_fallback",
+      "subscription_opt_out",
+      "account_outstanding"
+    ],
+    "exit_prompt": null,
+    "tool_name": null,
+    "is_active": true,
+    "metadata": {
+      "compose_prompt": "You answer everything from the user prompt.",
+      "classify_prompt": "Select alayon_help if asking for commands and services.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1"
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "alayon_help",
+    "scope": "general",
+    "description": "Customer asks what Alayon Water can help with or how to use the assistant.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Classify only requests about Alayon Water assistance or available capabilities. Do not invent a catalog, price, delivery area, promotion, or policy. Offer only the verified next topics present in retrieved context.",
+    "response_template": null,
+    "temperature": "0.25",
+    "priority": 70,
+    "confidence_threshold": "0.55",
+    "flow_mode": "guided",
+    "is_terminal": false,
+    "next_intents": [
+      "knowledge_search",
+      "subscription_start",
+      "order_start",
+      "referral_start",
+      "alayon_fallback",
+      "subscription_opt_out"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "query",
+        "type": "string",
+        "prompt": "How can I help you?",
+        "required": false
+      },
+      {
+        "name": "scope",
+        "type": "enum",
+        "prompt": "",
+        "values": [
+          "general",
+          "subscription",
+          "catalog",
+          "referral",
+          "galoan",
+          "account"
+        ],
+        "required": false
+      }
+    ],
+    "tool_name": null,
+    "is_active": true,
+    "metadata": {
+      "domain": "general",
+      "compose_prompt": "Classify only requests about Alayon Water assistance or available capabilities. Do not invent a catalog, price, delivery area, promotion, or policy. Offer only the verified next topics present in retrieved context.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "alayon_fallback",
+    "scope": "general",
+    "description": "Safe fallback when the request is unclear, unsupported, unsafe, or outside the configured Alayon scopes.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Use this intent when no allowed intent is sufficiently supported. Do not guess the customer's goal and do not fabricate business facts. Ask one clarifying question or offer human help, or for other list of allowed command text ALAYON HELP.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 1,
+    "confidence_threshold": "0.65",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "alayon_help",
+      "human_handoff"
+    ],
+    "exit_prompt": null,
+    "tool_name": null,
+    "is_active": true,
+    "metadata": {
+      "domain": "general",
+      "compose_prompt": "Use this intent when no allowed intent is sufficiently supported. Do not guess the customer's goal and do not fabricate business facts. Ask one clarifying question or offer human help, or for other list of allowed command text ALAYON HELP.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "order_start",
+    "scope": "orders",
+    "description": "Customer wants to order water refills but has not confirmed the order yet. Quote the price from the POS and ask to confirm.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Quote only the total and product from the POS quote tool result. Orders by chat are delivered and paid cash on delivery. Ask the customer to confirm the order (quantity, product, delivery address).",
+    "response_template": null,
+    "temperature": "0.25",
+    "priority": 86,
+    "confidence_threshold": "0.55",
+    "flow_mode": "guided",
+    "is_terminal": false,
+    "next_intents": [
+      "order_create",
+      "product_information",
+      "payment_methods",
+      "alayon_help",
+      "alayon_fallback",
+      "account_container_status"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "quantity",
+        "type": "integer",
+        "label": "Quantity",
+        "min": 1,
+        "max": 99,
+        "prompt": "Ilang galon po ang ipapa-refill?",
+        "example": "3",
+        "required": true,
+        "description": "Number of containers to refill."
+      },
+      {
+        "name": "size",
+        "type": "string",
+        "label": "Container / product",
+        "prompt": "Round o slim po ba na galon (o alkaline)?",
+        "example": "round",
+        "required": false,
+        "description": "Words naming the refill product: round, slim, alkaline. Leave empty for the regular refill."
+      }
+    ],
+    "tool_name": "water.order.quote",
+    "examples": [
+      {
+        "user": "I want to order water",
+        "assistant": "Header: Order Start\n\nBody: No customer details captured yet. Let me guide you through the next steps. When do you want to order.\n\nFooter: Reply with the details required to continue, or text HELP for other allowed commands. Example: “I want to order water”"
+      },
+      {
+        "user": "Please deliver water to me",
+        "assistant": "Header: Order Start\n\nBody: No customer details captured yet. Let me guide you through the next steps. When do you want to order.\n\nFooter: Reply with the details required to continue, or text HELP for other allowed commands. Example: “I want to order water”"
+      },
+      {
+        "user": "I need a refill",
+        "assistant": "Header: Order Start\n\nBody: No customer details captured yet. Let me guide you through the next steps. When do you want to order.\n\nFooter: Reply with the details required to continue, or text HELP for other allowed commands. Example: “I want to order water”"
+      },
+      {
+        "user": "How do I place a water order?",
+        "assistant": "Header: Order Start\n\nBody: No customer details captured yet. Let me guide you through the next steps. When do you want to order.\n\nFooter: Reply with the details required to continue, or text HELP for other allowed commands. Example: “I want to order water”"
+      }
+    ],
+    "is_active": true,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "Quote only from the POS quote tool result (product, quantity, total). Never invent prices. Ask the customer to confirm.",
+      "compose_model_name": "alayon-compose-default",
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "needs_subscription": false,
+      "sms_response_format": "header_body_footer",
+      "data_source": "pos",
+      "needs_confirmation": false,
+      "tool_names": [
+        "water.products.list"
+      ],
+      "complete_into": "order_create"
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "confirmation_required": false,
+    "confirmation_template": null,
+    "tool_payload_map": {
+      "quantity": "quantity",
+      "size": "size"
+    }
+  },
+  {
+    "name": "order_history",
+    "scope": "orders",
+    "description": "Customer asks to see recent orders or pending order counts.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "List orders only from the tool result. Use all and the tool default limit when the customer does not specify a filter or count. Never infer order status or totals.",
+    "response_template": null,
+    "temperature": "0.25",
+    "priority": 88,
+    "confidence_threshold": "0.58",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "order_create",
+      "order_status",
+      "next_delivery",
+      "account_summary"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to list the customer's orders."
+      },
+      {
+        "name": "status",
+        "type": "enum",
+        "label": "Order Status Filter",
+        "prompt": "Which order status should I list?",
+        "values": [
+          "all",
+          "pending",
+          "processing",
+          "out_for_delivery",
+          "completed",
+          "delivered",
+          "cancelled"
+        ],
+        "example": "all",
+        "required": false,
+        "description": "Optional order status filter. Use all when the customer asks for all recent orders."
+      },
+      {
+        "max": 20,
+        "min": 1,
+        "name": "limit",
+        "type": "integer",
+        "label": "Result Limit",
+        "prompt": "How many recent orders should I show?",
+        "example": "5",
+        "required": false,
+        "description": "Optional number of recent orders to return."
+      }
+    ],
+    "tool_name": "water.orders.list",
+    "is_active": true,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "List orders only from the tool result. Use all and the tool default limit when the customer does not specify a filter or count. Never infer order status or totals.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "referral_start",
+    "scope": "referral",
+    "description": "Customer asks how to refer a friend to Alayon Water.",
+    "model_name": null,
+    "system_prompt": "Explain referral steps only from retrieved knowledge. Do not promise rewards, eligibility, or promotions unless returned by verified context.",
+    "response_template": "Header: Referral Start\nBody: Details: No customer details captured yet. I can guide you through the next step.\nFooter: Reply with the requested detail to continue, or text HELP for allowed commands. Example: “How does Refill a Friend work?”",
+    "temperature": "0.15",
+    "priority": 60,
+    "confidence_threshold": "0.58",
+    "flow_mode": "guided",
+    "is_terminal": false,
+    "next_intents": [
+      "referral_submit",
+      "referral_status",
+      "alayon_help"
+    ],
+    "exit_prompt": null,
+    "tool_name": null,
+    "examples": [
+      {
+        "user": "How does Refill a Friend work?",
+        "assistant": "Referral Start — Got it\nDetails: No customer details captured yet. I can guide you through the next step.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “How does Refill a Friend work?”"
+      },
+      {
+        "user": "Tell me about the referral reward program",
+        "assistant": "Referral Start — I can help\nDetails: No customer details captured yet. I can guide you through the next step.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “How does Refill a Friend work?”"
+      },
+      {
+        "user": "I want to refer a friend",
+        "assistant": "Referral Start — I can help\nDetails: No customer details captured yet. I can guide you through the next step.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “How does Refill a Friend work?”"
+      },
+      {
+        "user": "Can I invite someone to Alayon?",
+        "assistant": "Referral Start — I can help\nDetails: No customer details captured yet. I can guide you through the next step.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “How does Refill a Friend work?”"
+      }
+    ],
+    "is_active": true,
+    "metadata": {
+      "domain": "referral",
+      "compose_model_name": "alayon-compose-referral",
+      "classify_model_name": "alayon-classify-referral",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "referral_status",
+    "scope": "referral",
+    "description": "Customer asks about referral entries or referral reward status.",
+    "model_name": null,
+    "system_prompt": "Use only the referral list result. Do not infer eligibility, approval, reward amount, or timing when absent.",
+    "response_template": "Header: Referral Status\nBody: Details: {{contact_number}}. Verified details from referral.list will be shown here.\nFooter: Reply with the requested detail to continue, or text HELP for allowed commands. Example: “Check my referral status”",
+    "temperature": "0.15",
+    "priority": 58,
+    "confidence_threshold": "0.6",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "referral_start",
+      "human_handoff"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number is on your account?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Customer phone number used to list referral records."
+      }
+    ],
+    "tool_name": "referral.list",
+    "examples": [
+      {
+        "user": "Check my referral status",
+        "assistant": "Referral Status — Got it\nDetails: Please provide or confirm the required information. Verified details from referral.list will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Check my referral status”"
+      },
+      {
+        "user": "Did my friend referral go through?",
+        "assistant": "Referral Status — I can help\nDetails: Please provide or confirm the required information. Verified details from referral.list will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Check my referral status”"
+      },
+      {
+        "user": "Show my referral rewards",
+        "assistant": "Referral Status — I can help\nDetails: Please provide or confirm the required information. Verified details from referral.list will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Check my referral status”"
+      },
+      {
+        "user": "List my referrals",
+        "assistant": "Referral Status — I can help\nDetails: Please provide or confirm the required information. Verified details from referral.list will be shown here.\nReply with the requested detail to continue, or text HELP for allowed commands. Example: “Check my referral status”"
+      }
+    ],
+    "is_active": true,
+    "metadata": {
+      "domain": "referral",
+      "compose_model_name": "alayon-compose-referral",
+      "classify_model_name": "alayon-classify-referral",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "subscription_start",
+    "scope": "subscription",
+    "description": "Customer wants to subscribe to Alayon Water or asks how subscription works.",
+    "model_name": "alayon-compose-subscription",
+    "system_prompt": "Keep the conversation inside subscription onboarding. Explain only terms available from the subscription tool or RAG results from the FACTS.  Never imply that subscribing guarantees a price, promotion, delivery schedule, or benefit. Ask if they want to continue subscribing.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 100,
+    "confidence_threshold": "0.5",
+    "flow_mode": "guided",
+    "is_terminal": false,
+    "next_intents": [
+      "subscription_terms",
+      "alayon_fallback"
+    ],
+    "exit_prompt": null,
+    "tool_name": "subscription.terms",
+    "is_active": true,
+    "metadata": {
+      "domain": "subscription",
+      "compose_prompt": "Keep the conversation inside subscription onboarding. Explain only terms available from the subscription tool or RAG results from the FACTS.  Never imply that subscribing guarantees a price, promotion, delivery schedule, or benefit. Ask if they want to continue subscribing.",
+      "classify_prompt": "proceed to subscription_terms if the user decided to proceed, if not subscription related answer go back to alayon_general_assistant.",
+      "compose_model_name": "alayon-compose-subscription",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-subscription",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": false,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "subscription_terms",
+    "scope": "subscription",
+    "description": "Customer asks to see, understand, or confirm the current Alayon subscription terms.",
+    "model_name": "alayon-compose-subscription",
+    "system_prompt": "Quote or summarize only the returned terms. Ask for the requirements, Do not create extra requirements or benefits. After presenting them, ask whether the customer agrees to continue.",
+    "response_template": null,
+    "temperature": "0.25",
+    "priority": 95,
+    "confidence_threshold": "0.8",
+    "flow_mode": "guided",
+    "is_terminal": false,
+    "next_intents": [
+      "subscription_confirm",
+      "human_handoff",
+      "alayon_fallback"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "first_name",
+        "type": "string",
+        "prompt": "What is your first name?",
+        "required": true
+      },
+      {
+        "name": "last_name",
+        "type": "string",
+        "prompt": "What is your last name?",
+        "required": true
+      },
+      {
+        "name": "contact_number",
+        "type": "string",
+        "prompt": "What is your contact number?",
+        "required": true
+      },
+      {
+        "name": "terms_agreed",
+        "type": "string",
+        "prompt": "Do you Agree the terms? YES / NO",
+        "required": true
+      }
+    ],
+    "tool_name": "subscription.terms",
+    "is_active": true,
+    "metadata": {
+      "domain": "subscription",
+      "compose_prompt": "Quote or summarize only the returned terms. Ask for the requirements, Do not create extra requirements or benefits. After presenting them, ask whether the customer agrees to continue.",
+      "classify_prompt": "Proceed to confirm if all required slots are already provided, trigger subscription_terms tool call to fetch the terms agreement contents.",
+      "compose_model_name": "alayon-compose-subscription",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-subscription",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "subscription_confirm",
+    "scope": "subscription",
+    "description": "Customer has agreed to the terms and provided the required name and contact details to subscribe.",
+    "model_name": "alayon-compose-subscription",
+    "system_prompt": "This is the final subscription registration step. Require explicit terms_agreed=true and all three identity fields. Never call subscription.create before the customer reviews the exact fields and confirms the action. Do not add a title, price, promotion, or benefit.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 70,
+    "confidence_threshold": "0.62",
+    "flow_mode": "strict",
+    "is_terminal": true,
+    "next_intents": [
+      "alayon_help",
+      "alayon_fallback",
+      "subscription_status"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "first_name",
+        "type": "string",
+        "label": "First Name",
+        "prompt": "What is your first name?",
+        "example": "Maria",
+        "required": true,
+        "max_length": 80,
+        "min_length": 1,
+        "description": "Customer's given name exactly as provided."
+      },
+      {
+        "name": "last_name",
+        "type": "string",
+        "label": "Last Name",
+        "prompt": "What is your last name?",
+        "example": "Santos",
+        "required": true,
+        "max_length": 80,
+        "min_length": 1,
+        "description": "Customer's family name exactly as provided."
+      },
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number should we register?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Reachable Philippine mobile number for the customer account."
+      },
+      {
+        "name": "agree_status",
+        "type": "string",
+        "prompt": "Do you agree with al the terms?",
+        "required": false
+      }
+    ],
+    "tool_name": "subscription.create",
+    "is_active": true,
+    "metadata": {
+      "domain": "subscription",
+      "compose_prompt": "This is the final subscription registration step. Require explicit terms_agreed=true and all three identity fields. Never call subscription.create before the customer reviews the exact fields and confirms the action. Do not add a title, price, promotion, or benefit.",
+      "compose_model_name": "alayon-compose-subscription",
+      "confirmation_token": "YES",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-subscription",
+      "confirmation_prompt": "Are you Sure you want to subscribe to Alayon SMS Services.\n\nPlease Review your details:\n\nFirst Name: [first_name]\nLast Name: [last_name]\nContact Number: [contact_number]\n\nReply Confirm to proceed and Cancel to Stop. ",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "tool_payload_map": {
+      "last_name": "last_name",
+      "first_name": "first_name",
+      "contact_number": "contact_number"
+    },
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "subscription_status",
+    "scope": "subscription",
+    "description": "Customer asks whether a phone number or account is subscribed.",
+    "model_name": "alayon-compose-default",
+    "system_prompt": "Use the subscription status tool. Treat its returned subscribed value as the only authority. Never infer account status from the phone number or conversation history.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 60,
+    "confidence_threshold": "0.55",
+    "flow_mode": "open",
+    "is_terminal": false,
+    "next_intents": [
+      "alayon_help",
+      "alayon_fallback",
+      "subscription_opt_out",
+      "subscription_terms",
+      "subscription_start"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number should I check?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number used to look up the subscription."
+      }
+    ],
+    "tool_name": "subscription.status",
+    "is_active": true,
+    "metadata": {
+      "domain": "subscription",
+      "compose_prompt": "Use the subscription status tool. Treat its returned subscribed value as the only authority. Never infer account status from the phone number or conversation history.",
+      "compose_model_name": "alayon-compose-default",
+      "needs_confirmation": false,
+      "needs_subscription": false,
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "tool_payload_map": {
+      "contact_number": "contact_number"
+    },
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "name": "subscription_opt_out",
+    "scope": "subscription",
+    "description": "Customer wants to stop or cancel Alayon subscription messages.",
+    "model_name": "alayon-compose-subscription",
+    "system_prompt": "Unsubscribing changes customer communication state. Verify the contact number, show what will be stopped, and wait for explicit confirmation before calling subscription.stop. Do not claim any other account change.",
+    "response_template": null,
+    "temperature": "0.15",
+    "priority": 30,
+    "confidence_threshold": "0.7",
+    "flow_mode": "guided",
+    "is_terminal": true,
+    "next_intents": [
+      "subscription_start",
+      "alayon_help",
+      "alayon_fallback"
+    ],
+    "exit_prompt": null,
+    "slot_schema": [
+      {
+        "name": "contact_number",
+        "type": "string",
+        "label": "Contact Number",
+        "regex": "^(\\+?63|0)9[0-9]{9}$",
+        "prompt": "What contact number should I unsubscribe?",
+        "example": "09171234567",
+        "required": true,
+        "description": "Phone number whose subscription should be stopped."
+      }
+    ],
+    "tool_name": "subscription.stop",
+    "is_active": true,
+    "metadata": {
+      "domain": "subscription",
+      "compose_prompt": "Unsubscribing changes customer communication state. Verify the contact number, show what will be stopped, and wait for explicit confirmation before calling subscription.stop. Do not claim any other account change.",
+      "compose_model_name": "alayon-compose-subscription",
+      "needs_confirmation": false,
+      "needs_subscription": true,
+      "classify_model_name": "alayon-classify-subscription",
+      "confirmation_prompt": "Are you Sure You Want To Unsubscribe to Alayon SMS Services? Reply Yes or NO.",
+      "fallback_model_name": "alayon-v1",
+      "sms_response_format": "header_body_footer",
+      "command_examples_count": 4
+    },
+    "fallback_intent": null,
+    "fallback_message": null,
+    "requires_tool": true,
+    "tool_payload_map": {
+      "contact_number": "contact_number"
+    },
+    "confirmation_required": false,
+    "confirmation_template": null
+  },
+  {
+    "model_name": "alayon-compose-default",
+    "response_template": null,
+    "temperature": "0.25",
+    "is_terminal": false,
+    "exit_prompt": null,
+    "is_active": true,
+    "fallback_intent": null,
+    "fallback_message": null,
+    "confirmation_template": null,
+    "name": "order_create",
+    "scope": "orders",
+    "priority": 90,
+    "confidence_threshold": "0.6",
+    "flow_mode": "guided",
+    "description": "Customer confirms a water refill delivery order with a quantity (and optionally product, address, schedule). Places the order in the POS.",
+    "system_prompt": "Report the order exactly as the POS returned it: reference, quantity, product, total, cash on delivery, schedule. If the tool failed, say what is missing and ask for it.",
+    "next_intents": [
+      "order_status",
+      "order_history",
+      "next_delivery",
+      "order_cancel",
+      "alayon_help"
+    ],
+    "slot_schema": [
+      {
+        "name": "quantity",
+        "type": "integer",
+        "label": "Quantity",
+        "min": 1,
+        "max": 99,
+        "prompt": "Ilang galon po ang ipapa-refill?",
+        "example": "3",
+        "required": true,
+        "description": "Number of containers to refill."
+      },
+      {
+        "name": "size",
+        "type": "string",
+        "label": "Container / product",
+        "prompt": "Round o slim po ba na galon (o alkaline)?",
+        "example": "round",
+        "required": false,
+        "description": "Words naming the refill product: round, slim, alkaline. Leave empty for the regular refill."
+      },
+      {
+        "name": "address",
+        "type": "string",
+        "label": "Delivery address",
+        "prompt": "Saan po namin ide-deliver? (house no., street, barangay)",
+        "example": "12 Mabini St., Brgy. Concepcion, Marikina",
+        "required": false,
+        "description": "Delivery address; leave empty to use the address on the customer account."
+      },
+      {
+        "name": "schedule",
+        "type": "string",
+        "label": "Delivery day",
+        "prompt": "Kailan po ang delivery? (ngayon / bukas / petsa)",
+        "example": "bukas",
+        "required": false,
+        "description": "today, tomorrow or a date (YYYY-MM-DD)."
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "label": "Customer name",
+        "prompt": "Ano po ang pangalan para sa order?",
+        "example": "Juan Dela Cruz",
+        "required": false,
+        "description": "Only needed for a new customer."
+      }
+    ],
+    "tool_name": "water.order.create",
+    "tool_payload_map": {
+      "quantity": "quantity",
+      "size": "size",
+      "address": "address",
+      "schedule": "schedule",
+      "name": "name"
+    },
+    "requires_tool": true,
+    "confirmation_required": true,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "Use only the POS order result. Give the order reference and total. Never claim an order was placed unless the tool returned ok.",
+      "compose_model_name": "alayon-compose-default",
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "needs_subscription": false,
+      "sms_response_format": "header_body_footer",
+      "data_source": "pos",
+      "needs_confirmation": true,
+      "tool_names": [
+        "water.order.quote"
+      ]
+    }
+  },
+  {
+    "model_name": "alayon-compose-default",
+    "response_template": null,
+    "temperature": "0.25",
+    "is_terminal": false,
+    "exit_prompt": null,
+    "is_active": true,
+    "fallback_intent": null,
+    "fallback_message": null,
+    "confirmation_template": null,
+    "name": "order_status",
+    "scope": "orders",
+    "priority": 87,
+    "confidence_threshold": "0.58",
+    "flow_mode": "open",
+    "description": "Customer asks where their order is or the status of an order (by reference like RF-20261205-0001 or their latest order).",
+    "system_prompt": "Say the order status exactly as the POS tool returned it (status label, schedule, rider). Do not guess arrival times.",
+    "next_intents": [
+      "order_history",
+      "next_delivery",
+      "order_cancel",
+      "alayon_help"
+    ],
+    "slot_schema": [
+      {
+        "name": "order_id",
+        "type": "string",
+        "label": "Order reference",
+        "prompt": "Ano po ang order reference? (hal. RF-20261205-0001)",
+        "example": "RF-20261205-0001",
+        "required": false,
+        "description": "Order reference; empty means the latest open order."
+      }
+    ],
+    "tool_name": "water.order.status",
+    "tool_payload_map": {
+      "order_id": "order_id"
+    },
+    "requires_tool": true,
+    "confirmation_required": false,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "Status only from the POS tool result.",
+      "compose_model_name": "alayon-compose-default",
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "needs_subscription": false,
+      "sms_response_format": "header_body_footer",
+      "data_source": "pos",
+      "needs_confirmation": false
+    }
+  },
+  {
+    "model_name": "alayon-compose-default",
+    "response_template": null,
+    "temperature": "0.25",
+    "is_terminal": false,
+    "exit_prompt": null,
+    "is_active": true,
+    "fallback_intent": null,
+    "fallback_message": null,
+    "confirmation_template": null,
+    "name": "next_delivery",
+    "scope": "orders",
+    "priority": 85,
+    "confidence_threshold": "0.58",
+    "flow_mode": "open",
+    "description": "Customer asks when their next delivery is (an open delivery order or their recurring delivery).",
+    "system_prompt": "Give the next delivery date, window and quantity exactly from the POS tool result.",
+    "next_intents": [
+      "order_status",
+      "order_create",
+      "account_water_profile",
+      "alayon_help"
+    ],
+    "slot_schema": [],
+    "tool_name": "water.next_delivery",
+    "tool_payload_map": {},
+    "requires_tool": true,
+    "confirmation_required": false,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "Dates and quantities only from the POS tool result.",
+      "compose_model_name": "alayon-compose-default",
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "needs_subscription": false,
+      "sms_response_format": "header_body_footer",
+      "data_source": "pos",
+      "needs_confirmation": false
+    }
+  },
+  {
+    "model_name": "alayon-compose-default",
+    "response_template": null,
+    "temperature": "0.25",
+    "is_terminal": false,
+    "exit_prompt": null,
+    "is_active": true,
+    "fallback_intent": null,
+    "fallback_message": null,
+    "confirmation_template": null,
+    "name": "order_cancel",
+    "scope": "orders",
+    "priority": 84,
+    "confidence_threshold": "0.62",
+    "flow_mode": "guided",
+    "description": "Customer wants to cancel an order that is still queued.",
+    "system_prompt": "Report the cancellation result from the POS. If the order is already being filled or out for delivery, say staff will handle it.",
+    "next_intents": [
+      "order_create",
+      "order_history",
+      "alayon_help"
+    ],
+    "slot_schema": [
+      {
+        "name": "order_id",
+        "type": "string",
+        "label": "Order reference",
+        "prompt": "Aling order po ang ika-cancel? (reference)",
+        "example": "RF-20261205-0001",
+        "required": false,
+        "description": "Order reference; empty means the latest open order."
+      }
+    ],
+    "tool_name": "water.order.cancel",
+    "tool_payload_map": {
+      "order_id": "order_id"
+    },
+    "requires_tool": true,
+    "confirmation_required": true,
+    "metadata": {
+      "domain": "orders",
+      "compose_prompt": "Only report what the POS cancel tool returned.",
+      "compose_model_name": "alayon-compose-default",
+      "classify_model_name": "alayon-classify-default",
+      "fallback_model_name": "alayon-v1",
+      "needs_subscription": false,
+      "sms_response_format": "header_body_footer",
+      "data_source": "pos",
+      "needs_confirmation": true
+    }
+  }
+]

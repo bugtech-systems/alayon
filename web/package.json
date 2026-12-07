@@ -1,0 +1,13 @@
+{
+  "name": "alayon-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Alayon training studio: chat, modes, memory, simulation, reports and notes, wired to the Alayon AI API.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/",
+    "reseed": "node server.js --reseed-only"
+  },
+  "engines": { "node": ">=20" }
+}

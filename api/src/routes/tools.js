@@ -1,0 +1,129 @@
+// src/routes/tools.js
+import { Router } from 'express';
+import { q, nowMs, newId } from '../db.js';
+import { listToolSpecs, getTool, runTool, isWriteTool } from '../tools/index.js';
+import { log } from '../logger.js';
+import { guardedCall, GuardError } from '../tools/guard.js';
+import { ADMIN_ROLES } from '../auth/middleware.js';
+
+export const toolsRouter = Router();
+
+/* ── GET /tools ──────────────────────────────────────────── */
+toolsRouter.get('/tools', (_req, res) => {
+  try {
+    const tools = listToolSpecs().map((t) => ({
+      name: t.name,
+      description: t.description,
+      mutating: !!t.mutating,
+      args: t.args || null,
+      slots: t.slots || null,
+      requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
+    }));
+
+    res.json({ ok: true, count: tools.length, tools });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/* ── GET /tools/:name ────────────────────────────────────── */
+toolsRouter.get('/tools/:name', (req, res) => {
+  const spec = getTool(req.params.name);
+  if (!spec) return res.status(404).json({ ok: false, error: 'tool not found' });
+  res.json({
+    name: spec.name,
+    description: spec.description,
+    mutating: spec.write,
+    requires: spec.requires,
+    parameters: spec.parameters,
+  });
+});
+
+/* ── GET /tools/registry ─────────────────────────────────── */
+toolsRouter.get('/tools/registry', (_req, res) => {
+  const tools = listToolSpecs().map((t) => ({
+    name: t.name,
+    mutating: !!t.mutating,
+    requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
+  }));
+  res.json({ ok: true, tools });
+});
+
+/* ── POST /tools/:name/check ─────────────────────────────── */
+toolsRouter.post('/tools/:name/check', (req, res) => {
+  const exists = !!getTool(req.params.name);
+  res.json({
+    ok: exists,
+    tool: req.params.name,
+    exists,
+    mutating: exists ? isWriteTool(req.params.name) : false,
+  });
+});
+
+/* ── POST /tools/:name/preview ───────────────────────────
+ * Write tools are never run directly. An owner/manager previews the call and
+ * gets a confirm token bound to (tenant, user, tool, args). Same guard as MCP.
+ */
+toolsRouter.post('/tools/:name/preview', async (req, res) => {
+  const toolName = req.params.name;
+  try {
+    if (!isWriteTool(toolName)) {
+      if (!getTool(toolName)) return res.status(404).json({ ok: false, error: 'tool not found' });
+      return res.json({ ok: true, tool: toolName, mutating: false, confirm_token: null });
+    }
+    const out = await guardedCall({ tool: toolName, input: req.body?.args || {}, actor: req.user, channel: 'rest' });
+    res.json({ ...out, mutating: true });
+  } catch (e) { sendGuardError(res, toolName, e); }
+});
+
+/* ── POST /tools/:name/run ───────────────────────────────────
+ * Reads run at once. Writes need { args, confirm_token, idempotency_key }
+ * (+ confirm_text for voids/refunds/cancels/deletes).
+ */
+toolsRouter.post('/tools/:name/run', async (req, res) => {
+  const toolName = req.params.name;
+  const t0 = Date.now();
+  try {
+    if (!getTool(toolName)) return res.status(404).json({ ok: false, error: 'tool not found' });
+    if (isWriteTool(toolName) && !req.body?.confirm_token) {
+      if (!ADMIN_ROLES.includes(req.user?.role)) {
+        return res.status(403).json({ ok: false, tool: toolName, error: 'write tools need an owner or manager' });
+      }
+      return res.status(428).json({
+        ok: false, tool: toolName, error: 'confirm_token required',
+        hint: `POST /api/tools/${toolName}/preview with the same args first`,
+      });
+    }
+    const input = {
+      ...(req.body?.args || {}),
+      confirm_token: req.body?.confirm_token,
+      idempotency_key: req.body?.idempotency_key,
+      confirm_text: req.body?.confirm_text,
+    };
+    const out = await guardedCall({ tool: toolName, input, actor: req.user, channel: 'rest' });
+    res.json({ ...out, tool: toolName, duration_ms: Date.now() - t0, error: out.ok ? null : out.message });
+  } catch (e) { sendGuardError(res, toolName, e); }
+});
+
+function sendGuardError(res, toolName, e) {
+  if (e instanceof GuardError) {
+    return res.status(e.status).json({ ok: false, tool: toolName, error: e.message, code: e.code });
+  }
+  log.error('[tools/run]', toolName, e?.message);
+  return res.status(500).json({ ok: false, tool: toolName, error: 'tool failed' });
+}
+
+/* ── GET /tools/audit/recent ─────────────────────────────── */
+toolsRouter.get('/tools/audit/recent', async (req, res, next) => {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const rows = await q(
+      `SELECT id, tool, phase, actor, actor_role, channel, ok, error, duration_ms, idempotency_key, args, created_at
+         FROM ai_tool_audit
+        ORDER BY created_at DESC
+        LIMIT $1`,
+      [limit],
+    );
+    res.json({ ok: true, count: (rows?.rows || rows || []).length, rows: rows?.rows || rows || [] });
+  } catch (e) { next(e); }
+});

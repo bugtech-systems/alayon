@@ -1,0 +1,48 @@
+{
+  "name": "alayon-ai-api",
+  "version": "1.0.0",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "alayon": "nodemon src/server.js",
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "migrate": "node src/scripts/migrate.js",
+    "test": "node --test",
+    "training:reembed": "node src/scripts/reembed.js",
+    "user:password": "node src/scripts/user-password.js",
+    "tenant:create": "node src/scripts/tenant-create.js",
+    "eval": "node src/scripts/eval.js",
+    "learning:cluster": "node src/scripts/learning-cluster.js",
+    "scenarios": "node src/scripts/scenarios.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@langchain/core": "^0.3.80",
+    "@langchain/ollama": "^0.1.6",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.4",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.1",
+    "helmet": "^8.3.0",
+    "nanoid": "^5.1.16",
+    "ollama": "^0.6.3",
+    "pg": "^8.23.0",
+    "pino": "^10.3.1",
+    "pino-http": "^11.0.0",
+    "rate-limit-redis": "^4.3.1",
+    "redis": "^5.12.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/cors": "^2.8.19",
+    "nodemon": "^3.1.14"
+  }
+}

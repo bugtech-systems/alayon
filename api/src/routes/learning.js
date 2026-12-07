@@ -1,0 +1,214 @@
+// src/routes/learning.js — review queue, Train Mode, procedures, versions.
+import { Router } from 'express';
+import { z } from 'zod';
+import { q, one, newId, nowMs, tx, currentTenant } from '../db.js';
+import { listProposals, getProposal, rejectProposal, recordProposal } from '../learning/proposals.js';
+import { approveProposal, rollbackIntent, listVersions } from '../learning/activate.js';
+import { clusterProposals } from '../learning/cluster.js';
+import { listDrafts, sendDraft, discardDraft } from '../learning/drafts.js';
+import { invalidateTenant } from '../runtime/cache.js';
+
+export const learningRouter = Router();
+const who = (req) => req.user?.username || req.user?.id || 'unknown';
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const send = (res, out) => res.status(out.status || (out.ok === false ? 400 : 200)).json(out);
+
+/* ── Summary + Train Mode ─────────────────────────────── */
+learningRouter.get('/learning/summary', wrap(async (_req, res) => {
+  const [p, d, s] = await Promise.all([
+    one(`SELECT count(*) FILTER (WHERE status='pending')::int AS pending, count(*) FILTER (WHERE status='ready')::int AS ready,
+                count(*) FILTER (WHERE status='evaluating')::int AS evaluating, count(*) FILTER (WHERE status='eval_failed')::int AS eval_failed
+           FROM ai_intent_proposals`),
+    one(`SELECT count(*)::int AS pending FROM ai_reply_drafts WHERE status = 'pending'`),
+    one(`SELECT train_mode FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`),
+  ]);
+  res.json({ ok: true, train_mode: s?.train_mode || 'off', proposals: p, drafts: d });
+}));
+
+const TrainModeBody = z.object({ train_mode: z.enum(['off', 'guided', 'free']).nullable(), session_id: z.string().optional() });
+learningRouter.put('/learning/train-mode', wrap(async (req, res) => {
+  const body = TrainModeBody.parse(req.body || {});
+  if (body.session_id) {
+    const row = await one(`UPDATE ai_sessions SET train_mode = $2, updated_at = $3 WHERE id = $1 RETURNING id, train_mode`,
+      [body.session_id, body.train_mode, nowMs()]);
+    if (!row) return res.status(404).json({ ok: false, error: 'session not found' });
+    return res.json({ ok: true, session: row });
+  }
+  if (!body.train_mode) return res.status(400).json({ ok: false, error: 'train_mode is required' });
+  await q(`UPDATE ai_settings SET train_mode = $1, updated_at = $2 WHERE tenant_id = app_tenant()`, [body.train_mode, nowMs()]);
+  await invalidateTenant(currentTenant());
+  res.json({ ok: true, train_mode: body.train_mode });
+}));
+
+/* ── Proposals ─────────────────────────────────────────── */
+learningRouter.get('/learning/proposals', wrap(async (req, res) => {
+  res.json({ ok: true, rows: await listProposals({ status: req.query.status || null, limit: req.query.limit }) });
+}));
+learningRouter.get('/learning/proposals/:id', wrap(async (req, res) => {
+  const p = await getProposal(req.params.id);
+  if (!p) return res.status(404).json({ ok: false, error: 'not found' });
+  const cluster = p.cluster_id
+    ? await q(`SELECT id, utterance, confidence, status, created_at FROM ai_intent_proposals WHERE cluster_id = $1 ORDER BY created_at`, [p.cluster_id])
+    : [p];
+  res.json({ ok: true, proposal: p, cluster });
+}));
+learningRouter.post('/learning/proposals', wrap(async (req, res) => {
+  const { utterance } = z.object({ utterance: z.string().min(2).max(1000) }).parse(req.body || {});
+  res.status(201).json({ ok: true, id: await recordProposal({ utterance, source: 'operator' }) });
+}));
+learningRouter.post('/learning/proposals/cluster', wrap(async (req, res) => {
+  res.json({ ok: true, ...(await clusterProposals({ minSize: Number(req.body?.min_size) || 3, minSessions: Number(req.body?.min_sessions) || 2 })) });
+}));
+
+const ApproveBody = z.object({
+  name: z.string(),
+  description: z.string().max(500).optional(),
+  scope: z.string().max(64).optional(),
+  examples: z.array(z.string().max(500)).max(50).optional(),
+  slot_schema: z.array(z.any()).optional(),
+  next_intents: z.array(z.string()).optional(),
+  tool_name: z.string().nullable().optional(),
+  response_template: z.string().max(2000).optional(),
+});
+learningRouter.post('/learning/proposals/:id/approve', wrap(async (req, res) => {
+  const edits = ApproveBody.parse(req.body || {});
+  send(res, await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1' }));
+}));
+learningRouter.post('/learning/proposals/:id/reject', wrap(async (req, res) => {
+  const row = await rejectProposal(req.params.id, { reviewer: who(req), note: req.body?.note });
+  if (!row) return res.status(409).json({ ok: false, error: 'proposal cannot be rejected in its current state' });
+  res.json({ ok: true, proposal: row });
+}));
+
+/* ── Intent versions ───────────────────────────────────── */
+learningRouter.get('/learning/intents/:name/versions', wrap(async (req, res) => {
+  res.json({ ok: true, rows: await listVersions(req.params.name) });
+}));
+learningRouter.post('/learning/intents/:name/rollback', wrap(async (req, res) => {
+  send(res, await rollbackIntent(req.params.name, { reviewer: who(req) }));
+}));
+
+/* ── Guided drafts ─────────────────────────────────────── */
+learningRouter.get('/learning/drafts', wrap(async (req, res) => {
+  res.json({ ok: true, rows: await listDrafts({ status: req.query.status ?? 'pending', limit: req.query.limit }) });
+}));
+learningRouter.post('/learning/drafts/:id/send', wrap(async (req, res) => {
+  const body = z.object({ reply: z.string().max(1000).optional(), intent: z.string().max(64).optional() }).parse(req.body || {});
+  send(res, await sendDraft(req.params.id, { ...body, reviewer: who(req) }));
+}));
+learningRouter.post('/learning/drafts/:id/discard', wrap(async (req, res) => {
+  const ok = await discardDraft(req.params.id, { reviewer: who(req) });
+  res.status(ok ? 200 : 409).json({ ok });
+}));
+
+/* ── Procedures ────────────────────────────────────────── */
+const Step = z.object({
+  description: z.string().max(500),
+  tool_name: z.string().max(128).nullable().optional(),
+  args_map: z.record(z.string(), z.any()).optional(),
+  prerequisites: z.array(z.string()).optional(),
+  next_on_success: z.number().int().nullable().optional(),
+  next_on_failure: z.number().int().nullable().optional(),
+  next_intent: z.string().max(64).nullable().optional(),
+});
+const ProcBody = z.object({
+  intent_name: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),
+  backbone: z.array(z.object({ milestone: z.union([z.string(), z.number()]), description: z.string() })).optional(),
+  steps: z.array(Step).max(30),
+});
+
+async function saveSteps(c, procedureId, steps) {
+  await c.query(`DELETE FROM ai_procedure_steps WHERE procedure_id = $1`, [procedureId]);
+  for (const [i, s] of steps.entries()) {
+    await c.query(
+      `INSERT INTO ai_procedure_steps (id, procedure_id, step_no, description, tool_name, args_map, prerequisites,
+                                       next_on_success, next_on_failure, next_intent, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [newId('pst'), procedureId, i + 1, s.description, s.tool_name || null, JSON.stringify(s.args_map || {}),
+        JSON.stringify(s.prerequisites || []), s.next_on_success ?? null, s.next_on_failure ?? null, s.next_intent || null, nowMs()]);
+  }
+}
+
+learningRouter.get('/learning/procedures', wrap(async (req, res) => {
+  res.json({ ok: true, rows: await q(
+    `SELECT p.*, (SELECT count(*)::int FROM ai_procedure_steps s WHERE s.procedure_id = p.id) AS step_count
+       FROM ai_procedures p
+      WHERE ($1::text IS NULL OR p.intent_name = $1) AND ($2::text IS NULL OR p.status = $2)
+      ORDER BY p.intent_name, p.version DESC LIMIT 200`, [req.query.intent || null, req.query.status || null]) });
+}));
+learningRouter.get('/learning/procedures/:id', wrap(async (req, res) => {
+  const p = await one(`SELECT * FROM ai_procedures WHERE id = $1`, [req.params.id]);
+  if (!p) return res.status(404).json({ ok: false, error: 'not found' });
+  const steps = await q(`SELECT * FROM ai_procedure_steps WHERE procedure_id = $1 ORDER BY step_no`, [p.id]);
+  res.json({ ok: true, procedure: p, steps });
+}));
+learningRouter.post('/learning/procedures', wrap(async (req, res) => {
+  const body = ProcBody.parse(req.body || {});
+  const id = newId('proc');
+  const t = nowMs();
+  await tx(async (c) => {
+    const v = (await c.query(`SELECT COALESCE(max(version),0)+1 AS v FROM ai_procedures WHERE intent_name = $1`, [body.intent_name])).rows[0].v;
+    await c.query(
+      `INSERT INTO ai_procedures (id, intent_name, version, status, backbone, created_by, provenance, created_at, updated_at)
+       VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$7)`,
+      [id, body.intent_name, v, JSON.stringify(body.backbone || body.steps.map((s, i) => ({ milestone: i + 1, description: s.description }))),
+        who(req), JSON.stringify({ source: 'studio' }), t]);
+    await saveSteps(c, id, body.steps);
+  });
+  res.status(201).json({ ok: true, id });
+}));
+learningRouter.put('/learning/procedures/:id', wrap(async (req, res) => {
+  const body = ProcBody.parse(req.body || {});
+  const p = await one(`SELECT status FROM ai_procedures WHERE id = $1`, [req.params.id]);
+  if (!p) return res.status(404).json({ ok: false, error: 'not found' });
+  if (p.status !== 'draft') return res.status(409).json({ ok: false, error: 'only drafts can be edited; save as a new draft instead' });
+  await tx(async (c) => {
+    await c.query(`UPDATE ai_procedures SET intent_name = $2, backbone = $3, updated_at = $4 WHERE id = $1`,
+      [req.params.id, body.intent_name, JSON.stringify(body.backbone || body.steps.map((s, i) => ({ milestone: i + 1, description: s.description }))), nowMs()]);
+    await saveSteps(c, req.params.id, body.steps);
+  });
+  res.json({ ok: true });
+}));
+learningRouter.post('/learning/procedures/:id/activate', wrap(async (req, res) => {
+  const p = await one(`SELECT * FROM ai_procedures WHERE id = $1`, [req.params.id]);
+  if (!p) return res.status(404).json({ ok: false, error: 'not found' });
+  await tx(async (c) => {
+    await c.query(`UPDATE ai_procedures SET status = 'retired', updated_at = $2 WHERE intent_name = $1 AND status = 'active'`, [p.intent_name, nowMs()]);
+    await c.query(`UPDATE ai_procedures SET status = 'active', updated_at = $2 WHERE id = $1`, [p.id, nowMs()]);
+  });
+  await invalidateTenant(currentTenant());
+  res.json({ ok: true });
+}));
+
+/* ── Message feedback ──────────────────────────────────── */
+const LEGACY_FEEDBACK = { like: 'up', dislike: 'down', good: 'up', bad: 'down' };
+const FeedbackBody = z.object({
+  feedback: z.preprocess((v) => LEGACY_FEEDBACK[v] || v, z.enum(['up', 'down', 'correction'])),
+  corrected_intent: z.string().max(64).optional(),
+  corrected_reply: z.string().max(1000).optional(),
+  note: z.string().max(1000).optional(),
+});
+learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
+  const body = FeedbackBody.parse(req.body || {});
+  const msg = await one(`SELECT id, session_id, intent, message, parent_id FROM ai_messages WHERE id = $1`, [req.params.id]);
+  if (!msg) return res.status(404).json({ ok: false, error: 'message not found' });
+  const t = nowMs();
+  const row = await one(
+    `INSERT INTO ai_message_feedback (id, message_id, session_id, feedback, corrected_intent, corrected_reply, note, created_by, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
+     ON CONFLICT (tenant_id, message_id) DO UPDATE SET feedback = EXCLUDED.feedback, corrected_intent = EXCLUDED.corrected_intent,
+       corrected_reply = EXCLUDED.corrected_reply, note = EXCLUDED.note, created_by = EXCLUDED.created_by, updated_at = EXCLUDED.updated_at
+     RETURNING id`,
+    [newId('fbk'), msg.id, msg.session_id, body.feedback, body.corrected_intent || null, body.corrected_reply || null,
+      body.note || null, who(req), t]);
+  // A thumbs-down on a reply with no correction is a learning signal: keep the customer's message as a proposal.
+  let proposalId = null;
+  if (body.feedback === 'down' && !body.corrected_intent && msg.parent_id) {
+    const inbound = await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]);
+    if (inbound?.message) proposalId = await recordProposal({ utterance: inbound.message, sessionId: msg.session_id, messageId: msg.parent_id, source: 'operator' });
+  }
+  // Mirror onto the message so lists and analytics that read meta.feedback stay in step.
+  await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2 WHERE id = $3`,
+    [body.feedback, t, msg.id]).catch(() => {});
+  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId });
+}));

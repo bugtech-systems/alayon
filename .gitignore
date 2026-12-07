@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+web/data/
+api/eval/results/
+.DS_Store
+
+# studio (Next.js)
+studio/.next/
+studio/next-env.d.ts
+*.tsbuildinfo
+api/reports/

@@ -1,0 +1,335 @@
+// src/tools/index.js
+'use strict';
+
+import { createRequire } from 'node:module';
+import { log } from '../logger.js';
+
+const require = createRequire(import.meta.url);
+
+/* ──────────────────────────────────────────────────────────────
+ * Registry
+ * ────────────────────────────────────────────────────────────── */
+
+const REGISTRY = new Map();
+
+export function register(spec) {
+  if (!spec?.name || typeof spec.handler !== 'function') {
+    throw new Error(`invalid tool spec: ${spec?.name}`);
+  }
+  if (REGISTRY.has(spec.name)) {
+    // idempotent on hot reload — keep newest
+    REGISTRY.delete(spec.name);
+  }
+  REGISTRY.set(spec.name, Object.freeze({ mutating: false, ...spec }));
+}
+
+/** Removes a tool (the POS module retires legacy tools that read the old business tables). */
+export function unregister(name) { return REGISTRY.delete(name); }
+
+export function list() {
+  return [...REGISTRY.values()].map((t) => ({
+    name: t.name,
+    description: t.description,
+    mutating: t.mutating,
+    args: t.args || t.slots,
+  }));
+}
+
+export function map() {
+  const out = {};
+  for (const t of REGISTRY.values()) {
+    out[t.name] = {
+      description: t.description,
+      args: t.args || t.slots,
+      mutating: t.mutating,
+    };
+  }
+  return out;
+}
+
+export function listToolSpecs() {
+  return [...REGISTRY.values()].map((t) => ({
+    name: t.name,
+    slots: t.slots,
+    description: t.description,
+    mutating: t.mutating,
+    args: t.args || t.slots,
+    required_args: t.required_args || null,
+    learning: !!t.learning,
+    preview: t.preview || null,
+    handler: t.handler
+  }));
+}
+
+export function has(name) { return REGISTRY.has(name); }
+export function isMutating(name) { return !!REGISTRY.get(name)?.mutating; }
+
+export async function dispatch(name, args = {}, extra = {}) {
+  const tool = REGISTRY.get(name);
+  if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
+
+  const t0 = Date.now();
+  try {
+    const ctx = {
+      args,
+      customer: extra.customer ?? args.customer ?? null,
+      contactNumber: extra.contactNumber ?? args.phone ?? null,
+    };
+    const result = await tool.handler(ctx);
+    const ok = result?.ok !== false;
+    log.info('[tool.dispatch]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
+    return {
+      ok,
+      message: result?.message || (ok ? 'Done.' : 'Tool failed.'),
+      data: result?.data ?? null,
+    };
+  } catch (e) {
+    log.error('[tool.dispatch]', name, e.message);
+    return { ok: false, message: `Tool error: ${e.message}`, data: null };
+  }
+}
+
+export async function run(name, ctx) {
+  const tool = REGISTRY.get(name);
+  if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
+  const t0 = Date.now();
+  try {
+    const result = await tool.handler(ctx || {});
+    const ok = result?.ok !== false;
+    log.info('[tool]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
+    return {
+      ok,
+      message: result?.message || (ok ? 'Done.' : 'Tool failed.'),
+      data: result?.data ?? null,
+    };
+  } catch (e) {
+    log.error('[tool]', name, e.message);
+    return { ok: false, message: `Tool error: ${e.message}`, data: null };
+  }
+}
+
+/**
+ * Invoke a tool with a normalized context.
+ *
+ * Accepts both call shapes used across the codebase:
+ *   runTool(name, { args, session })         // already-wrapped context
+ *   runTool(name, args,   { session })       // raw args + extras
+ *
+ * The underlying handler is always called with:
+ *   { args: {...}, session, customer, contactNumber }
+ */
+export async function runTool(name, argsOrCtx, extra = {}) {
+  const tool = REGISTRY.get(name);
+  if (!tool) {
+    return { ok: false, message: `Unknown tool: ${name}`, data: null };
+  }
+
+  // Detect an already-wrapped context: it has an `args` object that is
+  // NOT itself the slots payload.
+  const alreadyWrapped =
+    argsOrCtx &&
+    typeof argsOrCtx === 'object' &&
+    typeof argsOrCtx.args === 'object' &&
+    argsOrCtx.args !== null &&
+    !('phone' in argsOrCtx) &&
+    !('first_name' in argsOrCtx);
+
+  const ctx = alreadyWrapped
+    ? argsOrCtx
+    : {
+        args: argsOrCtx || {},
+        session: extra.session || null,
+        customer: extra.customer ?? null,
+        contactNumber:
+          extra.contactNumber ?? argsOrCtx?.phone ?? null,
+      };
+
+  const t0 = Date.now();
+  try {
+    const result = await tool.handler(ctx);
+    const ok = result?.ok !== false;
+    log.info('[ai.tool]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
+    return {
+      ok,
+      message: result?.message || (ok ? 'Done.' : 'Tool failed.'),
+      data: result?.data ?? null,
+    };
+  } catch (e) {
+    log.error('[ai.tool]', name, e?.message || e);
+    return {
+      ok: false,
+      message: `Paumanhin, may technical na problema sa ${name}. Subukan ulit.`,
+      data: null,
+    };
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────
+ * Load tool factories
+ * ────────────────────────────────────────────────────────────── */
+
+function loadFactory(name) {
+  const rel = `./${name}.js`;
+  let mod;
+  try {
+    mod = require(rel);
+  } catch (e) {
+    throw new Error(
+      `[tools] require("${rel}") failed from ${import.meta.url}. ` +
+      `Expected sibling ${name}.js. Underlying: ${e.message}`,
+    );
+  }
+  const factory = mod?.default ?? mod;
+  if (typeof factory !== 'function') {
+    throw new Error(`[tools] "${name}.js" must export a factory function`);
+  }
+  return factory;
+}
+
+
+
+function jsonSchemaType(t) {
+  switch (String(t || '').toLowerCase()) {
+    case 'number':
+    case 'integer':
+      return { type: 'number' };
+    case 'boolean':
+      return { type: 'boolean' };
+    case 'phone':
+      return { type: 'string', format: 'phone' };
+    case 'email':
+      return { type: 'string', format: 'email' };
+    case 'string':
+    default:
+      return { type: 'string' };
+  }
+}
+
+function normalizeSpec(raw) {
+  if (!raw) return null;
+  const argsSpec = raw.args || null;
+  const slots = Array.isArray(raw.slots) ? raw.slots : null;
+
+  // `requires` comes from args keys (preferred) or the legacy slots array.
+  const requires = Array.isArray(raw.required_args)
+    ? raw.required_args
+    : (raw.mutating ? (argsSpec ? Object.keys(argsSpec) : slots || []) : []);
+
+  // Synthesize a JSON-schema-ish `parameters` for the prompt.
+  const parameters = { type: 'object', properties: {}, required: requires };
+  if (argsSpec) {
+    for (const [key, type] of Object.entries(argsSpec)) {
+      parameters.properties[key] = jsonSchemaType(type);
+    }
+  } else if (slots) {
+    for (const key of slots) {
+      parameters.properties[key] = { type: 'string' };
+    }
+  }
+
+  return Object.freeze({
+    name: raw.name,
+    description: raw.description || '',
+    write: !!raw.mutating,
+    requires,
+    parameters,
+    // Read-only tool that shows what a write would do (price, totals) before the customer confirms.
+    preview: raw.preview || null,
+    handler: raw.handler,
+  });
+}
+
+
+
+
+/** Find a raw registry entry by name. Uses `listToolSpecs()` (guaranteed
+ *  source of truth) rather than relying on an internal map. */
+function findRaw(name) {
+  if (!name) return null;
+  const all = listToolSpecs();
+  return all.find((t) => t.name === name) || null;
+}
+
+/* ──────────────────────────────────────────────────────────────
+ * 3) Public pipeline API
+ * ────────────────────────────────────────────────────────────── */
+
+/**
+ * Catalog offered to the LLM. Reads ordered before writes so the model
+ * proposes mutating tools less eagerly.
+ */
+export function toolsCatalog() {
+  const out = [];
+  for (const raw of listToolSpecs()) {
+    const n = normalizeSpec(raw);
+    if (!n) continue;
+    out.push({
+      name: n.name,
+      description: n.description,
+      parameters: n.parameters,
+      requires: n.requires,
+      write: n.write,
+    });
+  }
+  return out.sort(
+    (a, b) => Number(a.write) - Number(b.write) || a.name.localeCompare(b.name),
+  );
+}
+
+/** Normalized spec for a single tool (or null). */
+export function getTool(name) {
+  return normalizeSpec(findRaw(name));
+}
+
+/**
+ * Return the subset of `requires` that the session hasn't filled yet.
+ * Empty string, null, undefined, and missing keys all count as missing.
+ */
+export function missingSlots(toolName, slots) {
+  const spec = getTool(toolName);
+  if (!spec) return [];
+  const s = slots || {};
+  return spec.requires.filter(
+    (k) => s[k] === undefined || s[k] === null || s[k] === '',
+  );
+}
+
+export function isWriteTool(name) {
+  if (!name) return false;
+  try {
+    return !!isMutating(name);
+  } catch {
+    // Fall back to the normalized spec if the registry throws.
+    return !!getTool(name)?.write;
+  }
+}
+
+
+// ── Add / remove tool modules here ──
+const TOOL_MODULES = [
+  'subscription',
+  'water',
+  'account',
+  'galoan',
+  'referral',
+  'payment',
+  'container',
+  'knowledge',
+  'handoff',
+  'reports',
+  'operations',
+  'learning',
+  // Last: when POS_API_URL is set, POS-backed tools replace the legacy ones of the same name.
+  'pos',
+];
+
+for (const name of TOOL_MODULES) {
+  try {
+    loadFactory(name)({ register, unregister });
+    log.info('[tools] loaded', name);
+  } catch (e) {
+    log.warn('[tools] failed to load factory', name, e.message);
+  }
+}
+
+export { REGISTRY };
