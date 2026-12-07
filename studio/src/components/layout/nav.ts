@@ -22,8 +22,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Chat',
     items: [
-      { href: '/client-chat', label: 'Client Chat', icon: MessagesSquare, hint: 'Talk to the agent and rate replies', needs: 'chat.client', phase: 1 },
-      { href: '/playground', label: 'Playground', icon: FlaskConical, hint: 'Modes, pipeline, logs and session context', needs: 'chat.playground', phase: 1 },
+      { href: '/chat', label: 'Chat', icon: MessagesSquare, hint: 'Talk to the agent as a customer and rate replies', needs: 'chat.view' },
+      { href: '/playground', label: 'Playground', icon: FlaskConical, hint: 'AI mode, pipeline, logs and session context', needs: 'chat.playground' },
     ],
   },
   {

@@ -63,7 +63,7 @@ test('riders have no studio access', async () => {
   assert.equal((await call('/api/tools', { token: tok('rider') })).status, 403);
 });
 
-test('cashier cannot write anything', async () => {
+test('staff (cashier) cannot write intents', async () => {
   assert.equal((await call('/api/intents', { token: tok('cashier'), method: 'POST', body: {} })).status, 403);
 });
 
@@ -138,4 +138,61 @@ test('non-admin overrides are stripped', async () => {
 test('a token without a tenant is refused', async () => {
   const r = await call('/api/tools', { token: signJwt({ sub: 'u', role: 'owner' }) });
   assert.equal(r.status, 403);
+});
+
+/* ── Store staff (cashier) and the Chat view ─────────────────────────── */
+
+test('staff may chat and rate, but not change memory, intents or config', async () => {
+  const { routePolicy } = await import('../src/auth/middleware.js');
+  const run = (method, path, body = {}) => {
+    const req = { user: { role: 'cashier' }, path, method, body };
+    let status = 200; let nexted = false;
+    routePolicy(req, { status: (s) => { status = s; return { json: () => {} }; } }, () => { nexted = true; });
+    return nexted ? 200 : status;
+  };
+  for (const [m, p] of [
+    ['POST', '/chat-view/turn'], ['POST', '/chat-view/messages/msg_1/rate'], ['POST', '/playground/turn'],
+    ['POST', '/messages/msg_1/feedback'], ['POST', '/sessions/ses_1/reset'],
+  ]) assert.equal(run(m, p), 200, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/training'], ['POST', '/intents'], ['PATCH', '/settings'], ['POST', '/learning/proposals/p1/approve'],
+    ['POST', '/messages/msg_1/promote'], ['POST', '/tools/water.order.create/run'], ['DELETE', '/sessions/ses_1'],
+    // Editing session state could plant a pending write; trainers and admins only.
+    ['PATCH', '/playground/session/ses_1'],
+  ]) assert.equal(run(m, p), 403, `${m} ${p}`);
+});
+
+test('non-admins keep only the AI-mode overrides, clamped', async () => {
+  const { routePolicy } = await import('../src/auth/middleware.js');
+  for (const role of ['cashier', 'trainer']) {
+    const req = {
+      user: { role }, path: '/playground/turn', method: 'POST',
+      body: { message: 'hi', overrides: { train_mode: 'free', temperature: 3, classify_model: 'x', compose_model: 'y', system_prompt_extra: 'z', max_iterations: 99 } },
+    };
+    routePolicy(req, { status: () => ({ json: () => {} }) }, () => {});
+    assert.deepEqual(req.body.overrides, { train_mode: 'free', temperature: 1, max_iterations: 8 });
+  }
+  const guided = { user: { role: 'cashier' }, path: '/playground/turn', method: 'POST', body: { overrides: { train_mode: 'guided' } } };
+  routePolicy(guided, { status: () => ({ json: () => {} }) }, () => {});
+  assert.equal('overrides' in guided.body, false);
+});
+
+test('admins keep every override', async () => {
+  const { routePolicy } = await import('../src/auth/middleware.js');
+  const req = { user: { role: 'manager' }, path: '/playground/turn', method: 'POST', body: { overrides: { compose_model: 'y' } } };
+  routePolicy(req, { status: () => ({ json: () => {} }) }, () => {});
+  assert.deepEqual(req.body.overrides, { compose_model: 'y' });
+});
+
+test('the Chat view refuses bad input before touching the database', async () => {
+  const r1 = await call('/api/chat-view/turn', { token: tok('cashier'), method: 'POST', body: { message: '' } });
+  assert.equal(r1.status, 400);
+  const r2 = await call('/api/chat-view/turn', { token: tok('cashier'), method: 'POST', body: { message: 'hi', overrides: { train_mode: 'free' } } });
+  assert.equal(r2.status, 400, 'overrides are not accepted by the Chat view');
+  const r3 = await call('/api/chat-view/messages/msg_1/rate', { token: tok('cashier'), method: 'POST', body: { rating: 'down', note: 'bad' } });
+  assert.equal(r3.status, 400, 'only a rating, no note');
+  const r4 = await call('/api/chat-view/messages/msg_1/rate', { token: tok('cashier'), method: 'POST', body: { rating: 'meh' } });
+  assert.equal(r4.status, 400);
+  const r5 = await call('/api/chat-view/turn', { method: 'POST', body: { message: 'hi' } });
+  assert.equal(r5.status, 401);
 });

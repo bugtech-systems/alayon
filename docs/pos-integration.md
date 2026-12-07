@@ -100,7 +100,7 @@ The studio login page has a **POS account** tab: POS email with password or PIN 
 |---|---|
 | OWNER | owner |
 | ADMIN | manager |
-| CASHIER, DISPATCHER | cashier (read-only studio) |
+| CASHIER, DISPATCHER | cashier, shown as Staff: Chat and Playground, rating and feedback; no memory, intent, session or config changes |
 | others (riders, …) | no studio access |
 
 Wrong credentials give 401; an unreachable POS gives 503. Studio accounts (`/api/auth/login`) keep working as before.

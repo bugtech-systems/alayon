@@ -87,14 +87,50 @@ const ADMIN_WRITES = [
   /^\/learning\/train-mode$/,
 ];
 
+/* Writes store staff (cashier) may make: talk to the agent and rate its replies. */
+const STAFF_WRITES = [
+  ['POST', /^\/chat-view\/turn\/?$/],
+  ['POST', /^\/chat-view\/messages\/[^/]+\/rate\/?$/],
+  ['POST', /^\/playground\/turn\/?$/],
+  ['POST', /^\/messages\/[^/]+\/feedback\/?$/],
+  ['POST', /^\/sessions\/[^/]+\/reset\/?$/],
+];
+
+/**
+ * Per-turn overrides a non-admin may send. Everything else (models, prompts) is
+ * dropped. Values are clamped so a request cannot push the agent outside safe bounds.
+ */
+const STAFF_OVERRIDES = {
+  train_mode: (v) => (v === 'off' || v === 'free' ? v : undefined),
+  temperature: (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : undefined),
+  scope: (v) => (typeof v === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(v) ? v : undefined),
+  skip_tools: (v) => (typeof v === 'boolean' ? v : undefined),
+  max_iterations: (v) => (Number.isInteger(Number(v)) ? Math.min(8, Math.max(1, Number(v))) : undefined),
+};
+
+/** Keep only the overrides a non-admin may send, with their values clamped. */
+export function staffOverrides(overrides) {
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return {};
+  const out = {};
+  for (const [key, clean] of Object.entries(STAFF_OVERRIDES)) {
+    if (key in overrides) {
+      const v = clean(overrides[key]);
+      if (v !== undefined) out[key] = v;
+    }
+  }
+  return out;
+}
+
 /**
  * Coarse route policy, applied after requireAuth on the /api router.
  *   service  → only the inbound SMS routes
  *   rider    → no studio access
- *   cashier  → read-only
+ *   cashier  → store staff: read, plus chatting with the agent (Chat view and
+ *              Playground) and rating replies; no memory, intent or config writes
  *   trainer  → read + training/intents/chat writes
  *   owner/manager → everything
- * Request-body `overrides` (model/prompt overrides) are stripped for non-admins.
+ * Request-body `overrides` are cut to STAFF_OVERRIDES for non-admins: staff may
+ * pick the AI mode, but model and prompt overrides stay with owners and managers.
  */
 export function routePolicy(req, res, next) {
   const role = req.user?.role;
@@ -111,12 +147,16 @@ export function routePolicy(req, res, next) {
 
   const isRead = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
   if (!isRead) {
-    if (role === 'cashier') return res.status(403).json({ ok: false, error: 'forbidden' });
+    if (role === 'cashier' && !STAFF_WRITES.some(([m, re]) => m === method && re.test(path))) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
     if (!ADMIN_ROLES.includes(role) && ADMIN_WRITES.some((re) => re.test(path))) {
       return res.status(403).json({ ok: false, error: 'forbidden' });
     }
     if (!ADMIN_ROLES.includes(role) && req.body && typeof req.body === 'object' && 'overrides' in req.body) {
-      delete req.body.overrides;
+      const kept = staffOverrides(req.body.overrides);
+      if (Object.keys(kept).length) req.body.overrides = kept;
+      else delete req.body.overrides;
     }
   }
   return next();

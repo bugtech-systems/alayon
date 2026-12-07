@@ -1,0 +1,124 @@
+// src/routes/chatView.js
+// The Chat view: a plain chat with the store's agent for staff testing and,
+// later, customers. It can only send messages and rate replies up or down.
+// No traces, overrides, corrections or notes pass through here; training
+// happens in the Playground (routes/playground.js) and the review queue.
+import { Router } from 'express';
+import { z } from 'zod';
+import { q, one, newId, nowMs } from '../db.js';
+import { runTurn } from '../langchain/turn.js';
+import { recordProposal } from '../learning/proposals.js';
+import { sanitizePhoneNumber } from '../utils/helpers.js';
+import { log } from '../logger.js';
+
+export const chatViewRouter = Router();
+
+const CHANNEL = 'chat';
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const who = (req) => req.user?.username || req.user?.id || 'unknown';
+
+const TurnBody = z.object({
+  message: z.string().trim().min(1).max(2000),
+  session_id: z.string().max(120).nullish(),
+  // Staff may chat as a test customer by phone number; customers will get theirs from their token.
+  contact_number: z.string().max(32).nullish(),
+}).strict();
+
+const RateBody = z.object({ rating: z.enum(['up', 'down']) }).strict();
+
+/** A message as the Chat view shows it: no meta, no trace. */
+const publicMessage = (m) => m && ({
+  id: m.id,
+  direction: m.direction,
+  message: m.message,
+  created_at: Number(m.created_at),
+  rating: m.meta?.feedback === 'up' || m.meta?.feedback === 'down' ? m.meta.feedback : null,
+});
+
+/** POST /chat-view/turn { message, session_id?, contact_number? } */
+chatViewRouter.post('/chat-view/turn', wrap(async (req, res) => {
+  const parsed = TurnBody.safeParse(req.body || {});
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'message is required (1 to 2000 characters)' });
+  const { message, session_id: sessionId, contact_number: contact } = parsed.data;
+
+  const result = await runTurn({
+    channel: CHANNEL,
+    sessionId: sessionId || null,
+    contactNumber: contact ? sanitizePhoneNumber(contact) || contact : null,
+    text: message,
+    // Live behaviour only: never train from this view.
+    overrides: { train_mode: 'off' },
+    returnTrace: false,
+  });
+
+  if (result?.ok === false && !result.reply) {
+    log.warn(`[chat-view] turn failed: ${result.error || 'unknown'}`);
+    return res.status(502).json({ ok: false, error: 'the agent could not answer right now' });
+  }
+  res.json({
+    ok: true,
+    session_id: result.session_id || result.session?.id || sessionId || null,
+    inbound: publicMessage(result.inbound),
+    outbound: publicMessage(result.outbound),
+    reply: result.reply ?? result.outbound?.message ?? '',
+    // Lets the view offer Yes and No buttons while the agent waits for a confirmation.
+    awaiting: result.awaiting === 'confirmation' ? 'confirmation' : result.awaiting ? 'answer' : null,
+  });
+}));
+
+/** GET /chat-view/session/:id/messages → the conversation so far. */
+chatViewRouter.get('/chat-view/session/:id/messages', wrap(async (req, res) => {
+  const rows = await q(
+    `SELECT id, direction, message, meta, created_at
+       FROM ai_messages
+      WHERE session_id = $1 AND deleted_at IS NULL
+      ORDER BY created_at ASC, id ASC
+      LIMIT 500`,
+    [req.params.id],
+  );
+  res.json({ ok: true, messages: rows.map(publicMessage) });
+}));
+
+/**
+ * POST /chat-view/messages/:id/rate { rating: 'up' | 'down' }
+ * Only replies written in the Chat view can be rated here. A thumbs down keeps
+ * the customer's message as a proposal for the review queue.
+ */
+chatViewRouter.post('/chat-view/messages/:id/rate', wrap(async (req, res) => {
+  const parsed = RateBody.safeParse(req.body || {});
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'rating must be up or down' });
+  const { rating } = parsed.data;
+
+  const msg = await one(
+    `SELECT id, session_id, parent_id, direction, meta->'loop'->>'channel' AS channel
+       FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`,
+    [req.params.id],
+  );
+  if (!msg || msg.direction !== 'out') return res.status(404).json({ ok: false, error: 'reply not found' });
+  if (msg.channel !== CHANNEL) return res.status(403).json({ ok: false, error: 'only Chat view replies can be rated here' });
+
+  const t = nowMs();
+  await q(
+    `INSERT INTO ai_message_feedback (id, message_id, session_id, feedback, created_by, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $6)
+     ON CONFLICT (tenant_id, message_id) DO UPDATE
+        SET feedback = EXCLUDED.feedback, corrected_intent = NULL, corrected_reply = NULL, note = NULL,
+            created_by = EXCLUDED.created_by, updated_at = EXCLUDED.updated_at`,
+    [newId('fbk'), msg.id, msg.session_id, rating, who(req), t],
+  );
+
+  let proposalId = null;
+  if (rating === 'down' && msg.parent_id) {
+    const inbound = await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]);
+    if (inbound?.message) {
+      proposalId = await recordProposal({ utterance: inbound.message, sessionId: msg.session_id, messageId: msg.parent_id, source: 'chat_rating' });
+    }
+  }
+  await q(
+    `UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2
+      WHERE id = $3`,
+    [rating, t, msg.id],
+  ).catch(() => {});
+
+  res.json({ ok: true, rating, sent_to_review: Boolean(proposalId) });
+}));

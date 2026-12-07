@@ -23,7 +23,7 @@ const STOP = new Set(['po', 'ang', 'mga', 'ako', 'ko', 'naman', 'lang', 'yung', 
  * @param {string} [p.contactNumber]   hashed before storing
  * @param {number} [p.confidence]
  * @param {Array<{intent:string, score?:number}>} [p.candidates]
- * @param {'low_confidence'|'free_mode'|'operator'} [p.source]
+ * @param {'low_confidence'|'free_mode'|'operator'|'chat_rating'} [p.source]
  * @param {object} [p.suggested]       free-mode draft (description, examples, slots, tools, next_intents)
  * @param {string} [p.suggestedName]
  */

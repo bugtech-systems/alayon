@@ -113,7 +113,7 @@ function LoginForm() {
             </Button>
           </form>
           <p className="text-[11px] text-muted-2">
-            Owners and admins can train the agent. Cashiers and dispatchers can chat with it and rate replies.
+            Owners and admins train the agent. Cashiers and dispatchers test it in Chat and the Playground.
           </p>
         </div>
       </Card>

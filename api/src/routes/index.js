@@ -18,6 +18,7 @@ import { learningRouter } from './learning.js';
 import { loopReportsRouter } from './loopReports.js';
 import { scenariosRouter } from './scenarios.js';
 import { storesRouter } from './stores.js';
+import { chatViewRouter } from './chatView.js';
 
 export const apiRouter = Router();
 
@@ -39,5 +40,6 @@ apiRouter.use(learningRouter);
 apiRouter.use(loopReportsRouter);
 apiRouter.use(scenariosRouter);
 apiRouter.use(storesRouter);
+apiRouter.use(chatViewRouter);
 
 apiRouter.use('/agent', agentRouter);

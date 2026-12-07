@@ -24,7 +24,7 @@ Procedures are stored and edited as numbered steps with optional tools. Edits sa
 
 ## Who can do what
 
-Owner and manager: approve, roll back, activate procedures, change Train Mode. Trainer: everything else (review held replies, reject, edit drafts). Cashier: read only.
+Owner and manager: approve, roll back, activate procedures, change Train Mode. Trainer: everything else (review held replies, reject, edit drafts). Cashier (store staff): chat with the agent in Chat and the Playground and give feedback; no other changes.
 
 ## Setup
 

@@ -36,12 +36,21 @@ $env:API_URL = "http://localhost:3200"; npm run dev
 
 | POS role | Studio role | Screens |
 | --- | --- | --- |
-| OWNER | owner | All, across the stores on the account |
-| ADMIN | manager | All, in their stores |
-| CASHIER, DISPATCHER | client (`cashier` in the API) | Client Chat only |
+| OWNER | owner | All, across the stores on the account; can pick models per Playground turn |
+| ADMIN | manager | All, in their stores; can pick models per Playground turn |
+| CASHIER, DISPATCHER | staff (`cashier` in the API) | Chat and Playground; rating and feedback only, no memory, intent or session edits |
 | Others | none | No access |
 
-A trainer role comes with plan phase 1 or later, once it is decided how the POS marks trainers.
+Customers do not sign in yet: Chat is for staff testing for now.
+
+## Chat and Playground
+
+| Screen | API | What it allows |
+| --- | --- | --- |
+| Chat (`/chat`) | `POST /api/chat-view/turn`, `GET /api/chat-view/session/:id/messages`, `POST /api/chat-view/messages/:id/rate` | A plain chat in Open mode with train mode off. Each reply gets thumbs up or down, nothing else; a thumbs down sends the customer's message to the review queue. The API refuses overrides, notes and corrections on these routes. |
+| Playground (`/playground`) | `POST /api/playground/turn`, `/api/messages/:id/feedback`, `/api/messages/:id/promote`, `/api/playground/session/:id/context` | AI mode (Strict, Open, Training), POS customer, skip tools, temperature; models for owners and managers. Each reply can be rated, corrected (intent, reply, note) or saved as an example (trainers and admins). The right panel shows the Pipeline (7 loop stages, tools, guards, memory retrieved), Logs (raw loop record and trace stages, JSON download) and Session context (intents, pending confirmation, slots, POS customer). |
+
+The API keeps only these overrides from non-admins: `train_mode` (off or free), `temperature` (0 to 1), `scope`, `skip_tools`, `max_iterations` (1 to 8). Model and prompt overrides are dropped.
 
 ## Checks
 
