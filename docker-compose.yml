@@ -1,5 +1,5 @@
 # Alayon POS AI: database, AI API and training studio.
-#   docker compose up --build        then open http://localhost:3100
+#   docker compose up --build        then open http://localhost:3101 (new Studio) or :3100 (old)
 # Ollama runs on the host by default (OLLAMA_BASE_URL in .env).
 # To run it in a container instead:  docker compose --profile ollama up --build
 #   and set OLLAMA_BASE_URL=http://ollama:11434
@@ -63,6 +63,19 @@ services:
       - ./api/data:/seed:ro
     ports:
       - "127.0.0.1:${WEB_PORT:-3100}:3100"
+
+  # New Studio (Next.js). Runs next to the old one until the switch-over.
+  studio:
+    build: ./studio
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      PORT: 3101
+      API_URL: http://api:3200
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-3101}:3101"
 
   ollama:
     image: ollama/ollama:latest

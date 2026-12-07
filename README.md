@@ -5,6 +5,7 @@ The customer assistant for Alayon water-refill stores, and the studio used to tr
 | Folder | What it is |
 |---|---|
 | [`api/`](api) | AI API (Express, Postgres + pgvector, Ollama). Classifies Tagalog, Taglish, Hiligaynon and English messages, runs POS tools behind a confirmation guard, and learns from feedback. |
+| [`studio/`](studio) | New Agent Studio (Next.js, port 3101): POS sign-in, store switcher, roles. Screens arrive phase by phase and replace `web/`. |
 | [`web/`](web) | Agent Studio. Chat with the agent, rate replies, edit memory and intents, run scenarios and read loop reports. Serves the UI and proxies `/api` to the API. |
 | [`docs/`](docs) | How it works and how to run it. |
 

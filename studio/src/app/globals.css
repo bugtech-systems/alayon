@@ -1,0 +1,321 @@
+@import "tailwindcss";
+
+/* =========================================================
+   Alayon AI Studio — design tokens (from alayon-ai-web)
+   Deep ocean + aqua. Dark-first, low glare, high legibility.
+   ========================================================= */
+:root {
+  /* Surfaces */
+  --background: #081420;
+  --surface:    #0d1f2e;
+  --surface-2:  #122a3c;
+  --surface-3:  #183a52;
+  --border:     #1b3a50;
+  --border-2:   #28536f;
+
+  /* Foreground */
+  --foreground: #eaf4fb;
+  --fg:         var(--foreground);
+  --muted:      #8fadc4;
+  --muted-2:    #86a4bc; /* 4.5:1 or better on every surface */
+
+  /* Brand — aqua */
+  --brand-50:   #e6f7fd;
+  --brand-100:  #c2ecfa;
+  --brand-200:  #8edcf4;
+  --brand-300:  #4fc7e8;
+  --brand-400:  #22b0d6;
+  --brand-500:  #0e93bd;
+  --brand-600:  #0b7a9f;
+  --brand-700:  #0a6180;
+  --brand-800:  #0a4d66;
+  --brand-900:  #0a3f54;
+
+  /* Accent aliases (used across the chat surfaces) */
+  --accent:     var(--brand-400);
+  --accent-fg:  #04222e;
+  --brand:      var(--brand-400);
+  --brand-fg:   #04222e;
+
+  /* Semantic */
+  --success:    #34d399;
+  --warning:    #fbbf24;
+  --danger:     #f87171;
+  --info:       #60a5fa;
+  --purple:     #c084fc;
+
+  /* Radius / shadow */
+  --radius:     0.75rem;
+  --radius-lg:  1rem;
+  --radius-xl:  1.25rem;
+  --shadow-1:   0 1px 2px rgba(0,0,0,.35);
+  --shadow-2:   0 12px 32px -12px rgba(0,0,0,.55);
+  --shadow-glow: 0 0 0 1px rgba(34,176,214,.18), 0 18px 48px -24px rgba(34,176,214,.45);
+}
+
+/* Expose tokens to Tailwind v4 utilities */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-2: var(--border-2);
+  --color-foreground: var(--foreground);
+  --color-fg: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+
+  --color-brand: var(--brand);
+  --color-brand-fg: var(--brand-fg);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+
+  --color-brand-50:  var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger:  var(--danger);
+  --color-info:    var(--info);
+  --color-purple:  var(--purple);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --radius-DEFAULT: var(--radius);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+}
+
+/* =========================================================
+   Base
+   ========================================================= */
+html, body { height: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100dvh;
+  /* The shell owns vertical scrolling; the body never does. */
+  overflow: hidden;
+  overscroll-behavior: none;
+
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Ambient aqua glow + faint grid behind the app */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1100px 640px at 8% -12%, rgba(14,147,189,.16), transparent 62%),
+    radial-gradient(900px 520px at 112% 4%, rgba(34,176,214,.10), transparent 60%),
+    radial-gradient(800px 600px at 50% 120%, rgba(11,122,159,.10), transparent 65%);
+  z-index: 0;
+  transform: translateZ(0);
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: .16;
+  background-image:
+    linear-gradient(to right, rgba(143,173,196,.10) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(143,173,196,.10) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(circle at 50% 0%, black, transparent 72%);
+  z-index: 0;
+}
+
+#__next, #root, main { position: relative; z-index: 1; }
+
+/* Scrollbars — dark, slim */
+* { scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
+*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border-2) 85%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: #356d8d; background-clip: padding-box; }
+
+.scroll-thin { scrollbar-width: thin; }
+.scroll-region { overflow-y: auto; overscroll-behavior: contain; }
+
+/* Selection + focus */
+::selection { background: rgba(34,176,214,.34); color: #fff; }
+:focus-visible {
+  outline: 2px solid var(--brand-400);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* =========================================================
+   Components / utilities
+   ========================================================= */
+
+/* Frosted panel */
+.glass {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(1.15);
+}
+
+.panel {
+  background: linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,0)) , var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+/* Soft aqua top edge for important cards */
+.edge-light { position: relative; }
+.edge-light::before {
+  content: "";
+  position: absolute;
+  inset-inline: 14%;
+  top: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(79,199,232,.55), transparent);
+  pointer-events: none;
+}
+
+/* Micro label */
+.micro {
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  font-weight: 600;
+}
+
+/* Skeleton shimmer */
+@keyframes shimmer {
+  0%   { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #122a3c 0%, #1a3d55 50%, #122a3c 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 8px;
+}
+
+/* Motion primitives */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes pop-in {
+  0%   { opacity: 0; transform: scale(.96); }
+  60%  { transform: scale(1.012); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(18px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes caret-blink {
+  0%, 45%   { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+@keyframes progress-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(320%); }
+}
+@keyframes float-dot {
+  0%, 100% { transform: translateY(0); opacity: .55; }
+  50%      { transform: translateY(-3px); opacity: 1; }
+}
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+.animate-up      { animation: fade-up .28s cubic-bezier(.22,.9,.3,1) both; }
+.animate-fade    { animation: fade-in .24s ease-out both; }
+.animate-pop     { animation: pop-in .24s cubic-bezier(.22,.9,.3,1) both; }
+.animate-slide   { animation: slide-in-right .28s cubic-bezier(.22,.9,.3,1) both; }
+.animate-up-fast { animation: fade-up .18s ease-out both; }
+
+.msg-in  { animation: fade-up .3s cubic-bezier(.22,.9,.3,1) both; }
+.msg-out { animation: fade-up .32s cubic-bezier(.22,.9,.3,1) both; }
+
+.typing-caret::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--brand-300);
+  animation: caret-blink 1s steps(1) infinite;
+  transform: translateY(-1px);
+}
+
+.progress-sweep { position: relative; overflow: hidden; }
+.progress-sweep::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 32%;
+  background: linear-gradient(90deg, transparent, rgba(79,199,232,.55), transparent);
+  animation: progress-sweep 1.15s ease-in-out infinite;
+}
+
+.dot-typing span {
+  display: inline-block;
+  width: 5px; height: 5px;
+  border-radius: 999px;
+  background: var(--brand-300);
+  animation: float-dot 1s ease-in-out infinite;
+}
+.dot-typing span:nth-child(2) { animation-delay: .12s; }
+.dot-typing span:nth-child(3) { animation-delay: .24s; }
+
+/* Hide scrollbar where we still want scrolling */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Numeric alignment */
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* A subtle ring around the active conversation card */
+.ring-brand-soft { box-shadow: 0 0 0 1px rgba(34,176,214,.28), 0 8px 30px -16px rgba(34,176,214,.5); }
+
+/* Respect reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .typing-caret::after { display: none; }
+}
+
+/* Inputs inherit the dark theme nicely */
+input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--brand-400);
+}
