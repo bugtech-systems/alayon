@@ -42,6 +42,7 @@ npm --prefix web test
 
 - [Architecture](docs/architecture.md): services, the agent loop, memory and how the Studio maps onto the API.
 - [Running and operations](docs/running.md): configuration, models, tests, resets and troubleshooting.
+- [Server deploy](docs/server-deploy.md): pushes to `dev` auto-deploy to the local server through a self-hosted GitHub Actions runner.
 - [Studio guide](docs/studio.md): every screen, Live vs Sandbox, modes and feedback.
 - [Moving from the sandbox](docs/studio-migration.md), [what was merged from it](docs/studio-merge.md), [performance report](docs/performance.md).
 - [POS integration](docs/pos-integration.md), [Learning loop](docs/learning.md), [Tenancy](docs/tenancy.md), [MCP server](docs/mcp.md), [Steerable agent](docs/steerable-agent.md).
