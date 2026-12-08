@@ -11,9 +11,15 @@ import { Tabs } from '@/components/ui/Tabs';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { Simulation } from '@/components/reports/Simulation';
+import { ActivityColumns, HBars, ModeComparison, TransitionHeatmap, STATUS, type ModeStats } from '@/components/reports/charts';
+import { IntentLanes } from '@/components/reports/IntentLanes';
+import { TurnFlow as FlowChart } from '@/components/playground/TurnFlow';
+import { PipelinePanel } from '@/components/playground/PipelinePanel';
+import { viewTurn } from '@/lib/pipeline';
+import type { LoopRecord, PlaygroundTurn } from '@/lib/api/turns';
 
 type Summary = {
-  totals: { turns: number; sessions: number; fallback_rate: number | null; rated_good: number; rated_bad: number; corrected: number };
+  totals: { turns: number; sessions: number; fallback_rate: number | null; guarded_rate?: number | null; avg_confidence?: number | null; rated_good: number; rated_bad: number; corrected: number };
   latency: { stage: string; p50: number | null }[];
   intents: { intent: string; turns: number; fallback: number }[];
   transitions: { from_intent: string; to_intent: string; turns: number }[];
@@ -28,18 +34,8 @@ type Turn = {
   reply: string;
   intent: string | null;
   stage: string | null;
-  loop: {
-    mode?: string | null;
-    timings?: Record<string, number | null>;
-    route?: unknown;
-    retrieval?: unknown;
-    memory?: unknown;
-    tools?: unknown;
-    confirmation?: unknown;
-    guards?: unknown;
-    outcome?: unknown;
-    price_check?: unknown;
-  } | null;
+  created_at: number;
+  loop: (LoopRecord & { mode?: string | null }) | null;
 };
 type ScenarioRun = {
   id: string;
@@ -71,66 +67,44 @@ function Bars({ title, unit, rows }: { title: string; unit: string; rows: { labe
 
 function ActivityTrend({ data }: { data: Summary }) {
   const rows = data.series ?? [];
-  const max = Math.max(1, ...rows.map(({ turns }) => turns));
   const format = new Intl.DateTimeFormat(undefined, {
     month: 'short', day: 'numeric',
     ...(data.range.bucket_ms < 86_400_000 ? { hour: 'numeric' } : {}),
-    timeZone: 'UTC',
   });
   return <Card className="space-y-3 p-4">
-    <h2 className="font-semibold">Turn activity over time</h2>
-    <p className="text-sm text-muted">Failures include fallbacks and fatal errors. Times are shown in UTC.</p>
-    {rows.length === 0 ? <p className="text-sm text-muted">No recorded turns in this range.</p> : (
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-96 text-left text-sm">
-          <thead><tr><th scope="col">Period</th><th scope="col">Turns and failures</th><th scope="col">Median latency</th></tr></thead>
-          <tbody>{rows.map(({ bucket, turns, failures, p50_ms }) => <tr key={bucket} className="border-t border-current/10">
-            <th scope="row" className="py-2 pr-3 font-medium">{format.format(bucket)}</th>
-            <td className="w-1/2 py-2 pr-4">
-              <div className="relative h-2 rounded bg-current/10" aria-hidden="true">
-                <div className="absolute h-full rounded bg-brand-500" style={{ width: `${(turns / max) * 100}%` }} />
-                <div className="absolute h-full rounded bg-danger" style={{ width: `${(failures / max) * 100}%` }} />
-              </div>
-              <span>{turns} turns, {failures} failures</span>
-            </td>
-            <td>{p50_ms === null ? '—' : `${(p50_ms / 1000).toFixed(1)} s`}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-    )}
+    <ChartHead title="Turns over time" sub={`Each column is the turns in one period; the ${STATUS.fallback.label.toLowerCase()} share is drawn inside it in red. Hover for counts and median time.`} />
+    {rows.length === 0 ? <p className="text-sm text-muted">No recorded turns in this range.</p> : <ActivityColumns rows={rows} format={(t) => format.format(t)} />}
   </Card>;
 }
 
+function ChartHead({ title, sub }: { title: string; sub?: string }) {
+  return <header className="space-y-0.5"><h2 className="font-semibold">{title}</h2>{sub && <p className="text-xs text-muted">{sub}</p>}</header>;
+}
+
+/** Rebuild the loop view of a stored turn, so the report draws the same flowchart as the Playground. */
+function reportView(turn: Turn) {
+  const loop: LoopRecord = turn.loop ?? {};
+  const result: PlaygroundTurn = {
+    ok: true, session_id: turn.session_id, reply: turn.reply, intent: turn.intent, stage: turn.stage,
+    awaiting: loop.outcome?.awaiting ?? null, confidence: loop.route?.confidence ?? null,
+    outbound: { id: turn.id, meta: { loop } },
+    tool_runs: (loop.tools ?? []).map((x) => ({ tool: x.tool ?? undefined, ok: x.ok, error: x.error ?? undefined })),
+  } as unknown as PlaygroundTurn;
+  return viewTurn(result);
+}
+
 function TurnFlow({ turn }: { turn: Turn }) {
-  const [selected, setSelected] = useState(0);
-  const loop = turn.loop;
-  const steps = [
-    { label: 'Input', text: turn.user_text ?? 'No input recorded.' },
-    { label: 'Retrieve', time: loop?.timings?.retrieve, details: loop?.retrieval },
-    { label: 'Plan', time: loop?.timings?.classify, details: loop?.route },
-    { label: 'Clarify or confirm', details: loop?.confirmation },
-    { label: 'Process', time: loop?.timings?.agent, details: loop?.tools },
-    { label: 'Review', time: loop?.timings?.compose, details: loop ? { memory: loop.memory, guards: loop.guards, priceCheck: loop.price_check } : undefined },
-    { label: 'Output', text: turn.reply, details: loop?.outcome },
-  ];
-  const step = steps[selected];
-  return <Card className="mt-4 space-y-3 p-4">
-    <h2 className="font-semibold">Turn flow</h2>
-    <p className="text-sm text-muted">{turn.intent ?? 'No intent'} · {turn.stage ?? 'Unknown outcome'}{loop?.mode && ` · ${loop.mode}`}</p>
-    <ol className="flex flex-wrap items-center gap-2" aria-label="Recorded turn stages">
-      {steps.map(({ label, time }, index) => <li key={label} className="flex items-center gap-2">
-        {index > 0 && <span aria-hidden="true" className="text-muted">→</span>}
-        <button type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}
-          className="rounded border border-current/20 px-3 py-2 text-sm aria-pressed:border-brand-500">
-          {label}{time != null && <span className="ml-2 text-xs text-muted">{time} ms</span>}
-        </button>
-      </li>)}
-    </ol>
-    <div className="rounded border border-current/10 p-3 text-sm" aria-live="polite">
-      <h3 className="mb-2 font-medium">{step.label}</h3>
-      {step.text != null && <p className="whitespace-pre-wrap">{step.text}</p>}
-      {step.details != null && <pre className="mt-2 overflow-auto text-xs">{JSON.stringify(step.details, null, 2)}</pre>}
-      {step.text == null && step.details == null && <p className="text-muted">No details recorded for this stage.</p>}
+  const view = reportView(turn);
+  const when = new Date(turn.created_at).toLocaleString();
+  return <Card className="space-y-4 p-4" data-anchor="reports/turn">
+    <ChartHead title="Turn input and output" sub={`${turn.intent?.replaceAll('_', ' ') ?? 'No intent'}, ${turn.stage ?? 'unknown outcome'}${turn.loop?.mode ? `, ${turn.loop.mode} mode` : ''}, ${when}`} />
+    <div className="grid gap-3 md:grid-cols-2 text-sm">
+      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Customer said</h3><p className="whitespace-pre-wrap">{turn.user_text || 'No input recorded.'}</p></div>
+      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Agent replied</h3><p className="whitespace-pre-wrap">{turn.reply || 'No reply recorded.'}</p></div>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,440px)_1fr]">
+      <div><h3 className="mb-2 text-xs text-muted">Path through the agent loop</h3><FlowChart view={view} /></div>
+      <div className="min-w-0"><h3 className="mb-2 text-xs text-muted">Stage by stage</h3><PipelinePanel view={view} /></div>
     </div>
   </Card>;
 }
@@ -227,7 +201,24 @@ function LiveReports({ session, setSession }: { session: string; setSession: (s:
     queryKey: ['loop-reports', 'turns', range, offset],
     queryFn: ({ signal }) => api<{ turns: Turn[]; total: number }>(`${endpoint}/turns?${range}&limit=25&offset=${offset}`, { signal }),
   });
-  const turn = turns.data?.turns.find(({ id }) => id === selected);
+  const modeKeys = ['strict', 'open', 'training'] as const;
+  const modeSummaries = useQuery({
+    queryKey: ['loop-reports', 'modes', days, intent, session],
+    queryFn: ({ signal }) => Promise.all(modeKeys.map((m) => {
+      const q = new URLSearchParams(query); q.set('mode', m);
+      return api<Summary>(`${endpoint}/summary?${q}`, { signal });
+    })),
+  });
+  const laneTurns = useQuery({
+    queryKey: ['loop-reports', 'lanes', range],
+    queryFn: ({ signal }) => api<{ turns: Turn[]; total: number }>(`${endpoint}/turns?${range}&limit=300`, { signal }),
+  });
+  const modeStats: ModeStats[] = (modeSummaries.data ?? []).map((d, i) => ({
+    mode: modeKeys[i], label: { strict: 'Strict', open: 'Open', training: 'Training' }[modeKeys[i]],
+    turns: d.totals.turns, confidence: d.totals.avg_confidence ?? null, fallbackRate: d.totals.turns ? d.totals.fallback_rate : null,
+    guardedRate: d.totals.turns ? d.totals.guarded_rate ?? null : null, medianMs: d.latency.find((x) => x.stage === 'total')?.p50 ?? null,
+  }));
+  const turn = turns.data?.turns.find(({ id }) => id === selected) ?? laneTurns.data?.turns.find(({ id }) => id === selected);
   const data = summary.data;
 
   function resetPage() {
@@ -265,22 +256,41 @@ function LiveReports({ session, setSession }: { session: string; setSession: (s:
             <div><dt className="text-xs text-muted">Confirmations approved / asked</dt><dd className="text-2xl font-semibold">{data.confirmation.approved} / {data.confirmation.asked}</dd></div>
           </dl>
         </Card>
+        <Card className="space-y-3 p-4">
+          <ChartHead title="Conversations" sub="Each row is a session and each block one turn, in order. Read across to see intent sequences and where conversations stalled. Select a block for its flowchart." />
+          {laneTurns.data ? <IntentLanes turns={laneTurns.data.turns} selected={selected} onSelect={setSelected} onSession={(sid) => { setSession(sid); resetPage(); }} /> : <div className="skeleton h-24" />}
+        </Card>
+        {turn && <TurnFlow key={turn.id} turn={turn} />}
+        {!mode && <Card className="space-y-3 p-4">
+          <ChartHead title="Modes compared" sub="The same metrics for Strict, Open and Training turns in this range. Strict should fall back rather than guess; Training trades confidence for variety." />
+          {modeStats.length ? <ModeComparison stats={modeStats} /> : <div className="skeleton h-24" />}
+        </Card>}
         <ActivityTrend data={data} />
         <div className="grid gap-3 lg:grid-cols-2">
-          <Bars title="Median stage time" unit="ms" rows={data.latency.flatMap(({ stage, p50 }) => stage === 'total' || p50 === null ? [] : [{ label: stage, value: p50 }])} />
-          <Bars title="Intent distribution" unit="turns" rows={data.intents.map(({ intent: label, turns: value }) => ({ label, value }))} />
-          <Bars title="Turn feedback" unit="turns" rows={[
-            { label: 'Good', value: data.totals.rated_good },
-            { label: 'Bad', value: data.totals.rated_bad },
-            { label: 'Corrected', value: data.totals.corrected },
-          ]} />
-          <Bars title="Intent transitions between consecutive turns" unit="turns" rows={(data.transitions ?? []).map((row) => ({
-            label: `${row.from_intent} → ${row.to_intent}`, value: row.turns,
-          }))} />
+          <Card className="space-y-3 p-4">
+            <ChartHead title="Intent patterns" sub="How often one intent followed another in the same session. Darker is more often." />
+            <TransitionHeatmap rows={data.transitions ?? []} />
+          </Card>
+          <Card className="space-y-3 p-4">
+            <ChartHead title="Intents handled" sub="Turns per intent; hover for fallbacks." />
+            <HBars rows={data.intents.slice(0, 14).map(({ intent: label, turns: value, fallback }) => ({ label: label.replaceAll('_', ' '), value, note: `${label}: ${value} turns, ${fallback} fell back` }))} />
+          </Card>
+          <Card className="space-y-3 p-4">
+            <ChartHead title="Where the time goes" sub="Median time per loop stage." />
+            <HBars format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`)} rows={data.latency.flatMap(({ stage, p50 }) => stage === 'total' || p50 === null ? [] : [{ label: stage, value: p50 }])} />
+          </Card>
+          <Card className="space-y-3 p-4">
+            <ChartHead title="Feedback" sub="Ratings from Chat and the Playground. Ratings re-rank the examples a turn used." />
+            <HBars empty="No ratings yet." rows={[
+              { label: 'Good', value: data.totals.rated_good, color: STATUS.answered.color },
+              { label: 'Bad', value: data.totals.rated_bad, color: STATUS.fallback.color },
+              { label: 'Corrected', value: data.totals.corrected, color: STATUS.asked.color },
+            ].filter((r) => r.value > 0)} />
+          </Card>
         </div>
       </div>}
       {turns.data && <Card className="space-y-3 p-4">
-        <h2 className="font-semibold">Turn history</h2>
+        <h2 className="font-semibold">All matching turns</h2>
         {turns.data.total === 0 && <p className="text-sm text-muted">No recorded turns match these filters.</p>}
         <ul className="divide-y">
           {turns.data.turns.map((row) => <li key={row.id} className="flex items-start justify-between gap-4 py-2 text-sm">
@@ -296,7 +306,6 @@ function LiveReports({ session, setSession }: { session: string; setSession: (s:
           <button type="button" disabled={offset + 25 >= turns.data.total} onClick={() => { setOffset(offset + 25); setSelected(''); }}>Next</button>
         </div>
       </Card>}
-      {turn && <TurnFlow key={turn.id} turn={turn} />}
     </div>
   );
 }
