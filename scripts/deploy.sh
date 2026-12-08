@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Pulls a branch, rebuilds the Docker images and restarts the stack.
 # Run on the server, from anywhere:
-#   bash /app/server/alayon/scripts/deploy.sh            # deploys dev
+#   bash ~/app/server/alayon/scripts/deploy.sh           # deploys dev
 #   DEPLOY_BRANCH=main bash scripts/deploy.sh                    # another branch
 # The GitHub Actions workflow .github/workflows/deploy-dev.yml runs this on every push to dev.
 set -euo pipefail
 
-DEPLOY_DIR="${DEPLOY_DIR:-/app/server/alayon}"
+DEPLOY_DIR="${DEPLOY_DIR:-$HOME/app/server/alayon}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-dev}"
 REPO_URL="${REPO_URL:-https://github.com/bugtech-systems/alayon.git}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"

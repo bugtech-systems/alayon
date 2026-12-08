@@ -2,7 +2,7 @@
 #
 # The server is on a private network, so GitHub's hosted runners cannot reach it.
 # Instead a self-hosted runner on the server (label: alayon-pos-ai) picks up the job,
-# pulls dev into /app/server/alayon and runs scripts/deploy.sh there.
+# pulls dev into ~/app/server/alayon (/home/alayon/app/server/alayon) and runs scripts/deploy.sh there.
 # Setup: docs/server-deploy.md
 name: Deploy dev
 
@@ -35,7 +35,7 @@ jobs:
     runs-on: [self-hosted, alayon-pos-ai]
     timeout-minutes: 45
     env:
-      DEPLOY_DIR: /app/server/alayon
+      DEPLOY_DIR: /home/alayon/app/server/alayon
       DEPLOY_BRANCH: dev
     steps:
       - uses: actions/checkout@v4
