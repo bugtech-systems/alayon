@@ -38,7 +38,8 @@ services:
       DATABASE_URL: postgres://alayon_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/alayon_ai
       # Both Studios: the old one (web) and the new one (studio). The new Studio's proxy
       # passes the browser's Origin header on, so its port must be listed too.
-      CORS_ORIGINS: http://localhost:${WEB_PORT:-3100},http://localhost:${STUDIO_PORT:-3101}
+      # On a server opened from other machines, list those URLs in EXTRA_CORS_ORIGINS.
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-3100},http://localhost:${STUDIO_PORT:-3101},${EXTRA_CORS_ORIGINS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -64,7 +65,7 @@ services:
       - webdata:/app/data
       - ./api/data:/seed:ro
     ports:
-      - "127.0.0.1:${WEB_PORT:-3100}:3100"
+      - "${PUBLIC_BIND:-127.0.0.1}:${WEB_PORT:-3100}:3100"
 
   # New Studio (Next.js). Runs next to the old one until the switch-over.
   studio:
@@ -78,7 +79,7 @@ services:
       STUDIO_SANDBOX_URL: ${STUDIO_SANDBOX_URL:-http://localhost:${WEB_PORT:-3100}}
       API_URL: http://api:3200
     ports:
-      - "127.0.0.1:${STUDIO_PORT:-3101}:3101"
+      - "${PUBLIC_BIND:-127.0.0.1}:${STUDIO_PORT:-3101}:3101"
 
   ollama:
     image: ollama/ollama:latest

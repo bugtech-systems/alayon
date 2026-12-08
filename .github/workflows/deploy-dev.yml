@@ -1,0 +1,57 @@
+# Rebuilds and redeploys the stack on the local server whenever dev changes.
+#
+# The server is on a private network, so GitHub's hosted runners cannot reach it.
+# Instead a self-hosted runner on the server (label: alayon-pos-ai) picks up the job,
+# pulls dev into /app/server/alayon-pos-ai and runs scripts/deploy.sh there.
+# Setup: docs/server-deploy.md
+name: Deploy dev
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits for the running one instead of cancelling
+# it halfway through a database migration.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Studio engine tests
+    runs-on: [self-hosted, alayon-pos-ai]
+    steps:
+      - uses: actions/checkout@v4
+      - name: npm --prefix web test
+        run: npm --prefix web test
+
+  deploy:
+    name: Pull, build and deploy
+    needs: test
+    runs-on: [self-hosted, alayon-pos-ai]
+    timeout-minutes: 45
+    env:
+      DEPLOY_DIR: /app/server/alayon-pos-ai
+      DEPLOY_BRANCH: dev
+    steps:
+      - uses: actions/checkout@v4
+      # Run the script from this commit, so a change to deploy.sh applies to its own push.
+      - name: Deploy
+        run: bash scripts/deploy.sh
+      - name: Smoke test
+        run: |
+          port() { v=$(grep -E "^$1=" "$DEPLOY_DIR/.env" | tail -1 | cut -d= -f2); echo "${v:-$2}"; }
+          API_PORT=$(port API_PORT 3200); STUDIO_PORT=$(port STUDIO_PORT 3101); WEB_PORT=$(port WEB_PORT 3100)
+          curl -fsS "http://127.0.0.1:${API_PORT:-3200}/health"; echo
+          curl -fsS -o /dev/null -w "studio %{http_code}\n" "http://127.0.0.1:${STUDIO_PORT:-3101}/login"
+          curl -fsS -o /dev/null -w "sandbox %{http_code}\n" "http://127.0.0.1:${WEB_PORT:-3100}/"
+      - name: Logs on failure
+        if: failure()
+        working-directory: ${{ env.DEPLOY_DIR }}
+        run: |
+          docker compose ps || true
+          docker compose logs --tail=150 || true
