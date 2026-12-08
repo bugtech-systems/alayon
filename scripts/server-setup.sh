@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time server setup for the dev auto-deploy. Run it on the server as the deploy user
-# (alayon), not as root. It asks for your sudo password.
+# (alayon), not as root. It asks for your sudo password (to install the runner service).
 #
 #   bash server-setup.sh <RUNNER_TOKEN>
 #
@@ -12,15 +12,12 @@ TOKEN="${1:-}"
 REPO_URL="https://github.com/bugtech-systems/alayon"
 RUNNER_DIR="${RUNNER_DIR:-$HOME/actions-runner-alayon-pos-ai}"
 RUNNER_NAME="${RUNNER_NAME:-alayon-pos-ai-server}"
-APP_PARENT=/app/server
 ME=$(id -un)
 
 [ "$ME" != root ] || { echo "Run as the deploy user, not root."; exit 1; }
 [ -n "$TOKEN" ] || { echo "usage: bash $0 <RUNNER_TOKEN>"; exit 1; }
 
-echo "==> Creating $APP_PARENT owned by $ME"
-sudo mkdir -p "$APP_PARENT"
-sudo chown "$ME:$ME" /app "$APP_PARENT"
+mkdir -p "$HOME/app/server"   # the deploy checkout lives in ~/app/server/alayon
 
 id -nG "$ME" | grep -qw docker || { echo "==> Adding $ME to the docker group"; sudo usermod -aG docker "$ME"; }
 
