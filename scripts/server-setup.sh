@@ -2,7 +2,7 @@
 # One-time server setup for the dev auto-deploy. Run it on the server as the deploy user
 # (alayon), not as root. It asks for your sudo password (to install the runner service).
 #
-#   bash server-setup.sh <RUNNER_TOKEN>
+#   bash server-setup.sh [RUNNER_TOKEN]     (asks for it when left out)
 #
 # Get <RUNNER_TOKEN> from GitHub: repo Settings > Actions > Runners > New self-hosted runner
 # (the value after --token). It expires after one hour.
@@ -15,7 +15,12 @@ RUNNER_NAME="${RUNNER_NAME:-alayon-pos-ai-server}"
 ME=$(id -un)
 
 [ "$ME" != root ] || { echo "Run as the deploy user, not root."; exit 1; }
-[ -n "$TOKEN" ] || { echo "usage: bash $0 <RUNNER_TOKEN>"; exit 1; }
+if [ -z "$TOKEN" ] && [ ! -f "$RUNNER_DIR/.runner" ]; then
+  echo "Runner token: GitHub > bugtech-systems/alayon > Settings > Actions > Runners >"
+  echo "New self-hosted runner > Linux, the value after --token (valid for 1 hour)."
+  read -r -s -p "Paste the token and press Enter: " TOKEN; echo
+  [ -n "$TOKEN" ] || { echo "No token given."; exit 1; }
+fi
 
 mkdir -p "$HOME/app/server"   # the deploy checkout lives in ~/app/server/alayon
 
