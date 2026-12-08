@@ -12,6 +12,7 @@ export const ChatMessage = z.object({
   message: z.string().nullable(),
   created_at: z.number(),
   rating: z.enum(['up', 'down']).nullable(),
+  follow_up: z.object({ awaiting: z.string().nullable().optional(), requested_slots: z.array(z.string()).optional() }).nullish(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -30,6 +31,12 @@ export const chatView = {
     api('/chat-view/turn', { method: 'POST', body, signal }, ChatTurnResponse),
   messages: (sessionId: string) =>
     api(`/chat-view/session/${encodeURIComponent(sessionId)}/messages`, {}, z.object({ ok: z.literal(true), messages: z.array(ChatMessage) })),
+  details: (sessionId: string, signal?: AbortSignal) =>
+    api<{ session: {
+      id: string; current_intent: string | null; current_scope: string | null; awaiting: string | null;
+      slots: Record<string, unknown> | null; customer_id: string | null; contact_number: string | null;
+      context: unknown; customer: unknown;
+    } }>(`/chat-view/session/${encodeURIComponent(sessionId)}/details`, { signal }),
   rate: (messageId: string, rating: 'up' | 'down') =>
     api(`/chat-view/messages/${encodeURIComponent(messageId)}/rate`, { method: 'POST', body: { rating } },
       z.object({ ok: z.literal(true), rating: z.enum(['up', 'down']), sent_to_review: z.boolean() })),
@@ -138,6 +145,12 @@ export type PlaygroundTurn = {
   held_for_review?: boolean;
 };
 
+/** A memory record a rated reply used, with its rating counts and (examples only) retrieval weight before and after. */
+export type LearnedItem = {
+  id: string; store: 'procedure' | 'knowledge' | 'example' | 'phrasing'; label: string;
+  used: number; good: number; bad: number; weight_before: number | null; weight_after: number | null; changed: boolean;
+};
+
 export type PosCustomer = {
   id: string; first_name: string; phone: string | null; email?: string | null;
   session_count: number; last_active_at: number | null; last_intent: string | null; total_turns: number;
@@ -160,7 +173,7 @@ export const playground = {
     api<{ session: SessionRow }>(`/playground/session/${encodeURIComponent(sessionId)}`, { method: 'PATCH', body: patch }),
   reset: (sessionId: string) => api(`/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST', body: {} }),
   feedback: (messageId: string, body: { feedback: 'up' | 'down' | 'correction'; corrected_intent?: string | null; corrected_reply?: string | null; note?: string | null }) =>
-    api<{ ok: true; id: string; proposal_id: string | null; annotation: { corrected_intent: string | null; corrected_reply: string | null; note: string | null } }>(`/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'POST', body }),
+    api<{ ok: true; id: string; proposal_id: string | null; learned?: LearnedItem[]; annotation: { corrected_intent: string | null; corrected_reply: string | null; note: string | null } }>(`/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'POST', body }),
   promote: (messageId: string, body: { intent?: string | null; scope?: string | null }) =>
     api(`/messages/${encodeURIComponent(messageId)}/promote`, { method: 'POST', body: { ...body, kind: 'promoted' } }),
 };

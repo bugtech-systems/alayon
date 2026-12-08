@@ -1,10 +1,16 @@
 import { config } from './config.js';
+import { one, withTenant, currentTenant } from './db.js';
+import { aiBaseUrl, setAiUrlLoader } from './ai/endpoint.js';
+
+// Each store may point its agent at its own Ollama-compatible server (Settings > AI server).
+setAiUrlLoader(async (tenant) => (await withTenant(tenant, () =>
+  one(`SELECT ai_base_url FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`)))?.ai_base_url || null);
+/** The AI server for the store in context, or OLLAMA_BASE_URL. */
+const base = () => aiBaseUrl(currentTenant());
 
 
 
-const URL = config.ollama.host.replace(/\/$/, '');
 export const CHAT_MODEL = config.ollama.chatModel;
-const OLLAMA_URL = URL;
 /* ────────────────────────────────────────────────────────── */
 /*  Trace flags                                                */
 /* ────────────────────────────────────────────────────────── */
@@ -111,7 +117,7 @@ async function _request(path, {
   });
 
   try {
-    const res = await fetch(`${URL}${path}`, {
+    const res = await fetch(`${await base()}${path}`, {
       method,
       headers: body ? { 'content-type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -237,7 +243,7 @@ export async function chat({ model, messages, tools, format, options = {} }) {
 
   try {
     const resp = await withTimeout(async (signal) => {
-      const res = await fetch(`${URL}/api/chat`, {
+      const res = await fetch(`${await base()}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal,
@@ -426,7 +432,7 @@ export async function generate({ model, system, prompt, temperature = 0.2, forma
   if (format) body.format = format;
 
 
-  const res = await fetch(`${OLLAMA_URL}/api/generate`, {
+  const res = await fetch(`${await base()}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -447,7 +453,7 @@ export async function generate({ model, system, prompt, temperature = 0.2, forma
 export async function embed(text, model = null) {
   const t0 = Date.now();
   const useModel = model || config.embedModel;
-  const res =   await fetch(`${OLLAMA_URL}/api/embeddings`, {
+  const res = await fetch(`${await base()}/api/embeddings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: useModel, prompt: text }),

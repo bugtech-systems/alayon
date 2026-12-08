@@ -2,6 +2,7 @@
 // The agent's typed memory: procedures, knowledge, examples and phrasings.
 //
 //   GET    /memory/summary                         counts per type, flagged rows
+//   GET    /memory/usage?ids=a,b                   replies each record shaped, their ratings, retrieval weight
 //   GET    /memory/:type?intent=&scope=&q=&needs_review=&active=&limit=&offset=
 //   GET    /memory/:type/export                    JSON array of records
 //   POST   /memory/:type/import { records, partial? }
@@ -23,6 +24,7 @@ import {
   listProcedures, getProcedure, createProcedure, updateProcedure, activateProcedure, deleteProcedure,
 } from '../memory/store.js';
 import { getTool } from '../tools/index.js';
+import { memoryUsage } from '../memory/usage.js';
 
 export const memoryRouter = Router();
 
@@ -62,6 +64,11 @@ memoryRouter.get('/memory/summary', wrap(async (_req, res) => {
        FROM ai_training WHERE deleted_at IS NULL GROUP BY 1`);
   const procs = await q(`SELECT status, count(*)::int AS n FROM ai_procedures WHERE deleted_at IS NULL GROUP BY status`);
   res.json({ ok: true, types: rows, procedures: Object.fromEntries(procs.map((p) => [p.status, p.n])) });
+}));
+
+memoryRouter.get('/memory/usage', wrap(async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map((x) => x.trim()).filter((x) => /^[\w.-]{1,80}$/.test(x)).slice(0, 200);
+  res.json({ ok: true, usage: await memoryUsage(ids) });
 }));
 
 /* ── Procedures ───────────────────────────────────────────── */

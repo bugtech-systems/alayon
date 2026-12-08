@@ -21,11 +21,10 @@ export type RunConfig = {
 export const DEFAULT_RUN: RunConfig = { mode: 'open', customer: null, skipTools: false, temperature: null, classifyModel: '', composeModel: '' };
 
 export function RunSetup({
-  value, onChange, canPickModels, sessionId, onNewSession, onReset, busy,
+  value, onChange, sessionId, onNewSession, onReset, busy,
 }: {
   value: RunConfig;
   onChange: (v: RunConfig) => void;
-  canPickModels: boolean;
   sessionId: string | null;
   onNewSession: () => void;
   onReset: () => void;
@@ -34,50 +33,7 @@ export function RunSetup({
   const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
   return (
     <div className="p-4 space-y-6 text-sm">
-      <section aria-labelledby="ai-mode">
-        <h2 id="ai-mode" className="micro mb-2">AI mode</h2>
-        <div role="radiogroup" aria-labelledby="ai-mode" className="space-y-1.5">
-          {(Object.keys(AI_MODES) as AiMode[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={value.mode === m}
-              onClick={() => set({ mode: m })}
-              className={cn(
-                'w-full text-left rounded-lg border px-3 py-2 transition-colors',
-                value.mode === m ? 'border-brand-400/60 bg-brand-500/10' : 'border-border hover:border-border-2 hover:bg-surface-2',
-              )}
-            >
-              <div className="text-sm font-medium">{AI_MODES[m].label}</div>
-              <div className="text-[11px] text-muted leading-snug">{AI_MODES[m].help}</div>
-            </button>
-          ))}
-        </div>
-      </section>
-
       <CustomerPicker value={value.customer} onChange={(customer) => set({ customer })} locked={Boolean(sessionId)} />
-
-      <section aria-labelledby="run-options" className="space-y-3">
-        <h2 id="run-options" className="micro">Options</h2>
-        <label className="flex items-center gap-2 text-xs">
-          <input type="checkbox" checked={value.skipTools} onChange={(e) => set({ skipTools: e.target.checked })} />
-          Skip tools (no POS calls)
-        </label>
-        {value.mode !== 'strict' && (
-          <div>
-            <label htmlFor="temp" className="text-xs text-muted flex justify-between">
-              <span>Temperature</span><span className="tnum">{value.temperature ?? 'default'}</span>
-            </label>
-            <input id="temp" type="range" min={0} max={1} step={0.05} className="w-full"
-              value={value.temperature ?? 0.15} onChange={(e) => set({ temperature: Number(e.target.value) })} />
-            {value.temperature != null && (
-              <button type="button" className="text-[11px] text-brand-300 hover:underline" onClick={() => set({ temperature: null })}>Use the intent&apos;s default</button>
-            )}
-          </div>
-        )}
-        {canPickModels && <ModelPickers value={value} onChange={set} />}
-      </section>
 
       <section className="space-y-2">
         <h2 className="micro">Session</h2>
@@ -172,4 +128,56 @@ function ModelPickers({ value, onChange }: { value: RunConfig; onChange: (p: Par
       <p className="text-[11px] text-muted-2">Owners and managers only. Applies to this Playground turn, not the live agent.</p>
     </div>
   );
+}
+
+export function RunOptions({ value, onChange, canPickModels }: {
+  value: RunConfig;
+  onChange: (value: RunConfig) => void;
+  canPickModels: boolean;
+}) {
+  const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
+  return <div className="space-y-4">      <section aria-labelledby="ai-mode">
+        <h2 id="ai-mode" className="micro mb-2">AI mode</h2>
+        <div role="radiogroup" aria-labelledby="ai-mode" className="space-y-1.5">
+          {(Object.keys(AI_MODES) as AiMode[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={value.mode === m}
+              onClick={() => set({ mode: m })}
+              className={cn(
+                'w-full text-left rounded-lg border px-3 py-2 transition-colors',
+                value.mode === m ? 'border-brand-400/60 bg-brand-500/10' : 'border-border hover:border-border-2 hover:bg-surface-2',
+              )}
+            >
+              <div className="text-sm font-medium">{AI_MODES[m].label}</div>
+              <div className="text-[11px] text-muted leading-snug">{AI_MODES[m].help}</div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="run-options" className="space-y-3">
+        <h2 id="run-options" className="micro">Options</h2>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={value.skipTools} onChange={(e) => set({ skipTools: e.target.checked })} />
+          Skip tools (no POS calls)
+        </label>
+        {value.mode !== 'strict' && (
+          <div>
+            <label htmlFor="temp" className="text-xs text-muted flex justify-between">
+              <span>Temperature</span><span className="tnum">{value.temperature ?? 'default'}</span>
+            </label>
+            <input id="temp" type="range" min={0} max={1} step={0.05} className="w-full"
+              value={value.temperature ?? 0.15} onChange={(e) => set({ temperature: Number(e.target.value) })} />
+            {value.temperature != null && (
+              <button type="button" className="text-[11px] text-brand-300 hover:underline" onClick={() => set({ temperature: null })}>Use the intent&apos;s default</button>
+            )}
+          </div>
+        )}
+        {canPickModels && <ModelPickers value={value} onChange={set} />}
+      </section>
+
+  </div>;
 }

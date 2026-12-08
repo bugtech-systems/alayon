@@ -14,7 +14,7 @@ const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_memory_a';
 const OTHER = 'tnt_memory_b';
-const TABLES = ['ai_training', 'ai_procedure_steps', 'ai_procedures', 'ai_eval_runs', 'ai_settings'];
+const TABLES = ['ai_training', 'ai_procedure_steps', 'ai_procedures', 'ai_eval_runs', 'ai_custom_tools', 'ai_settings'];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 let admin; let db; let server; let base; let signJwt; let store; let embedServer;
@@ -26,6 +26,12 @@ before(async () => {
   process.env.DATABASE_URL = APP;
   process.env.JWT_SECRET ||= 'memory-test-secret-'.padEnd(48, 'm');
   embedServer = createServer(async (req, res) => {
+    if (req.url?.startsWith('/connector-fixture?')) {
+      const { searchParams } = new URL(req.url, 'http://localhost');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ value: searchParams.get('value') }));
+      return;
+    }
     let body = '';
     for await (const chunk of req) body += chunk;
     if (req.url === '/api/embeddings' && body.includes(probeText)) {
@@ -71,6 +77,51 @@ const api = (p, { role = 'owner', tenant = T, method = 'GET', body } = {}) => fe
   method,
   headers: { 'content-type': 'application/json', authorization: `Bearer ${signJwt({ sub: `u_${role}`, role, tenant_id: tenant, username: role })}` },
   body: body ? JSON.stringify(body) : undefined,
+});
+
+test('store custom tools execute configured API, MCP, and SQL operations through the intent sequence', { skip }, async () => {
+  const { withCustomTools } = await import('../src/tools/custom.js');
+  const { register, unregister } = await import('../src/tools/index.js');
+  const { runIntentToolSequence } = await import('../src/langchain/intentConfig.js');
+  register({
+    name: 'test.connector_echo', description: 'Echo a sample argument', args: { value: 'string' },
+    handler: async ({ args }) => ({ ok: true, data: { value: args.value } }),
+  });
+  process.env.CUSTOM_FIXTURE_DB = APP;
+  process.env.CUSTOM_FIXTURE_MCP = signJwt({ sub: 'u_owner', role: 'owner', tenant_id: T });
+  const args = { value: 'string' };
+  process.env.CUSTOM_TOOL_CONNECTORS = JSON.stringify({
+    http_fixture: { tenant: T, type: 'api', args, url: `${process.env.OLLAMA_BASE_URL}/connector-fixture` },
+    mcp_fixture: { tenant: T, type: 'mcp', args, url: `${base}/mcp`, token_env: 'CUSTOM_FIXTURE_MCP', tool: 'test.connector_echo', mutating: false },
+    sql_fixture: { tenant: T, type: 'sql', args, dsn_env: 'CUSTOM_FIXTURE_DB', query: 'SELECT $1::text AS value', parameters: ['value'] },
+  });
+  try {
+    const put = (name, connector, role = 'owner', tenant = T) => api(`/custom-tools/${name}`, {
+      role, tenant, method: 'PUT', body: { connector, description: 'Read a sample argument' },
+    });
+    assert.equal((await put('custom.denied', 'http_fixture', 'trainer')).status, 403);
+    assert.equal((await put('custom.denied', 'http_fixture', 'owner', OTHER)).status, 400);
+    const connectors = ['http_fixture', 'mcp_fixture', 'sql_fixture'];
+    for (const name of connectors) assert.equal((await put(`custom.${name}`, name)).status, 200);
+    const catalog = await (await api('/tools')).json();
+    assert.equal(catalog.tools.filter(({ name }) => name.startsWith('custom.')).length, 3);
+    const other = await (await api('/tools', { tenant: OTHER })).json();
+    assert.equal(other.tools.some(({ name }) => name.startsWith('custom.')), false);
+    const intent = { metadata: { tool_sequence: connectors.map((name) => ({
+      tool: `custom.${name}`, args: { value: 'sample' },
+    })) } };
+    const result = await db.withTenant(T, () => withCustomTools(() => runIntentToolSequence({ intent })));
+    assert.equal(result.stopped, false, JSON.stringify(result.toolRuns));
+    assert.equal(result.toolRuns.length, connectors.length);
+    assert.deepEqual(result.toolRuns[0].data, { value: 'sample' });
+    assert.match(JSON.stringify(result.toolRuns[1].data), /sample/);
+    assert.deepEqual(result.toolRuns[2].data, [{ value: 'sample' }]);
+  } finally {
+    unregister('test.connector_echo');
+    delete process.env.CUSTOM_TOOL_CONNECTORS;
+    delete process.env.CUSTOM_FIXTURE_DB;
+    delete process.env.CUSTOM_FIXTURE_MCP;
+  }
 });
 
 test('retrieval preview returns scored matches for the current tenant only', { skip }, async () => {

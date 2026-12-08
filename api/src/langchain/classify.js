@@ -106,6 +106,7 @@ export async function classifyTurn({
   try {
     const res = await generate({
       model, system: systemPrompt, prompt: payload, temperature, format: 'json',
+      options: { num_ctx: modelRow?.metadata?.default_params?.num_ctx, top_p: modelRow?.metadata?.default_params?.top_p },
     });
     rawText = res?.text || '';
     parsed  = safeParse(rawText);

@@ -140,10 +140,13 @@ async function cloneAgentSetup(client, fromTenant, toTenant) {
  *   store: { id, slug, name, type }   (from the POS sign-in's store list)
  * Idempotent: a store that already has a tenant returns it with created=false.
  */
-export async function provisionTenantForStore(store, { actor = null, template = TEMPLATE_TENANT_ID } = {}) {
+export async function provisionTenantForStore(store, { actor = null, template = null } = {}) {
   if (!store?.id || !store?.slug) throw new Error('store id and slug are required');
   const existing = tenantForStore(store.id);
   if (existing) return { tenant_id: existing, created: false };
+  // A store starts from its business type's template (tpl_water_refilling, tpl_restaurant…)
+  // when one was saved from the Stores screen, else from the default template.
+  template = template || (await businessTemplateFor(store.type || store.businessType)) || TEMPLATE_TENANT_ID;
 
   const tenantId = tenantIdForSlug(store.slug);
   const client = await pool.connect();
@@ -179,6 +182,67 @@ export async function provisionTenantForStore(store, { actor = null, template = 
     setTenantStore(tenantId, store.id);
     log.info('[pos] provisioned tenant', tenantId, 'for store', store.slug, counts);
     return { tenant_id: tenantId, created: true, cloned: counts };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/* ── Business-type templates ─────────────────────────────────── */
+
+/** Template tenant id for a POS business type: WATER_REFILLING → tpl_water_refilling. */
+export function templateIdFor(businessType) {
+  const t = String(businessType || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return t ? `tpl_${t}`.slice(0, 64) : null;
+}
+
+/** The saved template for a business type, or null when there is none. */
+export async function businessTemplateFor(businessType) {
+  const id = templateIdFor(businessType);
+  if (!id) return null;
+  const { rows } = await pool.query(`SELECT id FROM tenants WHERE id = $1 AND deleted_at IS NULL AND status = 'active'`, [id]);
+  return rows[0]?.id || null;
+}
+
+/** Saved business templates with what they hold (for the Stores screen). */
+export async function listBusinessTemplates() {
+  const { rows } = await pool.query(
+    `SELECT id, name, settings, updated_at FROM tenants WHERE id LIKE 'tpl!_%' ESCAPE '!' AND deleted_at IS NULL ORDER BY id`);
+  return rows.map((r) => ({
+    tenant_id: r.id, name: r.name, business_type: r.settings?.business_type || null,
+    saved_from: r.settings?.saved_from || null, saved_by: r.settings?.saved_by || null, saved_at: r.settings?.saved_at || null,
+  }));
+}
+
+/**
+ * Save a store's agent setup (settings, intents, approved training, procedures) as the
+ * template every new store of its business type starts from. With replace, an existing
+ * template's rows are removed first; without it, an existing template is left alone.
+ */
+export async function saveBusinessTemplate(fromTenant, businessType, { actor = null, replace = false } = {}) {
+  const tplId = templateIdFor(businessType);
+  if (!tplId) throw Object.assign(new Error('this store has no business type'), { status: 400 });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const settings = { business_type: businessType, saved_from: fromTenant, saved_by: actor, saved_at: Date.now(), template: true };
+    const created = (await client.query(`SELECT app_create_tenant($1, $2, $3::jsonb) AS ok`,
+      [tplId, `Template: ${String(businessType).toLowerCase().replace(/_/g, ' ')}`, JSON.stringify(settings)])).rows[0].ok;
+    if (!created) {
+      if (!replace) { await client.query('ROLLBACK'); return { tenant_id: tplId, created: false, replaced: false, exists: true }; }
+      await client.query(`SELECT app_tenant_set_pos($1, $2::jsonb)`, [tplId, JSON.stringify(settings)]);
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tplId]);
+      for (const spec of [...CLONE_TABLES].reverse()) {
+        // eslint-disable-next-line no-await-in-loop
+        await client.query(`DELETE FROM ${spec.table} WHERE tenant_id = $1`, [tplId]);
+      }
+    }
+    const counts = await cloneAgentSetup(client, fromTenant, tplId);
+    await client.query('COMMIT');
+    log.info('[pos] saved business template', tplId, 'from', fromTenant, counts);
+    return { tenant_id: tplId, created, replaced: !created, counts };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;

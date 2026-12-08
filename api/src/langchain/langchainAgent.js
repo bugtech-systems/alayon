@@ -847,6 +847,7 @@ export async function runAgentChat({
         temperature: overrides.temperature ?? composeModel?.temperature
           ?? composeModel?.metadata?.default_params?.temperature ?? settings.temperature,
         modelSystemPrompt: composeModel?.system_prompt || null,
+        modelOptions: { num_ctx: composeModel?.metadata?.default_params?.num_ctx, top_p: composeModel?.metadata?.default_params?.top_p },
         strictGrounding: overrides.strict_grounding === true,
       },
       recovery: trace.recovery,

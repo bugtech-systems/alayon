@@ -121,7 +121,7 @@ export async function composeTurn({
       if (!text) throw new Error('strict_no_verified_reply');
       res = { text };
     } else try {
-      res = await gen({ model, system, prompt: payload, temperature });
+      res = await gen({ model, system, prompt: payload, temperature, options: overrides?.modelOptions });
     } catch (primaryError) {
       const fallbackName = fallbackModelRow?.model_name || fallbackModelRow?.name || null;
       if (!fallbackName || fallbackName === model) throw primaryError;
@@ -136,6 +136,7 @@ export async function composeTurn({
         system: activeSystem,
         prompt: payload,
         temperature: activeTemperature,
+        options: { num_ctx: fallbackModelRow?.metadata?.default_params?.num_ctx, top_p: fallbackModelRow?.metadata?.default_params?.top_p },
       });
     }
     let reply = cleanReply(res?.text || '');

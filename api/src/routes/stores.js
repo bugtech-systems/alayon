@@ -8,11 +8,14 @@
 //   POST /api/stores/copy       { from_tenant, to_tenant, intents?: [names] | 'all', training?: boolean }
 //                               copy intents (by name, as new versions) and approved training
 //                               examples from one store to another; owner/manager in both
+//   GET  /api/stores/templates  saved business-type templates (tpl_<business type>)
+//   POST /api/stores/templates  { from_tenant, replace? } save a store's setup as the template
+//                               new stores of its business type start from; owner/manager
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { q, one, withTenant, pool } from '../db.js';
-import { listPosTenants } from '../pos/tenants.js';
+import { listPosTenants, listBusinessTemplates, saveBusinessTemplate, templateIdFor } from '../pos/tenants.js';
 import { invalidateTenant } from '../runtime/cache.js';
 
 export const storesRouter = Router();
@@ -39,7 +42,8 @@ storesRouter.get('/stores/overview', async (req, res, next) => {
                       count(*) FILTER (WHERE stage = 'fallback')::int AS fallback,
                       count(*) FILTER (WHERE jsonb_array_length(COALESCE(meta->'loop'->'guards','[]')) > 0)::int AS guarded,
                       percentile_cont(0.5) WITHIN GROUP (ORDER BY (meta->'loop'->'timings'->>'total')::numeric) AS p50_ms
-                 FROM ai_messages WHERE deleted_at IS NULL AND direction = 'out' AND created_at >= $1`, [since]),
+                 FROM ai_messages WHERE deleted_at IS NULL AND direction = 'out' AND created_at >= $1
+                  AND COALESCE(meta->'loop'->>'channel', '') <> 'eval'`, [since]),
           one(`SELECT id, status, summary, started_at FROM ai_eval_runs WHERE kind = 'scenarios' ORDER BY created_at DESC LIMIT 1`),
         ]);
         return { settings, intents, training, turns, run };
@@ -173,6 +177,41 @@ storesRouter.post('/stores/copy', async (req, res, next) => {
     }
     await invalidateTenant(body.to_tenant).catch(() => {});
     res.json({ ok: true, ...summary });
+  } catch (e) {
+    if (e?.name === 'ZodError') return res.status(400).json({ ok: false, error: 'invalid request', issues: e.issues });
+    next(e);
+  }
+});
+
+/* ── Business-type templates ──────────────────────────────── */
+
+storesRouter.get('/stores/templates', async (req, res, next) => {
+  try {
+    const [templates, tenants] = await Promise.all([listBusinessTemplates(), listPosTenants()]);
+    const mine = new Set((await membershipsOf(req.user)).map((m) => m.tenant_id));
+    const types = [...new Set(tenants.filter((t) => mine.has(t.tenant_id)).map((t) => t.business_type).filter(Boolean))];
+    res.json({
+      ok: true,
+      templates: templates.filter((t) => types.includes(t.business_type)),
+      business_types: types.map((type) => ({ business_type: type, template_tenant: templateIdFor(type) })),
+    });
+  } catch (e) { next(e); }
+});
+
+const TemplateBody = z.object({ from_tenant: z.string().regex(/^[a-z0-9_-]{3,64}$/), replace: z.boolean().optional() });
+
+storesRouter.post('/stores/templates', async (req, res, next) => {
+  try {
+    const body = TemplateBody.parse(req.body || {});
+    const members = await membershipsOf(req.user);
+    if (!members.some((m) => m.tenant_id === body.from_tenant && ['owner', 'manager'].includes(m.role))) {
+      return res.status(403).json({ ok: false, error: 'you must be an owner or manager of that store' });
+    }
+    const store = (await listPosTenants()).find((t) => t.tenant_id === body.from_tenant);
+    if (!store?.business_type) return res.status(400).json({ ok: false, error: 'that store has no POS business type' });
+    const out = await saveBusinessTemplate(body.from_tenant, store.business_type, { actor: req.user.id, replace: body.replace === true });
+    if (out.exists) return res.status(409).json({ ok: false, error: `a template for ${store.business_type} already exists; save again with replace to overwrite it`, tenant_id: out.tenant_id });
+    res.json({ ok: true, business_type: store.business_type, ...out });
   } catch (e) {
     if (e?.name === 'ZodError') return res.status(400).json({ ok: false, error: 'invalid request', issues: e.issues });
     next(e);

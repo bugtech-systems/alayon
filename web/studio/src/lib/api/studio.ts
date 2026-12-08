@@ -130,6 +130,10 @@ export type AgentSettings = {
   rag_neighbors: number | null;
   rag_min_score: number | string | null;
   default_model: string | null;
+  embed_model: string | null;
+  classify_model?: string | null;
+  compose_model?: string | null;
+  fallback_model_id?: string | null;
   metadata: Record<string, unknown> | null;
 };
 
@@ -145,15 +149,27 @@ export function settingsRow(r: ({ data?: AgentSettings } & Partial<AgentSettings
   return (r.data ?? r) as Partial<AgentSettings>;
 }
 
+/* ── The store's AI server (api/src/routes/aiEndpoint.js) ──────────────── */
+
+export type AiEndpoint = { url: string | null; effective_url: string; default_url: string; source: 'store' | 'server'; provider: 'ollama' };
+export type AiProbe = { url: string; ok: boolean; kind: 'ollama' | 'health' | null; models: Array<{ name: string; size: number | null; family: string | null }>; ms: number; error?: string };
+
+export const aiEndpointApi = {
+  get: () => api<AiEndpoint>('/settings/ai-endpoint'),
+  save: (url: string | null) => api<AiEndpoint>('/settings/ai-endpoint', { method: 'PUT', body: { url } }),
+  test: (url: string | null) => api<AiProbe>('/settings/ai-endpoint/test', { method: 'POST', body: { url } }),
+};
+
 /* ── Models and tools ─────────────────────────────────────────────────── */
 
 export type ModelRow = {
   id: string; name: string; model_name?: string; scope?: string | null; role?: string; is_active: boolean; is_default?: boolean;
   temperature?: number; description?: string; family?: string; parameter_size?: string; quantization_level?: string;
   size?: number; source?: string; example_count?: number; installed?: boolean;
+  system_prompt?: string | null; default_params?: Record<string, unknown>;
 };
 
-export type ModelsDetailed = { default_model?: string | null; embed_model?: string | null; models: ModelRow[]; ollama_error?: string | null };
+export type ModelsDetailed = { default_model?: string | null; embed_model?: string | null; installed_tags?: string[]; models: ModelRow[]; ollama_error?: string | null };
 
 export type ToolAuditRow = {
   id: string; tool: string; phase?: string | null; actor?: string | null; actor_role?: string | null; channel?: string | null;
@@ -170,20 +186,22 @@ export const modelsApi = {
   toolAudit: (signal?: AbortSignal) => api<{ rows: ToolAuditRow[] }>('/tools/audit/recent?limit=100', { signal }),
 };
 
-/* ── Stores ───────────────────────────────────────────────────────────── */
+/* ── Stores (copy training, business templates) ─────────────────────── */
 
 export type StoreOverview = {
   tenant_id: string; name: string; role: string; current: boolean;
-  pos_store_id: string | null; pos_store_slug: string | null; business_type: string | null; template_tenant: string | null;
-  agent: { enabled: boolean | null; auto_respond?: boolean | null; train_mode: string | null };
+  business_type: string | null; template_tenant: string | null;
   intents: { active: number; total?: number } | null;
   training: { active: number; promoted: number } | null;
-  last_7_days: { turns: number; sessions: number; fallback?: number; guarded?: number; p50_ms: number | null; fallback_rate: number | null };
-  last_scenario_run: { id: string; pass_rate: number | null; hard_rate?: number | null; started_at: number; status?: string } | null;
 };
+export type BusinessTemplate = { tenant_id: string; name: string | null; business_type: string | null; saved_from: string | null; saved_at: number | string | null };
+export type CopyResult = { intents_created: number; intents_updated: number; training_added: number; training_skipped: number };
 
 export const storesApi = {
   overview: () => api<{ stores: StoreOverview[] }>('/stores/overview'),
-  copy: (body: { from_tenant: string; to_tenant: string; intents?: 'all' | string[]; training?: boolean }) =>
-    api<{ intents_created: number; intents_updated: number; training_added: number; training_skipped: number }>('/stores/copy', { method: 'POST', body }),
+  copy: (body: { from_tenant: string; to_tenant: string; intents?: 'all'; training?: boolean }) =>
+    api<CopyResult>('/stores/copy', { method: 'POST', body }),
+  templates: () => api<{ templates: BusinessTemplate[]; business_types: { business_type: string; template_tenant: string }[] }>('/stores/templates'),
+  saveTemplate: (from_tenant: string, replace = false) =>
+    api<{ business_type: string; tenant_id?: string }>('/stores/templates', { method: 'POST', body: { from_tenant, replace } }),
 };

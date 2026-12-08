@@ -263,6 +263,7 @@ modelsRouter.get('/models/detailed', async (_req, res, next) => {
     res.json({
       default_model: settings?.default_model,
       embed_model: settings?.embed_model,
+      installed_tags: [...installed].sort(),
       models: rows.map((r) => {
         const shaped = shapeModel(r, countMap.get(r.id) ?? 0);
         const tag = r.model_name || r.name;

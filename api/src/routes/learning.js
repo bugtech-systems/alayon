@@ -10,6 +10,7 @@ import { invalidateTenant } from '../runtime/cache.js';
 import { checkIntent } from '../intents/draft.js';
 import { createProcedure } from '../memory/store.js';
 import { intentTools } from './intentStudio.js';
+import { learnedSnapshot, learnedDiff } from '../memory/usage.js';
 
 export const learningRouter = Router();
 const who = (req) => req.user?.username || req.user?.id || 'unknown';
@@ -211,6 +212,27 @@ const FeedbackBody = z.object({
   corrected_reply: z.string().max(1000).nullable().optional(),
   note: z.string().max(1000).nullable().optional(),
 });
+/**
+ * GET /learning/feedback?rating=down|up|correction|all&channel=&limit=
+ * Rated replies for the Review screen: the reply, the customer message before it,
+ * the rating and any correction, newest first.
+ */
+learningRouter.get('/learning/feedback', wrap(async (req, res) => {
+  const rating = ['up', 'down', 'correction'].includes(req.query.rating) ? req.query.rating : null;
+  const channel = typeof req.query.channel === 'string' && /^[a-z_-]{2,32}$/.test(req.query.channel) ? req.query.channel : null;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const rows = await q(
+    `SELECT f.id, f.message_id, f.session_id, f.feedback, f.corrected_intent, f.corrected_reply, f.note, f.created_by, f.updated_at,
+            m.message AS reply, m.intent, m.meta->'loop'->>'channel' AS channel, m.created_at AS replied_at,
+            (SELECT i.message FROM ai_messages i
+              WHERE i.session_id = m.session_id AND i.direction = 'in' AND i.created_at <= m.created_at AND i.deleted_at IS NULL
+              ORDER BY i.created_at DESC LIMIT 1) AS user_text
+       FROM ai_message_feedback f
+       JOIN ai_messages m ON m.id = f.message_id
+      WHERE ($1::text IS NULL OR f.feedback = $1) AND ($2::text IS NULL OR m.meta->'loop'->>'channel' = $2)
+      ORDER BY f.updated_at DESC LIMIT $3`, [rating, channel, limit]);
+  res.json({ ok: true, rows });
+}));
 learningRouter.get('/messages/:id/feedback', wrap(async (req, res) => {
   const message = await one("SELECT id FROM ai_messages WHERE id = $1 AND direction = 'out' AND deleted_at IS NULL", [req.params.id]);
   if (!message) return res.status(404).json({ ok: false, error: 'message not found' });
@@ -224,6 +246,8 @@ learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
   const msg = await one(`SELECT id, session_id, parent_id FROM ai_messages WHERE id = $1 AND direction = 'out' AND deleted_at IS NULL`, [req.params.id]);
   if (!msg) return res.status(404).json({ ok: false, error: 'message not found' });
   const t = nowMs();
+  // The memory this reply used, before and after the rating: "what the agent learned".
+  const before = await learnedSnapshot(msg.id).catch(() => null);
   const row = await one(
     `INSERT INTO ai_message_feedback (id, message_id, session_id, feedback, corrected_intent, corrected_reply, note, created_by, created_at, updated_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
@@ -244,6 +268,7 @@ learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
   // Mirror onto the message so lists and analytics that read meta.feedback stay in step.
   await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2 WHERE id = $3`,
     [body.feedback, t, msg.id]).catch(() => {});
-  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId,
+  const after = before ? await learnedSnapshot(msg.id).catch(() => null) : null;
+  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId, learned: before && after ? learnedDiff(before, after) : [],
     annotation: { corrected_intent: row.corrected_intent, corrected_reply: row.corrected_reply, note: row.note } });
 }));

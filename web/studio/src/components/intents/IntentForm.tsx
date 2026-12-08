@@ -19,6 +19,7 @@ import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { SlotsEditor } from './SlotsEditor';
 import { cn } from '@/lib/cn';
+import { Loading, LoadError } from '@/components/ui/State';
 
 export type IntentFormState = {
   name: string; title: string; description: string; scope: string; priority: number;
@@ -108,7 +109,7 @@ export function rowFromForm(f: IntentFormState, row: IntentRow | null): Partial<
 }
 
 /** The IntentDraft shape /intents/check validates. */
-function draftFromForm(f: IntentFormState) {
+export function draftFromForm(f: IntentFormState) {
   return {
     name: f.name.trim(), title: f.title.trim() || humanize(f.name), description: f.description.trim(), scope: f.scope.trim() || 'general',
     flow_mode: f.flow_mode, priority: Math.min(100, Math.max(0, f.priority)),
@@ -119,9 +120,22 @@ function draftFromForm(f: IntentFormState) {
   };
 }
 
+/**
+ * A model draft for a new intent (POST /learning/proposals/:id/draft): its values prefill
+ * the form, its checks show on each tab, and the tabs it filled carry a "drafted" mark.
+ * submit replaces Create (a proposal is approved instead of creating a plain intent).
+ */
+export type IntentDraftSeed = {
+  form: Partial<IntentFormState>;
+  checks: IntentCheck[];
+  generated: string[];
+  submit: { label: string; run: (draft: ReturnType<typeof draftFromForm>) => Promise<unknown> };
+};
+
 export function IntentForm({
-  row, tools, intentNames, scopes, models, canEdit, canRestore, onSaved, onDeleted,
+  row, tools, intentNames, scopes, models, canEdit, canRestore, onSaved, onDeleted, seed,
 }: {
+  seed?: IntentDraftSeed;
   row: IntentRow | null;
   tools: ToolSpec[];
   intentNames: string[];
@@ -133,9 +147,10 @@ export function IntentForm({
   onDeleted: () => void;
 }) {
   const qc = useQueryClient();
-  const [f, setF] = useState<IntentFormState>(() => formFromRow(row));
+  const [f, setF] = useState<IntentFormState>(() => ({ ...formFromRow(row), ...(seed?.form ?? {}) }));
   const [tab, setTab] = useState<TabKey>('basics');
-  const [checks, setChecks] = useState<IntentCheck[] | null>(null);
+  const [checks, setChecks] = useState<IntentCheck[] | null>(seed?.checks ?? null);
+  const drafted = useMemo(() => new Set((seed?.generated ?? []).map((k) => TAB_OF[k] ?? 'basics')), [seed]);
   const [message, setMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const isNew = !row;
   const set = (patch: Partial<IntentFormState>) => { setF((v) => ({ ...v, ...patch })); setMessage(null); };
@@ -167,12 +182,13 @@ export function IntentForm({
 
   const save = useMutation({
     mutationFn: async () => {
+      if (seed) return seed.submit.run(draftFromForm(f));
       const body = rowFromForm(f, row);
       return isNew ? intentsApi.create(body) : intentsApi.update(row.id, body);
     },
     onSuccess: async () => {
       await Promise.all([qc.invalidateQueries({ queryKey: ['intent-catalog'] }), qc.invalidateQueries({ queryKey: ['pg-intents'] }), qc.invalidateQueries({ queryKey: ['intent-versions'] })]);
-      setMessage({ tone: 'ok', text: isNew ? 'Intent created. The agent can use it within a minute.' : 'Saved as a new version. The agent uses it within a minute.' });
+      setMessage({ tone: 'ok', text: seed ? 'Approved. The eval gate checks it against past messages before it stays live.' : isNew ? 'Intent created. The agent can use it within a minute.' : 'Saved as a new version. The agent uses it within a minute.' });
       onSaved(f.name.trim());
     },
     onError: (e) => setMessage({ tone: 'err', text: e instanceof ApiError ? e.message : 'Could not save the intent' }),
@@ -193,7 +209,7 @@ export function IntentForm({
 
   const badge = (k: TabKey) => {
     const list = byTab[k];
-    if (!list?.length) return undefined;
+    if (!list?.length) return drafted.has(k) ? <span className="ml-1 text-[9px] text-purple" aria-label="drafted by the model">✦</span> : undefined;
     const err = list.some((c) => c.level === 'error');
     return <span className={cn('ml-1 h-1.5 w-1.5 rounded-full', err ? 'bg-danger' : 'bg-warning')} aria-label={err ? 'has errors' : 'has notes'} />;
   };
@@ -205,12 +221,12 @@ export function IntentForm({
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold font-mono truncate">{isNew ? 'New intent' : row.name}</h2>
           <p className="text-[11px] text-muted truncate">
-            {isNew ? 'Fill in the basics, slots and tools, then Check and Create.' : `v${row.version ?? 1} · ${f.scope} · ${f.is_active ? 'available to the agent' : 'switched off'}`}
+            {seed ? 'Drafted by the model from the proposal: tabs marked ✦ were filled in. Review, Check, then approve.' : isNew ? 'Fill in the basics, slots and tools, then Check and Create.' : `v${row.version ?? 1} · ${f.scope} · ${f.is_active ? 'available to the agent' : 'switched off'}`}
           </p>
         </div>
         {writes && <Badge tone="yellow"><ShieldCheck size={11} /> writes to POS, asks first</Badge>}
         {canEdit && <Button type="button" size="sm" variant="secondary" onClick={() => check.mutate()} disabled={check.isPending}><Wand2 size={13} />{check.isPending ? 'Checking…' : 'Check'}</Button>}
-        {canEdit && <Button type="submit" size="sm" disabled={save.isPending || !f.name.trim()}>{save.isPending ? 'Saving…' : isNew ? 'Create' : 'Save'}</Button>}
+        {canEdit && <Button type="submit" size="sm" disabled={save.isPending || !f.name.trim()}>{save.isPending ? 'Saving…' : seed ? seed.submit.label : isNew ? 'Create' : 'Save'}</Button>}
       </div>
       {message && (
         <p role={message.tone === 'err' ? 'alert' : 'status'} className={cn('px-4 py-2 text-xs border-b border-border', message.tone === 'err' ? 'text-danger' : 'text-success')}>{message.text}</p>
@@ -416,8 +432,8 @@ function Versions({ name, canRestore, onRestored }: { name: string; canRestore: 
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['intent-catalog'] }); await versions.refetch(); onRestored(); },
   });
   const rows = versions.data?.rows ?? [];
-  if (versions.isLoading) return <div className="skeleton h-12" />;
-  if (versions.error) return <p role="alert" className="text-xs text-danger">Could not load versions.</p>;
+  if (versions.isLoading) return <Loading rows={2} />;
+  if (versions.error) return <LoadError what="versions" error={versions.error} onRetry={() => versions.refetch()} className="p-0" />;
   if (!rows.length) return <p className="text-xs text-muted">No earlier versions yet. Each save keeps the previous version here.</p>;
   return (
     <ul className="divide-y divide-border rounded-lg border border-border">

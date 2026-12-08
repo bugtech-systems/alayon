@@ -6,6 +6,7 @@ import { embed } from '../ollama.js';
 import { config } from '../config.js';
 import { normalizeRuntimeSettings } from './runtimeSettings.js';
 import { id, now } from '../utils/ids.js';
+import { feedbackWeight } from '../memory/usage.js';
 
 
 
@@ -646,7 +647,7 @@ export async function exampleFeedbackWeights(ids) {
       GROUP BY candidate.id`,
     [[...new Set(ids)], Date.now() - 90 * 86_400_000],
   );
-  return new Map(rows.map(({ id, good, bad }) => [id, 1 + 0.2 * (good - bad) / (good + bad + 3)]));
+  return new Map(rows.map(({ id, good, bad }) => [id, feedbackWeight(good, bad)]));
 }
 
 function rankContextRows(rows, transitionFrom) {

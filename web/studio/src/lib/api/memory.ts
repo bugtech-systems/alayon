@@ -108,8 +108,13 @@ export const MemorySummary = z.object({
   procedures: z.record(z.string(), z.number()),
 });
 
+/** How often a record shaped a reply in the last 90 days, how those replies were rated, and its retrieval weight. */
+export type MemoryUsage = { used: number; good: number; bad: number; weight: number; last_used_at: number | null };
+
 export const memory = {
   summary: () => api('/memory/summary', {}, MemorySummary),
+  usage: (ids: string[]) =>
+    api<{ ok: true; usage: Record<string, MemoryUsage> }>(`/memory/usage?ids=${encodeURIComponent(ids.slice(0, 200).join(','))}`),
 
   procedures: (f: { intent?: string; status?: string } = {}) =>
     api(`/memory/procedures${qs(f)}`, {}, z.object({ ok: z.literal(true), rows: z.array(Procedure) })),

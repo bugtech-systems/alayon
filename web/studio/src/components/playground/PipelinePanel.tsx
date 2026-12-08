@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, CircleDashed, HelpCircle, XCircle } from '
 import type { Hit, Stage, StageStatus, TurnView } from '@/lib/pipeline';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
+import { duration } from '@/lib/format';
 
 const STATUS: Record<StageStatus, { icon: typeof CheckCircle2; tone: string; label: string }> = {
   done: { icon: CheckCircle2, tone: 'text-success', label: 'done' },
@@ -13,7 +14,6 @@ const STATUS: Record<StageStatus, { icon: typeof CheckCircle2; tone: string; lab
   skip: { icon: CircleDashed, tone: 'text-muted-2', label: 'skipped' },
 };
 
-export const ms = (v: number | null | undefined) => (v == null ? '' : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`);
 
 export function PipelinePanel({ view }: { view: TurnView }) {
   return (
@@ -23,7 +23,7 @@ export function PipelinePanel({ view }: { view: TurnView }) {
         {view.confidence != null && <Badge tone={view.confidence >= 0.7 ? 'green' : view.confidence >= 0.5 ? 'yellow' : 'red'}>confidence {view.confidence.toFixed(2)}</Badge>}
         <Badge>{view.routedBy.replace(/_/g, ' ')}</Badge>
         {view.trainMode && view.trainMode !== 'off' && <Badge tone="purple">train mode {view.trainMode}</Badge>}
-        {view.totalMs != null && <span className="ml-auto text-xs text-muted tnum">{ms(view.totalMs)} total</span>}
+        {view.totalMs != null && <span className="ml-auto text-xs text-muted tnum">{duration(view.totalMs)} total</span>}
       </div>
 
       <ol className="relative space-y-0" aria-label="Loop stages">
@@ -39,7 +39,7 @@ export function PipelinePanel({ view }: { view: TurnView }) {
                   <span className="font-mono text-xs">{t.tool}</span>
                   <Badge tone={t.write ? 'yellow' : 'slate'}>{t.write ? 'write' : 'read'}</Badge>
                   <Badge tone={t.ok ? 'green' : 'red'}>{t.ok ? 'ok' : 'failed'}</Badge>
-                  <span className="ml-auto text-[11px] text-muted tnum">{ms(t.ms)}</span>
+                  <span className="ml-auto text-[11px] text-muted tnum">{duration(t.ms)}</span>
                 </div>
                 {Object.keys(t.args).length > 0 && <Kv data={t.args} />}
                 {t.error && <p className="mt-1 text-xs text-danger">{t.error}</p>}
@@ -89,7 +89,7 @@ function StageRow({ stage, last }: { stage: Stage; last: boolean }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="text-xs font-semibold">{stage.label}</span>
-          <span className="ml-auto text-[11px] text-muted-2 tnum">{ms(stage.ms)}</span>
+          <span className="ml-auto text-[11px] text-muted-2 tnum">{duration(stage.ms)}</span>
         </div>
         <p className="text-xs text-muted leading-snug break-words">{stage.detail}</p>
       </div>

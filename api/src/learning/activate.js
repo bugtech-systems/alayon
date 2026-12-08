@@ -49,8 +49,10 @@ let evaluator = async ({ cases }) => {
   const out = [];
   for (const [i, c] of cases.entries()) {
     try {
-      const r = await runTurn({ channel: 'eval', contactNumber: `eval-gate-${Date.now()}-${i}`, text: c.text, returnTrace: false });
-      out.push({ ...c, got: r?.intent || null, ok: r?.intent === c.expected });
+      // A fresh conversation per case. Not a contact number: digits in a made-up
+      // number fail phone validation and every case would fall back.
+      const r = await runTurn({ channel: 'eval', conversationId: `eval_gate_${Date.now()}_${i}`, text: c.text, returnTrace: false });
+      out.push({ ...c, got: r?.intent || null, ok: !r?.error && r?.intent === c.expected, ...(r?.error ? { error: 'turn failed' } : {}) });
     } catch (e) {
       out.push({ ...c, got: null, ok: false, error: e.message });
     }
@@ -163,8 +165,10 @@ async function runGate({ name, intentId, version, examples, proposalIds, trainin
   const regAcc = acc(results.filter((r) => r.set === 'regression'));
   const regFloor = Math.max(GATE.minRegression, Number.isFinite(baseline) ? baseline - GATE.maxRegressionDrop : 0);
   const passed = newAcc != null && newAcc >= GATE.minNewIntent && (regAcc == null || regAcc >= regFloor);
+  const errors = results.filter((r) => r.error).length;
   const evalRecord = {
-    passed, new_intent_accuracy: newAcc, regression_accuracy: regAcc, regression_floor: regFloor,
+    passed, new_intent_accuracy: newAcc, regression_accuracy: regAcc, regression_floor: regFloor, errors,
+    ...(errors > results.length / 2 ? { error: `The check could not run: ${errors} of ${results.length} test turns failed. Check the AI server in Settings, then approve again.` } : {}),
     cases: results.length, failures: results.filter((r) => !r.ok).slice(0, 20), version, at: nowMs(),
   };
 

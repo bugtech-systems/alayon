@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/Input';
 import { IntentForm } from '@/components/intents/IntentForm';
 import { FlowMap, type FlowNode } from '@/components/intents/FlowMap';
 import { cn } from '@/lib/cn';
+import { LoadError } from '@/components/ui/State';
 
 type View = 'list' | 'flow';
 
@@ -76,7 +77,7 @@ export default function IntentsPage() {
         <div className="flex-1 min-h-0 overflow-y-auto scroll-region">
           {catalog.isLoading && <div className="p-3 space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-12" />)}</div>}
           {catalog.error && (
-            <Empty title="Could not load intents" description={catalog.error.message} action={<Button size="sm" variant="secondary" onClick={() => catalog.refetch()}>Retry</Button>} />
+            <LoadError what="intents" error={catalog.error} onRetry={() => catalog.refetch()} />
           )}
           {catalog.isSuccess && rows.length === 0 && <Empty title="No intents yet" description="Create the first intent, or copy a store's intents from the Stores screen." />}
           {catalog.isSuccess && view === 'list' && byScope.map(([scope, list]) => (

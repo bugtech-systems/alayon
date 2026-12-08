@@ -70,6 +70,19 @@ test('a turn the agent cannot place becomes a proposal (real engine, no model)',
     `no proposal written; agent replied intent=${r.intent} confidence=${r.confidence}`);
 });
 
+test('Chat session details reflect the current tenant conversation', { skip }, async () => {
+  const { rows: [session] } = await admin.query(
+    'SELECT id, current_intent, contact_number FROM ai_sessions WHERE tenant_id = $1 ORDER BY created_at LIMIT 1', [T]);
+  const response = await api(`/chat-view/session/${session.id}/details`, { role: 'cashier' });
+  assert.equal(response.status, 200);
+  const details = (await response.json()).session;
+  assert.equal(details.id, session.id);
+  assert.equal(details.current_intent, session.current_intent);
+  assert.equal(details.contact_number, session.contact_number);
+  assert.ok(Object.hasOwn(details, 'context'));
+  assert.ok(Object.hasOwn(details, 'customer'));
+});
+
 test('strict mode asks for clarification when no trained match qualifies', { skip }, async () => {
   const result = await inT(() => turn.runTurn({
     channel: 'studio',

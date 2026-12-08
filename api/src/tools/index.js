@@ -2,6 +2,7 @@
 'use strict';
 
 import { createRequire } from 'node:module';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { log } from '../logger.js';
 
 const require = createRequire(import.meta.url);
@@ -11,6 +12,10 @@ const require = createRequire(import.meta.url);
  * ────────────────────────────────────────────────────────────── */
 
 const REGISTRY = new Map();
+const scopedTools = new AsyncLocalStorage();
+export const withToolSpecs = (specs, fn) => scopedTools.run(new Map(specs.map((spec) => [spec.name, spec])), fn);
+const lookup = (name) => REGISTRY.get(name) ?? scopedTools.getStore()?.get(name);
+const available = () => [...REGISTRY.values(), ...(scopedTools.getStore()?.values() ?? [])];
 
 export function register(spec) {
   if (!spec?.name || typeof spec.handler !== 'function') {
@@ -27,7 +32,7 @@ export function register(spec) {
 export function unregister(name) { return REGISTRY.delete(name); }
 
 export function list() {
-  return [...REGISTRY.values()].map((t) => ({
+  return available().map((t) => ({
     name: t.name,
     description: t.description,
     mutating: t.mutating,
@@ -37,7 +42,7 @@ export function list() {
 
 export function map() {
   const out = {};
-  for (const t of REGISTRY.values()) {
+  for (const t of available()) {
     out[t.name] = {
       description: t.description,
       args: t.args || t.slots,
@@ -48,7 +53,7 @@ export function map() {
 }
 
 export function listToolSpecs() {
-  return [...REGISTRY.values()].map((t) => ({
+  return available().map((t) => ({
     name: t.name,
     slots: t.slots,
     description: t.description,
@@ -61,11 +66,11 @@ export function listToolSpecs() {
   }));
 }
 
-export function has(name) { return REGISTRY.has(name); }
-export function isMutating(name) { return !!REGISTRY.get(name)?.mutating; }
+export function has(name) { return !!lookup(name); }
+export function isMutating(name) { return !!lookup(name)?.mutating; }
 
 export async function dispatch(name, args = {}, extra = {}) {
-  const tool = REGISTRY.get(name);
+  const tool = lookup(name);
   if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
 
   const t0 = Date.now();
@@ -90,7 +95,7 @@ export async function dispatch(name, args = {}, extra = {}) {
 }
 
 export async function run(name, ctx) {
-  const tool = REGISTRY.get(name);
+  const tool = lookup(name);
   if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
   const t0 = Date.now();
   try {
@@ -119,7 +124,7 @@ export async function run(name, ctx) {
  *   { args: {...}, session, customer, contactNumber }
  */
 export async function runTool(name, argsOrCtx, extra = {}) {
-  const tool = REGISTRY.get(name);
+  const tool = lookup(name);
   if (!tool) {
     return { ok: false, message: `Unknown tool: ${name}`, data: null };
   }

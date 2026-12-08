@@ -25,8 +25,7 @@ export type Capability =
   | 'review.work'      // Work the review queue (not approve)
   | 'review.approve'   // Approve proposals, roll back, activate procedures
   | 'reports.view'
-  | 'scenarios.run'
-  | 'stores.manage'    // Business view, provision, copy behaviour between stores
+  | 'scenarios.run'    // Start scripted scenario runs against the POS
   | 'system.manage';   // Models, tools, settings, Train Mode
 
 const EDITOR: Capability[] = [
@@ -34,8 +33,8 @@ const EDITOR: Capability[] = [
 ];
 
 export const CAPABILITIES: Record<StudioRole, ReadonlySet<Capability>> = {
-  owner: new Set<Capability>([...EDITOR, 'review.approve', 'stores.manage', 'system.manage', 'models.override']),
-  manager: new Set<Capability>([...EDITOR, 'review.approve', 'stores.manage', 'system.manage', 'models.override']),
+  owner: new Set<Capability>([...EDITOR, 'review.approve', 'system.manage', 'models.override']),
+  manager: new Set<Capability>([...EDITOR, 'review.approve', 'system.manage', 'models.override']),
   trainer: new Set<Capability>(EDITOR),
   cashier: new Set<Capability>(['chat.view', 'chat.playground']),
 };

@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   BookOpenText, Boxes, BrainCircuit, ChartNoAxesCombined, FlaskConical, Inbox,
-  MessagesSquare, PlayCircle, Settings2, Store as StoreIcon,
+  MessagesSquare, Settings2,
 } from 'lucide-react';
 import type { Capability } from '@/lib/auth/roles';
 
@@ -23,7 +23,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Chat',
     items: [
       { href: '/chat', label: 'Chat', icon: MessagesSquare, hint: 'Talk to the agent as a customer and rate replies', needs: 'chat.view' },
-      { href: '/playground', label: 'Playground', icon: FlaskConical, hint: 'AI mode, pipeline, logs and session context', needs: 'chat.playground' },
+      { href: '/playground', label: 'Playground', icon: FlaskConical, hint: 'Pipeline, logs and session context', needs: 'chat.playground' },
     ],
   },
   {
@@ -32,7 +32,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/memory', label: 'Memory', icon: BookOpenText, hint: 'Procedures, knowledge and examples', needs: 'memory.edit' },
       { href: '/intents', label: 'Intents', icon: BrainCircuit, hint: 'Intent catalog and versions', needs: 'intents.edit' },
       { href: '/review', label: 'Review', icon: Inbox, hint: 'Proposals, held replies and rated turns', needs: 'review.work' },
-      { href: '/scenarios', label: 'Scenarios', icon: PlayCircle, hint: 'End-to-end runs against the POS', needs: 'scenarios.run' },
     ],
   },
   {
@@ -44,9 +43,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Business',
     items: [
-      { href: '/stores', label: 'Stores', icon: StoreIcon, hint: 'Every store in the business', needs: 'stores.manage' },
       { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Model registry and POS tools', needs: 'system.manage' },
-      { href: '/settings', label: 'Settings', icon: Settings2, hint: 'Agent settings and Train Mode', needs: 'system.manage' },
+      { href: '/settings', label: 'Settings', icon: Settings2, hint: 'Agent and Playground settings', needs: 'chat.playground' },
     ],
   },
 ];

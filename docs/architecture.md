@@ -1,9 +1,11 @@
 # Architecture
 
 ```
- browser ──► web :3100 ──/api/*──► api :3200 ──► db (Postgres 16 + pgvector)
-             Studio UI             agent loop ──► Ollama on the host :11434
-             /studio/* (local)                ──► Alayon POS API :4000 (business data)
+ browser ──► studio :3101 ─/api/*─┐
+             Agent Studio (Next.js) ├──► api :3200 ──► db (Postgres 16 + pgvector)
+ browser ──► web :3100 ───/api/*──┘    agent loop ──► AI server per store (Ollama API),
+             old sandbox                              default: Ollama on the host :11434
+                                                   ──► Alayon POS API :4000 (business data)
 ```
 
 Four compose services:
@@ -31,6 +33,25 @@ Only `127.0.0.1` ports are published. Business data never lives in the AI databa
 
 Models per role come from the `ai_models` table (seeded from `api/data/models.json`); the `*_MODEL` variables in `.env` are the fallback.
 
+## AI server per store
+
+Every model call goes through `api/src/ollama.js`, which asks `api/src/ai/endpoint.js` for the
+current tenant's base URL: `ai_settings.ai_base_url` when a store set one in Settings, else
+`OLLAMA_BASE_URL`. The lookup is cached for 30 s per tenant and cleared on save. URLs are
+validated on save and again on use: http or https only, no credentials, query or fragment,
+and no cloud metadata, link-local or unspecified addresses (including IPv4-mapped IPv6
+forms, checked after DNS resolution). Private LAN addresses are allowed, since a store's
+GPU box is usually on its own network. Routes: `GET/PUT /api/settings/ai-endpoint`,
+`POST /api/settings/ai-endpoint/test` (owners and managers).
+
+## Stores and templates
+
+Each POS store is a tenant `pos_<slug>`, created on first open by
+`api/src/pos/tenants.js` `provisionTenantForStore`, which copies the agent setup (settings,
+intents, approved training, procedures) from the template for the store's business type
+(`tpl_<type>`, saved through the store template API) or else the default template. `POST /api/stores/copy`
+copies intents and examples between two stores; `POST /api/stores/templates` saves one.
+
 ## Memory
 
 | Memory | Stored as | Used for |
@@ -40,6 +61,12 @@ Models per role come from the `ai_models` table (seeded from `api/data/models.js
 | Examples | `ai_training` rows of kind `example`, `promoted`, `feedback` | How customers phrase things, transitions between intents, reply style |
 
 Feedback (`POST /api/messages/:id/feedback` with `up`, `down` or `correction`) adjusts these and can raise proposals that a person approves. See [learning.md](learning.md).
+
+Every reply records the memory ids that shaped it in `meta.loop.memory`.
+`api/src/memory/usage.js` counts, per record, the replies that used it in the last 90 days and
+their ratings; examples get a retrieval weight `1 + 0.2 × (good − bad) / (good + bad + 3)`.
+`GET /api/memory/usage?ids=` serves the counts, and the feedback response carries `learned`,
+the before and after for each record the rated reply used.
 
 ## Studio modes and the API
 
@@ -53,4 +80,4 @@ The Studio's three modes map to per-turn overrides on the same loop:
 
 Feedback adjusts the ranking of examples attached to rated turns. Strict mode checks the original similarity score when enforcing the retrieval threshold.
 
-In **Sandbox** source the Studio runs its own in-browser engine (`web/public/engine`) on a copy of `api/data`, so you can try ideas without touching the API or the POS.
+Agent Studio always runs the real agent. The old sandbox's **Sandbox** source runs its own in-browser engine (`web/public/engine`) on a copy of `api/data`, for offline demos only.

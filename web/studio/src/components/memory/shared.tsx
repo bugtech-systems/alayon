@@ -6,11 +6,40 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Search, Upload } from 'lucide-react';
 import { playground } from '@/lib/api/turns';
 import { ApiError } from '@/lib/api/client';
-import { memory, type MemoryIssue, type MemoryType } from '@/lib/api/memory';
+import { memory, type MemoryIssue, type MemoryType, type MemoryUsage } from '@/lib/api/memory';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
+
+/** Usage for the rows on screen, keyed by id. */
+export function useMemoryUsage(ids: string[]) {
+  const key = ids.slice().sort().join(',');
+  const q = useQuery({
+    queryKey: ['memory-usage', key],
+    queryFn: () => memory.usage(ids),
+    enabled: ids.length > 0,
+    staleTime: 60_000,
+  });
+  return q.data?.usage ?? {};
+}
+
+/**
+ * "Used 12× · 3 good · 1 bad · weight 1.04": how a record has done in real replies.
+ * Ratings on replies that used an example move its retrieval weight (0.8 to 1.2).
+ */
+export function UsageLine({ usage, weighted = false, quiet = false }: { usage?: MemoryUsage; weighted?: boolean; quiet?: boolean }) {
+  if (!usage || !usage.used) return quiet ? null : <span className="text-[11px] text-muted-2">Not used in a reply yet</span>;
+  const w = usage.weight;
+  return (
+    <span className="text-[11px] text-muted-2 tnum" title="Replies in the last 90 days that used this, and how they were rated">
+      Used {usage.used}×
+      {usage.good > 0 && <span className="text-success"> · {usage.good} good</span>}
+      {usage.bad > 0 && <span className="text-danger"> · {usage.bad} bad</span>}
+      {weighted && w !== 1 && <span className={w > 1 ? 'text-success' : 'text-danger'}> · weight {w.toFixed(2)}</span>}
+    </span>
+  );
+}
 
 export function useIntentNames() {
   const q = useQuery({ queryKey: ['pg-intents'], queryFn: playground.intents, staleTime: 300_000 });
@@ -154,10 +183,4 @@ export function BulkSheet({ type, open, onClose, canEdit }: { type: MemoryType; 
       </div>
     </Sheet>
   );
-}
-
-export function StatusLine({ error, saved }: { error?: string | null; saved?: string | null }) {
-  if (error) return <p role="alert" className="text-xs text-danger mr-auto">{error}</p>;
-  if (saved) return <p role="status" className="text-xs text-success mr-auto">{saved}</p>;
-  return null;
 }

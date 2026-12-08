@@ -33,6 +33,8 @@ function turnFilter(req, params) {
   ];
   const add = (sql, v) => { params.push(v); w.push(sql.replace('?', `$${params.length}`)); };
   if (req.query.channel) add(`m.meta->'loop'->>'channel' = ?`, String(req.query.channel));
+  // Eval gate turns are test traffic from approving an intent; leave them out unless asked for.
+  else w.push(`COALESCE(m.meta->'loop'->>'channel', '') <> 'eval'`);
   if (req.query.mode) add(`m.meta->'loop'->>'mode' = ?`, String(req.query.mode));
   if (req.query.intent) add(`m.intent = ?`, String(req.query.intent));
   if (req.query.stage) add(`m.stage = ?`, String(req.query.stage));

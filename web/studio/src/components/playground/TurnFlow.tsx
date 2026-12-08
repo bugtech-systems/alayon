@@ -2,7 +2,7 @@
 // Flow tab: the selected turn drawn as a flowchart of the agent loop. The path the
 // turn took is solid and coloured by outcome; branches it did not take are faded.
 import type { StageStatus, TurnView } from '@/lib/pipeline';
-import { ms } from './PipelinePanel';
+import { duration } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 type Node = { id: string; kind: 'box' | 'diamond' | 'pill'; x: number; y: number; title: string; sub?: string; status: StageStatus | 'idle'; taken: boolean };
@@ -37,7 +37,7 @@ export function TurnFlow({ view }: { view: TurnView }) {
   const step = (h: number) => { const at = y; y += h + 26; return at; };
   const nodes: Node[] = [];
   nodes.push({ id: 'msg', kind: 'pill', x: CX, y: step(32), title: 'Customer message', sub: view.language?.in ? `language: ${view.language.in}` : undefined, status: 'done', taken: true });
-  nodes.push({ id: 'understand', kind: 'box', x: CX, y: step(BH), title: 'Understand', sub: st.understand?.ms != null ? `customer + history · ${ms(st.understand.ms)}` : 'customer + history', status: st.understand?.status ?? 'done', taken: true });
+  nodes.push({ id: 'understand', kind: 'box', x: CX, y: step(BH), title: 'Understand', sub: st.understand?.ms != null ? `customer + history · ${duration(st.understand.ms)}` : 'customer + history', status: st.understand?.status ?? 'done', taken: true });
   nodes.push({ id: 'plan', kind: 'box', x: CX, y: step(BH), title: `Plan: ${view.intent ?? 'no intent'}`, sub: `${view.confidence != null ? `confidence ${view.confidence.toFixed(2)} · ` : ''}${view.routedBy.replace(/_/g, ' ')}`, status: st.plan?.status ?? 'done', taken: true });
   const d1 = step(DH);
   nodes.push({ id: 'd_missing', kind: 'diamond', x: CX, y: d1, title: 'Details missing?', status: asking ? 'ask' : 'done', taken: true });
@@ -48,7 +48,7 @@ export function TurnFlow({ view }: { view: TurnView }) {
   const ranTools = !asking && !confirming;
   nodes.push({ id: 'process', kind: 'box', x: CX, y: step(BH), title: `Process${writes.length ? ' (writes POS)' : ''}`, sub: toolLine, status: ranTools ? (hasTools ? (failed ? 'fail' : 'done') : 'skip') : 'idle', taken: ranTools });
   nodes.push({ id: 'review', kind: 'box', x: CX, y: step(BH), title: 'Review', sub: view.guards.length ? `guards: ${view.guards.map((g) => g.replace(/_/g, ' ')).join(', ')}` : 'no guard fired', status: st.review?.status ?? 'done', taken: true });
-  nodes.push({ id: 'respond', kind: 'box', x: CX, y: step(BH), title: 'Respond', sub: `${view.models?.compose ?? 'composer'}${st.respond?.ms != null ? ` · ${ms(st.respond.ms)}` : ''}`, status: 'done', taken: true });
+  nodes.push({ id: 'respond', kind: 'box', x: CX, y: step(BH), title: 'Respond', sub: `${view.models?.compose ?? 'composer'}${st.respond?.ms != null ? ` · ${duration(st.respond.ms)}` : ''}`, status: 'done', taken: true });
   nodes.push({ id: 'next', kind: 'pill', x: CX, y: step(32), title: view.nextIntent ? `Next: ${view.nextIntent}` : 'No next intent', status: view.nextIntent ? 'done' : 'skip', taken: true });
   const height = y;
 

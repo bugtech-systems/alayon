@@ -16,7 +16,8 @@ import { Field } from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
-import { fieldErrors, IntentSelect, StatusLine, Toolbar, useIntentNames } from './shared';
+import { fieldErrors, IntentSelect, Toolbar, UsageLine, useIntentNames, useMemoryUsage } from './shared';
+import { FormStatus, Loading, LoadError } from '@/components/ui/State';
 
 const STATUS_TONE = { active: 'green', draft: 'yellow', retired: 'slate' } as const;
 const REQUIRE_HINTS = ['customer.id', 'customer.phone', 'confirmation', 'slots.quantity', 'slots.delivery_date', 'slots.contact_number', 'slots.order_id'];
@@ -32,13 +33,14 @@ export function ProceduresTab({ canEdit, canActivate }: { canEdit: boolean; canA
     for (const p of list.data?.rows ?? []) m.set(p.intent, [...(m.get(p.intent) ?? []), p]);
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [list.data]);
+  const usage = useMemoryUsage((list.data?.rows ?? []).map((p) => p.id));
 
   return (
     <div>
       <Toolbar type="procedures" intent={intent} onIntent={setIntent} canEdit={canEdit}
         onAdd={() => setEditing({ base: null, asNew: true })} addLabel="New procedure" />
-      {list.isLoading ? <div className="p-4 space-y-2">{[0, 1].map((i) => <div key={i} className="skeleton h-20" />)}</div>
-        : list.isError ? <p role="alert" className="p-4 text-xs text-danger">Could not load procedures.</p>
+      {list.isLoading ? <Loading className="p-4" />
+        : list.isError ? <LoadError what={"procedures"} error={list.error} onRetry={() => list.refetch()} />
         : groups.length === 0 ? (
           <Empty icon={<ListOrdered size={18} />} title="No procedures yet"
             description="Write down how the store handles an intent: what to ask, which POS tool to call, what to do when it fails." />
@@ -62,6 +64,7 @@ export function ProceduresTab({ canEdit, canActivate }: { canEdit: boolean; canA
                         </div>
                       </div>
                       <p className="text-sm mt-2">{p.goal}</p>
+                      {p.status !== 'draft' && <UsageLine usage={usage[p.id]} />}
                       <ol className="mt-2 space-y-1 text-xs text-muted list-decimal pl-5">
                         {p.steps.map((s, i) => (
                           <li key={i}>
@@ -142,7 +145,7 @@ function ProcedureEditor({ base, asNew, canEdit, defaultIntent, onClose }: {
       title={asNew ? (base ? `New draft from v${base.version}` : 'New procedure') : canEdit ? `Edit draft v${base?.version}` : `Procedure v${base?.version}`}
       description="The agent reads the active version under # PROCEDURE and calls the tools in this order."
       footer={<>
-        <StatusLine error={save.isError ? errs.message : null} />
+        <FormStatus className="mr-auto" error={save.isError ? errs.message : null} />
         <Button variant="ghost" onClick={onClose}>{canEdit ? 'Cancel' : 'Close'}</Button>
         {canEdit && <Button onClick={() => save.mutate()} disabled={!ready || save.isPending}>{save.isPending ? 'Saving…' : 'Save draft'}</Button>}
       </>}>

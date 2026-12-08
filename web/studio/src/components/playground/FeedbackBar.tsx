@@ -4,12 +4,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, Check, PencilLine, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { playground } from '@/lib/api/turns';
+import { playground, type LearnedItem } from '@/lib/api/turns';
 import { api, ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
+import { FormStatus } from '@/components/ui/State';
 
 export type Feedback = { kind: 'up' | 'down' | 'correction'; proposal?: boolean };
 
@@ -30,6 +31,7 @@ export function FeedbackBar({
   const [draftNote, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [promoted, setPromoted] = useState(false);
+  const [learned, setLearned] = useState<{ items: LearnedItem[]; proposal: boolean } | null>(null);
 
   const intents = useQuery({ queryKey: ['pg-intents'], queryFn: playground.intents, enabled: open, staleTime: 300_000 });
   const client = useQueryClient();
@@ -56,6 +58,8 @@ export function FeedbackBar({
       setError(null);
       setOpen(false);
       resetDraft();
+      setLearned({ items: r.learned ?? [], proposal: Boolean(r.proposal_id) });
+      void client.invalidateQueries({ queryKey: ['memory-usage'] });
       onSaved({ kind: body.feedback, proposal: Boolean(r.proposal_id) });
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : 'Feedback was not saved'),
@@ -126,10 +130,38 @@ export function FeedbackBar({
             <Button size="sm" type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
           </div>
           {annotation.isPending && <p role="status" className="text-xs text-muted">Loading annotation…</p>}
-          {annotation.error && <p role="alert" className="text-xs text-danger">{annotation.error.message}</p>}
+          <FormStatus error={annotation.error} />
         </form>
       )}
-      {error && <p role="alert" className="text-[11px] text-danger">{error}</p>}
+      {learned && <Learned items={learned.items} proposal={learned.proposal} onClose={() => setLearned(null)} />}
+      <FormStatus error={error} />
+    </div>
+  );
+}
+
+const STORE_LABEL: Record<LearnedItem['store'], string> = { procedure: 'Procedure', knowledge: 'Fact', example: 'Example', phrasing: 'Phrasing' };
+
+/** After a rating: the memory this reply used and how the rating moved it. */
+function Learned({ items, proposal, onClose }: { items: LearnedItem[]; proposal: boolean; onClose: () => void }) {
+  return (
+    <div role="status" className="rounded-lg border border-border bg-surface-2/60 p-2.5 text-[11px] space-y-1 max-w-xl animate-up-fast">
+      <div className="flex items-center gap-2">
+        <b className="text-xs">What the agent learned</b>
+        <button type="button" className="ml-auto text-muted-2 hover:text-foreground" onClick={onClose} aria-label="Hide what the agent learned">Hide</button>
+      </div>
+      {items.length === 0 && !proposal && <p className="text-muted">This reply used no stored memory, so the rating is kept for review and reports only.</p>}
+      {items.slice(0, 6).map((i) => (
+        <p key={i.id} className="flex gap-1.5">
+          <span className="text-muted-2 shrink-0">{STORE_LABEL[i.store]}</span>
+          <span className="min-w-0 truncate" title={i.label}>{i.label}</span>
+          <span className="ml-auto shrink-0 tnum text-muted">
+            {i.weight_before != null && i.weight_after != null && i.weight_before !== i.weight_after
+              ? <>weight {i.weight_before.toFixed(2)} → <span className={i.weight_after > i.weight_before ? 'text-success' : 'text-danger'}>{i.weight_after.toFixed(2)}</span></>
+              : `${i.good} good · ${i.bad} bad`}
+          </span>
+        </p>
+      ))}
+      {proposal && <p className="text-muted">The customer&apos;s message was sent to Review as a proposal, so a trainer can draft an intent from it.</p>}
     </div>
   );
 }

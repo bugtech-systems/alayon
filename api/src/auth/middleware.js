@@ -76,6 +76,7 @@ const SERVICE_ROUTES = [
 
 /* Writes that change platform-wide config: owner/manager only. */
 const ADMIN_WRITES = [
+  /^\/custom-tools(\/|$)/,
   /^\/settings(\/|$)/,
   /^\/scopes(\/|$)/,
   /^\/kinds(\/|$)/,

@@ -34,7 +34,18 @@ const publicMessage = (m) => m && ({
   message: m.message,
   created_at: Number(m.created_at),
   rating: m.meta?.feedback === 'up' || m.meta?.feedback === 'down' ? m.meta.feedback : null,
+  follow_up: m.direction === 'out' ? m.meta?.loop?.outcome ?? null : null,
 });
+
+chatViewRouter.get('/chat-view/session/:id/details', wrap(async (req, res) => {
+  const session = await one(
+    `SELECT id, current_intent, current_scope, awaiting, slots, customer_id, contact_number,
+            flow_state->'turn_context' AS context,
+            flow_state->'customer_snapshot' AS customer
+       FROM ai_sessions WHERE id = $1 AND deleted_at IS NULL`, [req.params.id]);
+  if (!session) return res.status(404).json({ ok: false, error: 'session not found' });
+  res.json({ ok: true, session });
+}));
 
 /** POST /chat-view/turn { message, session_id?, contact_number? } */
 chatViewRouter.post('/chat-view/turn', wrap(async (req, res) => {

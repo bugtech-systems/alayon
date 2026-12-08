@@ -10,8 +10,9 @@ import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { fieldErrors, IntentSelect, Toolbar } from './shared';
+import { fieldErrors, IntentSelect, Toolbar, UsageLine, useMemoryUsage } from './shared';
 import { RowActions } from './RowActions';
+import { Loading, LoadError } from '@/components/ui/State';
 
 export function PhrasingsTab({ canEdit }: { canEdit: boolean }) {
   const [intent, setIntent] = useState('');
@@ -28,13 +29,14 @@ export function PhrasingsTab({ canEdit }: { canEdit: boolean }) {
     }
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [list.data]);
+  const usage = useMemoryUsage((list.data?.rows ?? []).map((p) => p.id));
 
   return (
     <div>
       <Toolbar type="phrasings" intent={intent} onIntent={setIntent} q={q} onQ={setQ} canEdit={canEdit} addLabel="" />
       {canEdit && <QuickAdd defaultIntent={intent} />}
-      {list.isLoading ? <div className="p-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-10" />)}</div>
-        : list.isError ? <p role="alert" className="p-4 text-xs text-danger">Could not load phrasings.</p>
+      {list.isLoading ? <Loading className="p-4" />
+        : list.isError ? <LoadError what={"phrasings"} error={list.error} onRetry={() => list.refetch()} />
         : groups.length === 0 ? (
           <Empty icon={<Quote size={18} />} title="No phrasings yet" description="Add how customers actually word each request, in Taglish, Tagalog or English." />
         ) : (
@@ -46,6 +48,7 @@ export function PhrasingsTab({ canEdit }: { canEdit: boolean }) {
                   {rows.map((p) => (
                     <li key={p.id} className="flex items-center gap-2 text-sm">
                       <span className="flex-1 min-w-0 break-words">“{p.text}”</span>
+                      <UsageLine usage={usage[p.id]} quiet />
                       {p.prev_intent && <Badge className="font-mono" title="Only after this intent">after {p.prev_intent}</Badge>}
                       {p.language && <Badge tone="blue">{p.language}</Badge>}
                       {p.is_active === false && <Badge tone="red">off</Badge>}

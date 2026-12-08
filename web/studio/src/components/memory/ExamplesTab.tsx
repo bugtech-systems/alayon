@@ -15,8 +15,9 @@ import { Field } from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
-import { fieldErrors, IntentSelect, StatusLine, Toolbar } from './shared';
+import { fieldErrors, IntentSelect, Toolbar, UsageLine, useMemoryUsage } from './shared';
 import { RowActions } from './RowActions';
+import { FormStatus, Loading, LoadError } from '@/components/ui/State';
 
 const TONES = ['warm', 'brief', 'formal', 'playful', 'apologetic', 'reassuring', 'direct'];
 // Sample values for the template preview.
@@ -35,12 +36,13 @@ export function ExamplesTab({ canEdit }: { canEdit: boolean }) {
     queryFn: () => memory.examples({ intent: intent || undefined, q: q || undefined }),
   });
   const rows = list.data?.rows ?? [];
+  const usage = useMemoryUsage(rows.map((r) => r.id));
   return (
     <div>
       <Toolbar type="examples" intent={intent} onIntent={setIntent} q={q} onQ={setQ} canEdit={canEdit}
         onAdd={() => setEditing('new')} addLabel="Add example" />
-      {list.isLoading ? <div className="p-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-16" />)}</div>
-        : list.isError ? <p role="alert" className="p-4 text-xs text-danger">Could not load examples.</p>
+      {list.isLoading ? <Loading className="p-4" />
+        : list.isError ? <LoadError what={"examples"} error={list.error} onRetry={() => list.refetch()} />
         : rows.length === 0 ? (
           <Empty icon={<MessageSquareQuote size={18} />} title="No examples yet"
             description="Save good replies here (or with Save as example in the Playground) so the agent learns the store's tone and layout." />
@@ -59,6 +61,7 @@ export function ExamplesTab({ canEdit }: { canEdit: boolean }) {
                   </div>
                   <p className="text-sm"><span className="text-muted-2">Customer: </span>{e.customer}</p>
                   <p className="text-sm text-muted line-clamp-2"><span className="text-muted-2">Reply: </span>{e.reply}</p>
+                  <UsageLine usage={usage[e.id]} weighted />
                 </button>
                 <RowActions type="examples" id={e.id} active={e.is_active !== false} canEdit={canEdit} />
               </li>
@@ -100,7 +103,7 @@ function ExampleEditor({ record, canEdit, onClose, defaultIntent }: {
     <Sheet open wide onClose={onClose} title={record ? 'Edit example' : 'New example'}
       description="Shown to the agent as tone and wording only. Facts and prices in it are never repeated as true."
       footer={<>
-        <StatusLine error={save.isError ? errs.message : null} />
+        <FormStatus className="mr-auto" error={save.isError ? errs.message : null} />
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         {canEdit && <Button onClick={() => save.mutate()} disabled={!ready || save.isPending}>{save.isPending ? 'Saving…' : 'Save example'}</Button>}
       </>}>

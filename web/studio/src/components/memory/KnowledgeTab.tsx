@@ -13,8 +13,9 @@ import { Field } from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
-import { fieldErrors, StatusLine, Toolbar, useIntentNames } from './shared';
+import { fieldErrors, Toolbar, UsageLine, useIntentNames, useMemoryUsage } from './shared';
 import { RowActions } from './RowActions';
+import { FormStatus, Loading, LoadError } from '@/components/ui/State';
 
 const day = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
 const toMs = (d: string) => (d ? Date.parse(`${d}T00:00:00+08:00`) : null);
@@ -29,6 +30,7 @@ export function KnowledgeTab({ canEdit }: { canEdit: boolean }) {
     queryFn: () => memory.knowledge({ intent: intent || undefined, q: q || undefined, needs_review: review || undefined }),
   });
   const rows = list.data?.rows ?? [];
+  const usage = useMemoryUsage(rows.map((r) => r.id));
 
   return (
     <div>
@@ -39,8 +41,8 @@ export function KnowledgeTab({ canEdit }: { canEdit: boolean }) {
             <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} /> Needs review only
           </label>
         } />
-      {list.isLoading ? <div className="p-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-12" />)}</div>
-        : list.isError ? <p role="alert" className="p-4 text-xs text-danger">Could not load knowledge.</p>
+      {list.isLoading ? <Loading className="p-4" />
+        : list.isError ? <LoadError what={"knowledge"} error={list.error} onRetry={() => list.refetch()} />
         : rows.length === 0 ? (
           <Empty icon={<BookOpenText size={18} />} title="No facts yet"
             description="Add store facts and policies the agent may state: hours, delivery areas, payment methods, rules. Prices and balances come from the POS." />
@@ -59,6 +61,7 @@ export function KnowledgeTab({ canEdit }: { canEdit: boolean }) {
                     {k.valid_until && <Badge tone="purple">until {day(k.valid_until)}</Badge>}
                   </div>
                   <p className="text-sm text-muted mt-1 break-words">{k.fact}</p>
+                  <UsageLine usage={usage[k.id]} />
                 </button>
                 <RowActions type="knowledge" id={k.id} active={k.is_active !== false} canEdit={canEdit} />
               </li>
@@ -99,7 +102,7 @@ function KnowledgeEditor({ record, canEdit, onClose }: { record: Knowledge | nul
     <Sheet open onClose={onClose} title={record ? 'Edit fact' : 'New fact'}
       description="One statement the agent may say as true. It is shown to the agent with its id under # FACTS."
       footer={<>
-        <StatusLine error={save.isError ? errs.message : null} />
+        <FormStatus className="mr-auto" error={save.isError ? errs.message : null} />
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         {canEdit && <Button onClick={() => save.mutate()} disabled={!ready || save.isPending}>{save.isPending ? 'Saving…' : 'Save fact'}</Button>}
       </>}>

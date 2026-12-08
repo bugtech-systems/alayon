@@ -14,6 +14,7 @@ import { getRedis } from './runtime/redis.js';
 import { invalidateTenant } from './runtime/cache.js';
 import { recentTurnEvents } from './runtime/events.js';
 import { mcpExpressHandler } from './mcp/server.js';
+import { withCustomTools } from './tools/custom.js';
 
 /* Writes to these paths change what a turn loads, so drop the tenant cache. */
 const CONFIG_PATHS = /^\/(settings|scopes|kinds|intents|models|training|learning)(\/|$)/;
@@ -73,6 +74,10 @@ export function createApp() {
     } : {}),
   }));
   app.use('/api', requireAuth, routePolicy, tenantContext);
+  app.use('/api', (req, _res, next) => {
+    if (!/^\/(tools|intents|learning|memory|playground\/probe)(\/|$)/.test(req.path)) return next();
+    return withCustomTools(next).catch(next);
+  });
   app.use('/api', (req, res, next) => {
     if (req.method !== 'GET' && CONFIG_PATHS.test(req.path)) {
       const tenantId = req.user.tenant_id;

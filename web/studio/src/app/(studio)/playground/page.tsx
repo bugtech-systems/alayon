@@ -3,11 +3,11 @@
 // each turn was handled: pipeline stages, raw logs, and the session context.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Settings2, PanelRight, SlidersHorizontal } from 'lucide-react';
+import { Settings2, PanelRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { useChatSession } from '@/lib/useChatSession';
-import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn } from '@/lib/api/turns';
+import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn, type SessionRow } from '@/lib/api/turns';
 import { viewTurn, type TurnView } from '@/lib/pipeline';
 import { ApiError } from '@/lib/api/client';
 import { Bubble } from '@/components/chat/Bubble';
@@ -18,14 +18,14 @@ import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Tabs } from '@/components/ui/Tabs';
 import { DEFAULT_RUN, RunSetup, type RunConfig } from '@/components/playground/RunSetup';
-import { PipelinePanel, ms } from '@/components/playground/PipelinePanel';
+import { PipelinePanel } from '@/components/playground/PipelinePanel';
+import { duration } from '@/lib/format';
 import { TurnFlow } from '@/components/playground/TurnFlow';
 import { LogsPanel } from '@/components/playground/LogsPanel';
 import { SessionPanel } from '@/components/playground/SessionPanel';
 import { FeedbackBar, type Feedback } from '@/components/playground/FeedbackBar';
 import { cn } from '@/lib/cn';
-import { Sheet } from '@/components/ui/Sheet';
-import { AgentSettingsForm } from '@/components/settings/AgentSettingsForm';
+import { readPlaygroundOptions } from '@/lib/playgroundOptions';
 
 type Turn = {
   key: string;
@@ -54,13 +54,16 @@ function overridesFor(run: RunConfig, canPickModels: boolean): Overrides {
 }
 
 /** Rebuild turns from stored messages (no trace: the Pipeline tab shows what meta.loop kept). */
-function turnsFromMessages(sessionId: string, messages: ApiMessage[]): Turn[] {
+function turnsFromMessages(sessionId: string, messages: ApiMessage[], session?: SessionRow): Turn[] {
   const byId = new Map(messages.map((m) => [m.id, m]));
-  return messages.filter((m) => m.direction === 'out').map((out) => {
+  const outs = messages.filter((m) => m.direction === 'out');
+  return outs.map((out, i) => {
     const inbound = out.parent_id ? byId.get(out.parent_id) : undefined;
     const loop = out.meta?.loop;
     const result: PlaygroundTurn = {
       ok: true, session_id: sessionId, inbound, outbound: out, reply: out.message ?? '', intent: out.intent ?? null,
+      // The live session row belongs to the latest turn (its pending action, slots, awaiting).
+      session: i === outs.length - 1 ? session : undefined,
       stage: out.stage ?? null, awaiting: loop?.outcome?.awaiting ?? null, confidence: loop?.route?.confidence ?? null,
       next_intent: out.meta?.prediction?.intent ?? null,
       prediction: out.meta?.prediction,
@@ -80,8 +83,6 @@ export default function PlaygroundPage() {
   const canPickModels = can(role, 'models.override');
   const canEditSession = can(role, 'session.edit');
   const canPromote = can(role, 'memory.edit');
-  const canCustomize = can(role, 'system.manage');
-  const [showCustomize, setShowCustomize] = useState(false);
   const { sessionId, setSessionId } = useChatSession('playground', tenant);
   const qc = useQueryClient();
   const turnsKey = (sid: string | null) => ['pg-turns', tenant, sid] as const;
@@ -91,7 +92,7 @@ export default function PlaygroundPage() {
     queryFn: async () => {
       if (!sessionId) return [] as Turn[];
       const ctx = await playground.context(sessionId);
-      return turnsFromMessages(sessionId, ctx.messages || []);
+      return turnsFromMessages(sessionId, ctx.messages || [], ctx.session);
     },
     enabled: Boolean(session),
     staleTime: Infinity,
@@ -114,6 +115,8 @@ export default function PlaygroundPage() {
   const current = turns.find((t) => t.key === selected) ?? turns.at(-1) ?? null;
   const last = turns.at(-1);
   const requestedSlots = last?.result.outbound?.meta?.loop?.outcome?.requested_slots ?? [];
+  // A POS write waiting for the customer's yes: show what will happen, with Confirm and Cancel.
+  const pendingAction = last?.view.awaiting === 'confirmation' ? last.result.session?.pending_action ?? null : null;
   const nextIntent = last && !last.view.awaiting && last.view.nextIntent !== last.view.intent
     && ['classifier', 'intent_transition', 'rag_transition'].includes(last.result.prediction?.source ?? '')
     ? last.view.nextIntent : null;
@@ -123,16 +126,17 @@ export default function PlaygroundPage() {
     setPending({ text, since: eventTime() });
     abort.current = new AbortController();
     try {
+      const options = readPlaygroundOptions(tenant ?? '');
       const r = await playground.turn({
         message: text,
         session_id: sessionId,
         contact_number: sessionId ? null : run.customer?.phone ?? null,
-        overrides: overridesFor(run, canPickModels),
+        overrides: overridesFor(options, canPickModels),
       }, abort.current.signal);
       if (r.ok === false && !r.reply) throw new ApiError(500, r.error || 'The agent could not answer');
       const sid = r.session_id;
       const at = eventTime();
-      const turn: Turn = { key: r.outbound?.id ?? `t_${at}`, userText: text, at, mode: run.mode, result: r, view: viewTurn(r), feedback: null };
+      const turn: Turn = { key: r.outbound?.id ?? `t_${at}`, userText: text, at, mode: options.mode, result: r, view: viewTurn(r), feedback: null };
       qc.setQueryData<Turn[]>(turnsKey(sid), (old) => [...(sid === sessionId ? old ?? turns : []), turn]);
       if (sid && sid !== sessionId) setSessionId(sid);
       setSelected(null);
@@ -167,7 +171,7 @@ export default function PlaygroundPage() {
   }
 
   const setup = (
-    <RunSetup value={run} onChange={setRun} canPickModels={canPickModels} sessionId={sessionId}
+    <RunSetup value={run} onChange={setRun} sessionId={sessionId}
       onNewSession={newSession} onReset={resetState} busy={Boolean(pending)} />
   );
 
@@ -180,26 +184,20 @@ export default function PlaygroundPage() {
           <Button size="sm" variant="ghost" className="xl:hidden" onClick={() => setShowSetup((v) => !v)} aria-expanded={showSetup}>
             <Settings2 size={14} /> Setup
           </Button>
-          <span className="text-muted">Mode</span><Badge tone="brand">{AI_MODES[run.mode].label}</Badge>
           {run.customer && <><span className="text-muted">as</span><Badge className="font-mono">{run.customer.phone}</Badge></>}
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setShowCustomize(true)}>
-            <SlidersHorizontal size={14} /> Customize agent
-          </Button>
+
           <Button size="sm" variant="ghost" className="lg:hidden" onClick={() => setShowInspector((v) => !v)} aria-expanded={showInspector}>
             <PanelRight size={14} /> Details
           </Button>
         </div>
         {showSetup && <div className="xl:hidden border-b border-border/80 max-h-[60vh] overflow-y-auto">{setup}</div>}
-        <Sheet open={showCustomize} onClose={() => setShowCustomize(false)} title="Customize agent"
-          description="The store's reply style and thresholds. Changes apply to the next turn here and in live chat.">
-          <AgentSettingsForm canEdit={canCustomize} compact />
-        </Sheet>
+
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-region">
           <div className="px-4 py-5 flex flex-col gap-4">
             {history.isLoading && <div className="skeleton h-16 w-2/3" />}
             {!history.isLoading && turns.length === 0 && !pending && (
-              <Empty title="Start a test conversation" description="Pick an AI mode and, if you like, a POS customer. Click a reply to inspect how the agent handled it." />
+              <Empty title="Start a test conversation" description="Choose a POS customer if needed. Click a reply to inspect how the agent handled it." />
             )}
             {turns.map((t) => (
               <div key={t.key} className="flex flex-col gap-2">
@@ -214,7 +212,7 @@ export default function PlaygroundPage() {
                     <>
                       {t.view.intent && <span className="font-mono">{t.view.intent}</span>}
                       {t.view.confidence != null && <span className="tnum">{t.view.confidence.toFixed(2)}</span>}
-                      {t.view.totalMs != null && <span className="tnum">{ms(t.view.totalMs)}</span>}
+                      {t.view.totalMs != null && <span className="tnum">{duration(t.view.totalMs)}</span>}
                       {t.mode && <span>{AI_MODES[t.mode].label}</span>}
                       {t.result.held_for_review && <Badge tone="yellow">held for review</Badge>}
                     </>
@@ -265,8 +263,30 @@ export default function PlaygroundPage() {
             <Button type="submit" size="sm" disabled={Boolean(pending)}>Send details</Button>
           </form>
         )}
+        {pendingAction && !pending && (
+          <aside className="border-t border-border p-3 text-xs space-y-2" aria-label="Confirmation">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-medium">Check before the agent goes ahead</h3>
+              {pendingAction.tool && <Badge tone="yellow" className="font-mono">{pendingAction.tool} · writes to POS</Badge>}
+            </div>
+            <p className="text-muted">The reply above is the quote. Nothing is written to the POS until the customer says yes.</p>
+            {pendingAction.args && Object.keys(pendingAction.args).length > 0 && (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                {Object.entries(pendingAction.args).filter(([k, v]) => !k.endsWith('_id') && v != null && v !== '').slice(0, 8).map(([k, v]) => (
+                  <div key={k} className="contents"><dt className="text-muted-2">{k.replaceAll('_', ' ')}</dt><dd className="font-mono break-all">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>
+                ))}
+              </dl>
+            )}
+            <div className="flex gap-2">
+              {CONFIRM_REPLIES.map((r, i) => (
+                <Button key={r.text} size="sm" variant={i === 0 ? 'primary' : 'secondary'} title={`Sends: ${r.text}`} onClick={() => void send(r.text)}>{r.label}</Button>
+              ))}
+              <span className="self-center text-muted-2">Or type a change, like a different quantity.</span>
+            </div>
+          </aside>
+        )}
         <Composer onSend={send} disabled={Boolean(pending)} placeholder="Message the agent as a customer"
-          quickReplies={last?.view.awaiting === 'confirmation' && !pending ? CONFIRM_REPLIES : undefined} />
+          quickReplies={last?.view.awaiting === 'confirmation' && !pending && !pendingAction ? CONFIRM_REPLIES : undefined} />
       </section>
 
       {showInspector && (

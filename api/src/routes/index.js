@@ -21,6 +21,8 @@ import { storesRouter } from './stores.js';
 import { chatViewRouter } from './chatView.js';
 import { memoryRouter } from './memory.js';
 import { intentStudioRouter } from './intentStudio.js';
+import { aiEndpointRouter } from './aiEndpoint.js';
+import { customToolsRouter } from './customTools.js';
 
 export const apiRouter = Router();
 
@@ -45,5 +47,7 @@ apiRouter.use(storesRouter);
 apiRouter.use(chatViewRouter);
 apiRouter.use(memoryRouter);
 apiRouter.use(intentStudioRouter);
+apiRouter.use(aiEndpointRouter);
+apiRouter.use(customToolsRouter);
 
 apiRouter.use('/agent', agentRouter);

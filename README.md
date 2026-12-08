@@ -22,6 +22,8 @@ docker compose up -d --build
 
 Open http://localhost:3101 for Agent Studio and sign in with your POS account. Open http://localhost:3100 for the sandbox. To connect the sandbox to the API, use the Studio admin credentials from `.env`.
 
+Each store can point its agent at its own Ollama-compatible AI server in **Settings → AI server**; otherwise the API uses `OLLAMA_BASE_URL`.
+
 On first boot the API migrates the database, creates that owner, imports the seed in `api/data` (models, 22 intents, 64 training rows) and embeds it.
 
 ## Test it
@@ -41,4 +43,5 @@ npm --prefix web test
 - [Architecture](docs/architecture.md): services, the agent loop, memory and how the Studio maps onto the API.
 - [Running and operations](docs/running.md): configuration, models, tests, resets and troubleshooting.
 - [Studio guide](docs/studio.md): every screen, Live vs Sandbox, modes and feedback.
+- [Moving from the sandbox](docs/studio-migration.md), [what was merged from it](docs/studio-merge.md), [performance report](docs/performance.md).
 - [POS integration](docs/pos-integration.md), [Learning loop](docs/learning.md), [Tenancy](docs/tenancy.md), [MCP server](docs/mcp.md), [Steerable agent](docs/steerable-agent.md).

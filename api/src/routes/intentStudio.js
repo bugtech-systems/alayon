@@ -5,6 +5,7 @@
 //   POST /learning/intents/:name/versions/:id/restore   put an intent back to any saved version (owners, managers)
 // The intent shape and its checks live in intents/draft.js.
 import { Router } from 'express';
+import { config } from '../config.js';
 import { q, one } from '../db.js';
 import { generate } from '../ollama.js';
 import { listToolSpecs } from '../tools/index.js';
@@ -34,8 +35,11 @@ async function storeIntents() {
 
 /* The model call, swappable in tests. */
 let draftLlm = async ({ system, prompt }) => {
-  const { compose } = await resolveModels({});
-  const model = compose?.model_name || compose?.name;
+  // The store's compose model; a store without registered models uses its default model,
+  // then the server's compose model (an empty name makes Ollama answer 404).
+  const settings = await one(`SELECT * FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`).catch(() => null);
+  const { compose } = await resolveModels({ settings: settings || {} });
+  const model = compose?.model_name || settings?.default_model || config.composeModel || config.ollama.chatModel;
   const out = await generate({ model, system, prompt, temperature: 0.2, format: 'json', options: { num_predict: 1800 } });
   return { text: out.text, model };
 };

@@ -111,7 +111,7 @@ Each POS store has its own AI tenant (`tenants.settings.pos_store_id`, id `pos_<
 
 - The **store switcher** under the logo (and `POST /api/auth/switch`) opens any store on the user's POS token.
 - The first time an owner or admin opens a store without an agent, it is **provisioned**: a tenant is created and the template tenant's settings, SMS templates, intents, active training and procedures are copied into it (`src/pos/tenants.js`). Cashiers cannot provision. Login never provisions on its own: it opens a store that already has an agent.
-- **Stores** page (`GET /api/stores/overview`): per store, agent on/off, intents, training, 7-day turns, median latency, fallback rate and last scenario run. **Copy training** (`POST /api/stores/copy`) pushes intents (as new versions) and approved examples from the open store to another store you manage.
+- Store overview API (`GET /api/stores/overview`): per store, agent on/off, intents, training, 7-day turns, median latency, fallback rate and last scenario run. **Copy training** (`POST /api/stores/copy`) pushes intents (as new versions) and approved examples from the open store to another store you manage.
 - The POS client refuses to call the POS for a tenant with no store (`POS_STORE_UNMAPPED`, 409), and refuses a POS session that opened a different store than asked (`POS_STORE_MISMATCH`), so a tenant never reads another store's data.
 
 ## Online (storefront) orders

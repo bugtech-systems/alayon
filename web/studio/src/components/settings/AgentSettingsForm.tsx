@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { Loading, LoadError } from '@/components/ui/State';
 
 export const STYLE_PRESETS: { key: string; label: string; text: string }[] = [
   { key: 'friendly', label: 'Friendly and short', text: 'Warm, friendly and short. One or two sentences. Use the customer\'s language (English, Tagalog or Taglish). No emojis unless the customer uses them.' },
@@ -81,15 +82,8 @@ export function AgentSettingsForm({ canEdit, onSaved, compact = false }: { canEd
     },
   });
 
-  if (q.isLoading || (!form && !q.isError)) return <div className="space-y-3"><div className="skeleton h-9" /><div className="skeleton h-24" /><div className="skeleton h-9" /></div>;
-  if (q.isError || !form) {
-    return (
-      <div role="alert" className="text-sm text-danger space-y-2">
-        <p>Could not load the agent settings.</p>
-        <Button size="sm" variant="secondary" onClick={() => q.refetch()}>Retry</Button>
-      </div>
-    );
-  }
+  if (q.isLoading || (!form && !q.isError)) return <Loading rows={4} />;
+  if (q.isError || !form) return <LoadError what="the agent settings" error={q.error} onRetry={() => q.refetch()} className="p-0" />;
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setSaved(false); setForm({ ...form, [k]: v }); };
   const dis = !canEdit || save.isPending;

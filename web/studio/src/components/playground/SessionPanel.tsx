@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Empty } from '@/components/ui/Empty';
 import { Kv, Section } from './PipelinePanel';
+import { Loading, LoadError } from '@/components/ui/State';
 
 export function SessionPanel({ sessionId, canEdit, version }: { sessionId: string | null; canEdit: boolean; version: number }) {
   const qc = useQueryClient();
@@ -24,8 +25,8 @@ export function SessionPanel({ sessionId, canEdit, version }: { sessionId: strin
   });
 
   if (!sessionId) return <Empty title="No session yet" description="Send a message to start one." />;
-  if (ctx.isLoading) return <div className="p-4"><div className="skeleton h-32" /></div>;
-  if (ctx.isError || !ctx.data) return <Empty title="Could not load the session" description={(ctx.error as Error)?.message} />;
+  if (ctx.isLoading) return <Loading className="p-4" rows={4} />;
+  if (ctx.isError || !ctx.data) return <LoadError what="the session" error={ctx.error} onRetry={() => ctx.refetch()} />;
 
   const s: SessionRow = ctx.data.session;
   const lastOut = [...(ctx.data.messages || [])].reverse().find((m) => m.direction === 'out');

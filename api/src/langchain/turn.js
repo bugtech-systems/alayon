@@ -14,6 +14,7 @@ import { emitTurnEvent } from '../runtime/events.js';
 import { cached } from '../runtime/cache.js';
 import { currentTenant, one } from '../db.js';
 import { holdReply } from '../learning/drafts.js';
+import { withCustomTools } from '../tools/custom.js';
 
 const MODES = new Set(['off', 'guided', 'free']);
 let engine = runAgentChat;
@@ -71,7 +72,7 @@ export async function runTurn(p = {}) {
       returnTrace: p.returnTrace !== false,
       channel: p.channel || 'studio',
     };
-    let result = await engine(args);
+    let result = await withCustomTools(() => engine(args));
 
     // Guided: hold SMS replies for an operator instead of sending them.
     if (trainMode === 'guided' && p.channel === 'sms' && result?.reply) {

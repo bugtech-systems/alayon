@@ -14,6 +14,7 @@ import { Typing } from '@/components/chat/Typing';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Input } from '@/components/ui/Input';
+import { Loading, LoadError } from '@/components/ui/State';
 import { cn } from '@/lib/cn';
 
 const CONFIRM_REPLIES = [
@@ -37,6 +38,13 @@ export default function ChatPage() {
     enabled: Boolean(session),
   });
   const messages: ChatMessage[] = history.data ?? [];
+  const detailsKey = ['chat-details', tenant, sessionId] as const;
+  const details = useQuery({
+    queryKey: detailsKey,
+    queryFn: ({ signal }) => chatView.details(sessionId!, signal),
+    enabled: Boolean(session && sessionId),
+  });
+  const [showDetails, setShowDetails] = useState(false);
 
   const [pending, setPending] = useState<{ text: string; since: number } | null>(null);
   const [awaiting, setAwaiting] = useState<'confirmation' | 'answer' | null>(null);
@@ -58,6 +66,7 @@ export default function ChatPage() {
       qc.setQueryData<ChatMessage[]>(['chat-view', tenant, sid], (old) => [...(sid === sessionId ? old ?? messages : []), ...added]);
       if (sid && sid !== sessionId) setSessionId(sid);
       setAwaiting(r.awaiting);
+      void qc.invalidateQueries({ queryKey: ['chat-details', tenant, sid] });
     } catch (e) {
       if ((e as Error).name === 'AbortError') setError('Stopped waiting. The agent may still finish; reload to see its reply.');
       else setError(e instanceof ApiError ? e.message : 'The message did not go through. Try again.');
@@ -84,6 +93,7 @@ export default function ChatPage() {
       const added = [r.inbound, r.outbound].filter((m): m is ChatMessage => Boolean(m));
       qc.setQueryData<ChatMessage[]>(key, (old) => [...(old ?? []).filter((m) => !r.replaced.includes(m.id)), ...added]);
       setAwaiting(r.awaiting);
+      void qc.invalidateQueries({ queryKey: detailsKey });
     } catch (e) {
       qc.setQueryData<ChatMessage[]>(key, before);
       if ((e as Error).name === 'AbortError') setError('Stopped waiting. Reload to see the new reply.');
@@ -127,12 +137,29 @@ export default function ChatPage() {
         <Button size="sm" variant="secondary" onClick={newConversation} className={cn(!staff && 'ml-auto')} disabled={Boolean(pending)}>
           <MessageSquarePlus size={14} /> New conversation
         </Button>
+        <Button size="sm" variant="ghost" aria-expanded={showDetails} onClick={() => setShowDetails((open) => !open)}>Session details</Button>
       </div>
+      {showDetails && <aside className="max-h-72 overflow-auto border-b border-border bg-surface/40 px-4 py-3 text-sm space-y-2" aria-label="Session details">
+        {!sessionId ? <p className="text-xs text-muted">Start a conversation to see its details.</p>
+          : details.isLoading ? <Loading rows={2} />
+          : details.isError ? <LoadError what="the session details" error={details.error} onRetry={() => details.refetch()} className="p-0" />
+          : details.data && <>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+              <dt className="text-muted">Session</dt><dd className="font-mono break-all">{details.data.session.id}</dd>
+              <dt className="text-muted">Intent</dt><dd>{details.data.session.current_intent ?? '—'}{details.data.session.current_scope ? ` · ${details.data.session.current_scope}` : ''}</dd>
+              <dt className="text-muted">Waiting for</dt><dd>{details.data.session.awaiting ?? 'Nothing'}</dd>
+            </dl>
+            <details open><summary className="micro cursor-pointer">Conversation context</summary><pre className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-muted">{JSON.stringify({ slots: details.data.session.slots, context: details.data.session.context }, null, 2)}</pre></details>
+            <details><summary className="micro cursor-pointer">Customer</summary><pre className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-muted">{JSON.stringify(details.data.session.customer ?? { id: details.data.session.customer_id, phone: details.data.session.contact_number }, null, 2)}</pre></details>
+          </>}
+      </aside>}
 
       <div className="flex-1 min-h-0 overflow-y-auto scroll-region">
         <div className="mx-auto max-w-3xl px-4 py-5 flex flex-col gap-4" aria-live="polite">
           {history.isLoading ? (
-            <div className="skeleton h-16 w-2/3" />
+            <Loading rows={2} />
+          ) : history.isError ? (
+            <LoadError what="this conversation" error={history.error} onRetry={() => history.refetch()} className="self-center" />
           ) : messages.length === 0 && !pending ? (
             <Empty title="Say hello to the agent" description="Ask about prices, your balance, or place an order. Rate each reply, or regenerate the latest one." />
           ) : null}
@@ -144,6 +171,10 @@ export default function ChatPage() {
                   onRate={(rating) => rate.mutate({ id: m.id, rating })}
                   onRegenerate={m.id === latestReplyId && !pending ? () => void regenerate(m.id) : undefined} />
               )}
+              {m.id === latestReplyId && !pending && (
+                <FollowUpCard awaiting={m.follow_up ? m.follow_up.awaiting : awaiting ?? details.data?.session.awaiting}
+                  slots={m.follow_up?.requested_slots ?? []} onSend={send} />
+              )}
             </Bubble>
           ))}
           {pending && <Bubble direction="in" text={pending.text} />}
@@ -154,10 +185,36 @@ export default function ChatPage() {
       </div>
 
       <div className="mx-auto w-full max-w-3xl">
-        <Composer onSend={send} disabled={Boolean(pending)} quickReplies={awaiting === 'confirmation' && !pending ? CONFIRM_REPLIES : undefined} />
+        <Composer onSend={send} disabled={Boolean(pending)} />
       </div>
     </div>
   );
+}
+
+function FollowUpCard({ awaiting, slots, onSend }: {
+  awaiting?: string | null; slots: string[]; onSend: (text: string) => Promise<void>;
+}) {
+  if (awaiting === 'confirmation') return <section className="mt-2 rounded border border-border p-3" aria-label="Confirm action">
+    <p className="mb-2 text-xs font-medium">Confirm action</p>
+    <div className="flex flex-wrap gap-2">{CONFIRM_REPLIES.map(({ label, text }) => (
+      <Button key={text} size="sm" type="button" onClick={() => void onSend(text)}>{label}</Button>
+    ))}</div>
+  </section>;
+  if (awaiting !== 'slot' && awaiting !== 'answer') return null;
+  const fields = slots.length ? slots : ['answer'];
+  return <form className="mt-2 space-y-2 rounded border border-border p-3" aria-label="Follow-up details" onSubmit={(event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const values = fields.map((name) => String(data.get(name) ?? '').trim());
+    if (values.some((value) => !value)) return;
+    const reply = slots.length ? slots.map((name, index) => `${name}: ${values[index]}`).join('\n') : values[0];
+    if (reply.length <= 2000) void onSend(reply);
+  }}>
+    {fields.map((name) => <label key={name} className="block text-xs">{name.replaceAll('_', ' ')}
+      <Input name={name} required maxLength={250} />
+    </label>)}
+    <Button size="sm" type="submit">Send details</Button>
+  </form>;
 }
 
 function RateButtons({ value, onRate, busy, onRegenerate }: {
