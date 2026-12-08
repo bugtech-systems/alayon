@@ -1,0 +1,20 @@
+# Server override: the AI stack uses the Alayon POS Postgres (alayon-pos-db-1) instead of its own
+# db container. That Postgres runs the pgvector-enabled image from docker/postgres-pgvector.
+# Turned on by the server .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.server.yml
+#   DB_HOST=alayon-pos-db-1  DB_ADMIN_USER=<POS superuser>  DB_NAME=alayon_ai
+#   POSTGRES_PASSWORD=<that user's password>
+# See docs/server-deploy.md, "Shared database".
+services:
+  # Not started on the server; kept under a profile so local tooling still sees it.
+  db:
+    profiles: ["local-db"]
+
+  api:
+    depends_on: !reset {}
+    networks: [default, pos]
+
+networks:
+  pos:
+    external: true
+    name: ${POS_NETWORK:-alayon-pos_default}

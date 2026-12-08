@@ -17,7 +17,7 @@ GitHub Actions: "Deploy dev"  (.github/workflows/deploy-dev.yml)
 runner on alayon.local  (~/actions-runner-alayon-pos-ai, label: alayon-pos-ai)
    1. test    npm --prefix web test
    2. deploy  bash scripts/deploy.sh
-                git fetch + reset to origin/dev in /app/server/alayon-pos-ai
+                git fetch + reset to origin/dev in /app/server/alayon
                 check .env
                 docker compose build --pull
                 start Ollama, pull any missing models
@@ -98,9 +98,9 @@ The deploy never touches `.env` (it is git-ignored), so it must be on the server
 first deploy:
 
 ```bash
-mkdir -p /app/server/alayon-pos-ai
-cp ~/alayon-pos-ai.env /app/server/alayon-pos-ai/.env
-chmod 600 /app/server/alayon-pos-ai/.env
+mkdir -p /app/server/alayon
+cp ~/alayon-pos-ai.env /app/server/alayon/.env
+chmod 600 /app/server/alayon/.env
 ```
 
 For a fresh server, start from `.env.example` and set at least:
@@ -132,10 +132,10 @@ OLLAMA_BASE_URL=http://ollama:11434
 Either push to `dev`, or **Actions → Deploy dev → Run workflow**, or on the server:
 
 ```bash
-bash /app/server/alayon-pos-ai/scripts/deploy.sh
+bash /app/server/alayon/scripts/deploy.sh
 ```
 
-If `/app/server/alayon-pos-ai` has no checkout yet, the script clones it. The first run
+If `/app/server/alayon` has no checkout yet, the script clones it. The first run
 takes a while: images build from scratch and Ollama downloads `qwen2.5:7b-instruct` (~4.7 GB)
 and `nomic-embed-text`. On first boot the API migrates the database, creates the Studio owner
 and imports and embeds the seed.
@@ -144,7 +144,7 @@ Then open http://192.168.1.120:3111 from any machine on the network.
 
 ## Day to day
 
-| Task | Command (on the server, in `/app/server/alayon-pos-ai`) |
+| Task | Command (on the server, in `/app/server/alayon`) |
 |---|---|
 | Deploy dev now | `bash scripts/deploy.sh` |
 | Deploy another branch by hand | `DEPLOY_BRANCH=main bash scripts/deploy.sh` |

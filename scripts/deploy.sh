@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Pulls a branch, rebuilds the Docker images and restarts the stack.
 # Run on the server, from anywhere:
-#   bash /app/server/alayon-pos-ai/scripts/deploy.sh            # deploys dev
+#   bash /app/server/alayon/scripts/deploy.sh            # deploys dev
 #   DEPLOY_BRANCH=main bash scripts/deploy.sh                    # another branch
 # The GitHub Actions workflow .github/workflows/deploy-dev.yml runs this on every push to dev.
 set -euo pipefail
 
-DEPLOY_DIR="${DEPLOY_DIR:-/app/server/alayon-pos-ai}"
+DEPLOY_DIR="${DEPLOY_DIR:-/app/server/alayon}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-dev}"
 REPO_URL="${REPO_URL:-https://github.com/bugtech-systems/alayon.git}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
@@ -36,9 +36,26 @@ git log -1 --format='Deploying %h  %s  (%an, %ar)'
 
 # 2. Check the configuration.
 [ -f .env ] || fail "$DEPLOY_DIR/.env is missing. Copy .env.example to .env and fill it in (see docs/server-deploy.md)."
+# A .env saved on Windows has CRLF endings, which end up inside the values (passwords, model names).
+if grep -q $'' .env; then echo "Converting .env line endings to LF"; sed -i 's/$//' .env; fi
+envval() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
 for key in POSTGRES_PASSWORD APP_DB_PASSWORD JWT_SECRET STUDIO_ADMIN_PASSWORD; do
-  grep -Eq "^${key}=.+" .env || fail "$key is empty in .env"
+  [ -n "$(envval "$key")" ] || fail "$key is empty in .env"
 done
+
+# Shared database: with DB_HOST set to another Postgres container (the POS one), make sure it
+# is running, has pgvector, and has the AI database. The API migrations do the rest.
+DB_HOST_VAL=$(envval DB_HOST)
+if [ -n "$DB_HOST_VAL" ] && [ "$DB_HOST_VAL" != db ]; then
+  DB_NAME_VAL=$(envval DB_NAME); DB_NAME_VAL=${DB_NAME_VAL:-alayon_ai}
+  log "Checking shared Postgres $DB_HOST_VAL (database $DB_NAME_VAL)"
+  [ "$(docker inspect -f '{{.State.Running}}' "$DB_HOST_VAL" 2>/dev/null)" = true ] || fail "container $DB_HOST_VAL is not running (start the POS stack first)"
+  pg() { docker exec -i "$DB_HOST_VAL" sh -c 'psql -U "$POSTGRES_USER" -d postgres -Atq'; }
+  [ -n "$(echo "SELECT 1 FROM pg_available_extensions WHERE name = 'vector'" | pg)" ]     || fail "$DB_HOST_VAL has no pgvector. Build docker/postgres-pgvector and switch its image (docs/server-deploy.md)."
+  if [ -z "$(echo "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME_VAL'" | pg)" ]; then
+    echo "creating database $DB_NAME_VAL"; echo "CREATE DATABASE \"$DB_NAME_VAL\"" | pg
+  fi
+fi
 
 # 3. Build and start.
 log "Building images"

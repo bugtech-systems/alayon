@@ -34,8 +34,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3200
-      ADMIN_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/alayon_ai
-      DATABASE_URL: postgres://alayon_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/alayon_ai
+      # DB_HOST / DB_ADMIN_USER / DB_NAME point the API at another Postgres (with pgvector)
+      # instead of the db service; see docker-compose.server.yml.
+      ADMIN_DATABASE_URL: postgres://${DB_ADMIN_USER:-postgres}:${POSTGRES_PASSWORD}@${DB_HOST:-db}:5432/${DB_NAME:-alayon_ai}
+      DATABASE_URL: postgres://alayon_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@${DB_HOST:-db}:5432/${DB_NAME:-alayon_ai}
       # Both Studios: the old one (web) and the new one (studio). The new Studio's proxy
       # passes the browser's Origin header on, so its port must be listed too.
       # On a server opened from other machines, list those URLs in EXTRA_CORS_ORIGINS.
