@@ -56,7 +56,7 @@ if docker compose config --services | grep -qx ollama; then
     [ -z "$m" ] && continue
     case "$m" in *:*) want="$m" ;; *) want="$m:latest" ;; esac
     if printf '%s\n' "$have" | grep -qx "$want"; then echo "model $want present"
-    else echo "pulling $want (first time can take a while)"; docker compose exec -T ollama ollama pull "$m"; fi
+    else echo "pulling $want (first time can take a while)"; docker compose exec -T ollama ollama pull "$m" 2>&1 | tr '\r' '\n' | tail -n 2; fi
   done
 fi
 
