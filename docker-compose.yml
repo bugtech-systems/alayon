@@ -5,7 +5,7 @@
 #   and set OLLAMA_BASE_URL=http://ollama:11434
 
 name: alayon-pos-ai
-
+ 
 services:
   db:
     image: pgvector/pgvector:pg16
