@@ -135,14 +135,17 @@ export function mount(root) {
 
   function resultCol(ses) {
     const r = ses.result;
+    const saved = S.sessions.some(({ id }) => id === ses.id);
     return h('article', { class: 'result', 'data-mode': ses.mode },
-      h('div', { class: 'row' }, h('span', { class: 'mode-tag grow', 'data-mode': ses.mode }, `${MODES[ses.mode].label} mode`), h('button', { class: 'btn quiet small', onclick: () => go('reports', { s: ses.id }) }, 'Report')),
+      h('div', { class: 'row' }, h('span', { class: 'mode-tag grow', 'data-mode': ses.mode }, `${MODES[ses.mode].label} mode`),
+        saved ? h('button', { class: 'btn quiet small', onclick: () => go('reports', { s: ses.id }) }, 'Report')
+          : h('span', { class: 'small muted' }, 'Unsaved run')),
       h('p', { class: 'verdict', 'data-ok': String(r.reached) }, icon(r.reached ? 'check' : 'warn', 18), r.reached ? 'Goal reached' : 'Goal not reached'),
       h('dl', { class: 'kv' },
         h('dt', null, 'Turns'), h('dd', { class: 'num' }, `${r.turns} (${r.iterations} loop iterations)`),
         h('dt', null, 'Clarifications'), h('dd', { class: 'num' }, r.clarifications),
         h('dt', null, 'Fallbacks'), h('dd', { class: 'num' }, r.fallbacks),
-        h('dt', null, 'Tool calls'), h('dd', { class: 'num' }, `${r.toolCalls}, ${r.writes} wrote to POS`),
+        h('dt', null, 'Tool calls'), h('dd', { class: 'num' }, `${r.toolCalls}, ${r.writes} simulated writes`),
         h('dt', null, 'Avg confidence'), h('dd', { class: 'num' }, fmt(r.avgConfidence)),
         h('dt', null, 'Review flags'), h('dd', { class: 'num' }, r.reviewFlags)),
       h('div', { class: 'path', 'aria-label': 'Intent path' }, r.path.flatMap((p, i) => [i ? '→' : null, h('span', null, p === '(asked)' ? 'asked' : titleCase(p))])),
@@ -151,6 +154,7 @@ export function mount(root) {
 
   function matrixView() {
     const modes = Object.keys(MODES);
+    const saved = new Set(S.sessions.map(({ id }) => id));
     const totals = modes.map((_, i) => matrix.filter((m) => m.runs[i].result.reached).length);
     return h('section', { class: 'stack', style: { marginTop: '28px' }, 'data-anchor': 'simulate/matrix', 'data-anchor-label': 'Scenario matrix' },
       h('h2', null, 'Scenario results'),
@@ -158,7 +162,9 @@ export function mount(root) {
       h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'table check-matrix' },
         h('thead', null, h('tr', null, h('th', null, 'Scenario'), h('th', null, 'Goal'), modes.map((m) => h('th', null, h('span', { class: 'mode-tag', 'data-mode': m }, MODES[m].label))))),
         h('tbody', null, matrix.map(({ sc, runs }) => h('tr', null, h('td', null, sc.title), h('td', { class: 'small' }, GOALS.find((g) => g.id === sc.goal)?.label),
-          runs.map((r) => h('td', { 'data-ok': String(r.result.reached) }, h('a', { href: `#/reports?s=${r.id}`, title: r.result.path.join(' → ') }, r.result.reached ? 'Reached' : 'Missed'), h('span', { class: 'small muted' }, ` ${r.result.turns}t, ${r.result.clarifications} asks`)))))))));
+          runs.map((r) => h('td', { 'data-ok': String(r.result.reached) },
+            h(saved.has(r.id) ? 'a' : 'span', { href: saved.has(r.id) ? `#/reports?s=${r.id}` : null, title: r.result.path.join(' → ') }, r.result.reached ? 'Reached' : 'Missed'),
+            h('span', { class: 'small muted' }, ` ${r.result.turns}t, ${r.result.clarifications} asks`)))))))));
   }
 
   render();

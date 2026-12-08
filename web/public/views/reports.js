@@ -68,7 +68,7 @@ export function mount(root, params) {
     clear(page).append(
       h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Training reports'), h('p', null, 'How the agent behaved: which intents it chained, how sure it was, where it asked, what feedback said, and which memories it leaned on. Click any mark to open that turn.'))),
       liveBox,
-      isLive() ? h('h2', { style: { margin: '0 0 14px' } }, 'Sessions in this studio') : null,
+      isLive() ? h('h2', { style: { margin: '0 0 14px' } }, 'Sessions in this studio') : '',
       filterRow(),
       sessions.length ? body(a, sessions) : h('div', { class: 'empty' }, h('h2', null, 'No sessions match these filters'), h('p', null, 'Chat with the agent or run a simulation, then come back.'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/chat' }, 'Open chat'), h('a', { class: 'btn', href: '#/simulate' }, 'Run a simulation'))));
   }
@@ -207,3 +207,4 @@ export function mount(root, params) {
 }
 
 const fig = (v, l) => h('div', { class: 'figure' }, h('b', null, String(v)), h('span', null, l));
+

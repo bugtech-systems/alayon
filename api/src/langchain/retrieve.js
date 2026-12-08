@@ -117,7 +117,7 @@ export async function retrieveContext({
   /* ── Pass 1: broad vector search (all kinds) ───────────── */
   const t1 = Date.now();
   const rawBroad = await q(
-    `SELECT id, intent, scope, kind, dialect,
+    `SELECT id, intent, scope, kind, dialect, memory_type, content,
             prev_intent, current_intent, next_intent,
             user_text, response_text, context_text,
             embed_text, rag_prefix,
@@ -147,7 +147,7 @@ export async function retrieveContext({
   let chainRows = [];
   if (prevIntent) {
     const rawChain = await q(
-      `SELECT id, intent, scope, kind, dialect,
+      `SELECT id, intent, scope, kind, dialect, memory_type, content,
               prev_intent, current_intent, next_intent,
               user_text, response_text, context_text,
               embed_text, rag_prefix,
@@ -187,17 +187,24 @@ export async function retrieveContext({
 
   for (const r of merged) {
     const shaped = shapeRow(r, transitionFrom);
-    if (r.kind === RAG_KINDS.PROMOTED) promoted.push(shaped);
-    else if (r.kind === RAG_KINDS.KNOWLEDGE) knowledge.push(shaped);
-    else if (r.kind === RAG_KINDS.EXAMPLE) examples.push(shaped);
+    const bucket = memoryBucket(r);
+    if (bucket === 'knowledge' && !knowledgeIsCurrent(r)) continue;
+    if (bucket === 'promoted') promoted.push(shaped);
+    else if (bucket === 'knowledge') knowledge.push(shaped);
+    else if (bucket === 'example') examples.push(shaped);
   }
 
   /* ── Rerank each kind independently so one kind cannot crowd out another. */
   const rerankedPromoted = rankContextRows(promoted, transitionFrom);
   const rerankedKnowledge = rankContextRows(knowledge, transitionFrom);
+  const weights = await exampleFeedbackWeights(examples.map(({ id }) => id));
   const rerankedExamples = rerankByIntentChain(examples, {
     currentIntent: transitionFrom,
-  });
+  }).map((row) => ({
+    ...row,
+    score: row.score * (weights.get(row.id) ?? 1),
+    composite_score: row.composite_score * (weights.get(row.id) ?? 1),
+  })).sort((a, b) => b.score - a.score);
 
   /* ── Next intent candidates — classifier-safe promoted rows only. */
   const nextIntentCandidates = buildNextIntentCandidates(
@@ -563,6 +570,36 @@ export function extractIntents(meta, shape, fallbackIntent) {
 /* ────────────────────────────────────────────────────────── */
 /*  Shape + rerank helpers                                     */
 /* ────────────────────────────────────────────────────────── */
+/**
+ * Which context list a row belongs to. Typed memory (m007) decides by memory_type:
+ * phrasings help the classifier, knowledge is facts, examples are style. Older rows
+ * fall back to their kind (knowledge, rag and faq are all knowledge).
+ */
+export function memoryBucket(r) {
+  if (r.memory_type === 'phrasing') return 'promoted';
+  if (r.memory_type === 'knowledge') return 'knowledge';
+  if (r.memory_type === 'example') return r.kind === RAG_KINDS.PROMOTED ? 'promoted' : 'example';
+  if (r.kind === RAG_KINDS.PROMOTED) return 'promoted';
+  if (KNOWLEDGE_KINDS.has(r.kind)) return 'knowledge';
+  if (r.kind === RAG_KINDS.EXAMPLE) return 'example';
+  return null;
+}
+
+function memoryBucketType(r) {
+  const b = memoryBucket(r);
+  return b === 'promoted' ? 'phrasing' : b;
+}
+
+/** A fact outside its valid_from..valid_until window is not served. */
+export function knowledgeIsCurrent(r, at = Date.now()) {
+  const c = r.content && typeof r.content === 'object' ? r.content : {};
+  const from = Number(c.valid_from ?? r.metadata?.valid_from);
+  const until = Number(c.valid_until ?? r.metadata?.valid_until);
+  if (Number.isFinite(from) && from > 0 && at < from) return false;
+  if (Number.isFinite(until) && until > 0 && at > until) return false;
+  return true;
+}
+
 function shapeRow(r, transitionFrom) {
   const chainMatch =
     !!transitionFrom && r.prev_intent === transitionFrom;
@@ -571,6 +608,8 @@ function shapeRow(r, transitionFrom) {
     intent: r.intent,
     scope: r.scope,
     kind: r.kind,
+    memory_type: r.memory_type || memoryBucketType(r),
+    content: r.content && typeof r.content === 'object' ? r.content : null,
     dialect: r.dialect,
     prev_intent: r.prev_intent,
     current_intent: r.current_intent,
@@ -593,6 +632,21 @@ function shapeRow(r, transitionFrom) {
     score: r6(r.score),
     chain_match: chainMatch,
   };
+}
+
+export async function exampleFeedbackWeights(ids) {
+  if (!ids.length) return new Map();
+  const rows = await q(
+    `SELECT candidate.id, count(*) FILTER (WHERE f.feedback = 'up')::int AS good,
+            count(*) FILTER (WHERE f.feedback IN ('down', 'correction'))::int AS bad
+       FROM ai_message_feedback f
+       JOIN ai_messages m ON m.id = f.message_id AND m.tenant_id = f.tenant_id
+       JOIN unnest($1::text[]) candidate(id) ON (m.meta #> '{loop,memory,examples}') ? candidate.id
+      WHERE m.deleted_at IS NULL AND f.updated_at >= $2
+      GROUP BY candidate.id`,
+    [[...new Set(ids)], Date.now() - 90 * 86_400_000],
+  );
+  return new Map(rows.map(({ id, good, bad }) => [id, 1 + 0.2 * (good - bad) / (good + bad + 3)]));
 }
 
 function rankContextRows(rows, transitionFrom) {

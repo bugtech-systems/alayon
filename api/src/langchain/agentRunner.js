@@ -3,6 +3,7 @@
 
 import { ChatOllama } from '@langchain/ollama';
 import { config } from '../config.js';
+import { ollamaOptions } from '../ollama.js';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 import { runToolLoop } from './toolLoop.js';
 import { isWriteTool } from '../tools/index.js';
@@ -45,9 +46,10 @@ export async function runAgentTurn({
   // If no tools, fall back to a plain LLM call
   const llm = llmOverride || new ChatOllama({
     model: resolvedModel,
-    ...( params ? { numCtx: params.num_ctx, repeatPenalty: params.repeat_penalty, topK: params.top_k, topP: params.top_p } : {}),
+    // Numeric options as numbers: Postgres NUMERIC values arrive as strings and Ollama rejects them.
+    ...ollamaOptions({ numCtx: params.num_ctx, repeatPenalty: params.repeat_penalty, topK: params.top_k, topP: params.top_p }),
     baseUrl: config.ollamaBaseUrl,
-     temperature: params?.temperature ?? temperature,
+    temperature: Number(params?.temperature ?? temperature),
     format: tools.length ? undefined : 'json',
   });
 

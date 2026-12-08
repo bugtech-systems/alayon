@@ -103,8 +103,66 @@ export function missingRequiredSlots(intent, slots = {}) {
       label: slot.label || slot.title || slot.name,
       description: slot.description || null,
       prompt: slot.prompt || slot.description || null,
-      example: slot.example || slot.format_example || null,
+      example: promptSafeExample(slot),
     }));
+}
+
+/**
+ * A slot's example as a model may see it. A realistic phone number or id in a prompt
+ * gets copied into slots as if the customer had said it ("09171234567"), so runs of
+ * five or more digits keep their first four and the rest become X ("0917XXXXXXX").
+ */
+export function promptSafeExample(slot) {
+  const ex = slot?.example ?? slot?.format_example ?? null;
+  if (ex == null || ex === '') return null;
+  return String(ex).replace(/\d{5,}/g, (run) => run.slice(0, 4) + 'X'.repeat(run.length - 4));
+}
+
+const digitsOf = (v) => String(v ?? '').replace(/\D/g, '');
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?)?/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * True for a value a model can only copy, never work out: a phone number, an id or
+ * reference with five or more digits, an email. Dates ("bukas" → 2026-12-09), counts
+ * and enum values are normalised by the model and are not checked here.
+ */
+function needsGrounding(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return false;
+  const s = String(value).trim();
+  if (!s || ISO_DATE.test(s)) return false;
+  if (EMAIL.test(s)) return true;
+  return digitsOf(s).length >= 5;
+}
+
+/**
+ * Keep only slot values (or tool arguments) the turn can back up. A phone number, id or
+ * email the model extracted must appear in the customer's message, the session's slots
+ * or other known data (`evidence`: customer snapshot, session contact number, tool
+ * results); otherwise it was invented, usually copied from a prompt example.
+ * Phone numbers compare by their last ten digits, whatever the spacing or prefix.
+ * Returns { values, rejected: [{ name, reason: 'not_grounded' }] }.
+ */
+export function groundSlotUpdates(updates = {}, { userText = '', slots = {}, evidence = [] } = {}) {
+  const values = {};
+  const rejected = [];
+  const sources = [userText, slots, ...(Array.isArray(evidence) ? evidence : [evidence])]
+    .filter((s) => s != null && s !== '')
+    .map((s) => (typeof s === 'string' ? s : JSON.stringify(s)));
+  const known = sources.join('\n');
+  const knownLower = known.toLowerCase();
+  const knownDigits = sources.map(digitsOf).join('|');
+  for (const [name, value] of Object.entries(updates && typeof updates === 'object' ? updates : {})) {
+    if (!needsGrounding(value)) { values[name] = value; continue; }
+    const s = String(value).trim();
+    const d = digitsOf(s);
+    const ok = EMAIL.test(s)
+      ? knownLower.includes(s.toLowerCase())
+      : knownDigits.includes(d.length >= 10 ? d.slice(-10) : d);
+    if (ok) values[name] = value;
+    else rejected.push({ name, reason: 'not_grounded' });
+  }
+  return { values, rejected };
 }
 
 export function renderSlotDefinition(slot) {
@@ -114,7 +172,7 @@ export function renderSlotDefinition(slot) {
     isRequired(slot) ? 'required' : 'optional',
     slot.description ? `description=${oneLine(slot.description)}` : null,
     allowed ? `allowed=${Array.isArray(allowed) ? allowed.join('|') : String(allowed)}` : null,
-    slot.example || slot.format_example ? `example=${slot.example || slot.format_example}` : null,
+    promptSafeExample(slot) ? `example=${promptSafeExample(slot)}` : null,
   ].filter(Boolean);
   return `${slot.name} [${details.join('; ')}]${slot.prompt ? ` ask="${oneLine(slot.prompt)}"` : ''}`;
 }

@@ -126,9 +126,9 @@ export const saveTraining = (row, kind) => {
 
 // Studio mode → API train mode. Strict also pins the temperature to 0.
 export const LIVE_MODE = {
-  strict: { train_mode: 'off', temperature: 0 },
-  open: { train_mode: 'off' },
-  training: { train_mode: 'free' },
+  strict: { train_mode: 'off', observe_learning: false, strict_grounding: true, temperature: 0 },
+  open: { train_mode: 'off', observe_learning: false },
+  training: { train_mode: 'free', temperature: 0.7 },
 };
 
 export async function liveTurn({ text, sessionId, contact, mode, signal }) {

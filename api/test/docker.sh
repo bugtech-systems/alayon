@@ -11,4 +11,4 @@ const c = new pg.Client({ connectionString: url.href }); await c.connect();
 if (!(await c.query('SELECT 1 FROM pg_database WHERE datname = \$1', [name])).rowCount) await c.query('CREATE DATABASE ' + name);
 await c.end();"
 ADMIN_DATABASE_URL="$TEST_ADMIN_DATABASE_URL" node src/scripts/migrate.js > /dev/null
-exec node --test test/
+exec node --test "$@"

@@ -81,6 +81,25 @@ test('every seeded scenario reaches its goal in open mode', () => {
   assert.deepEqual(missed, []);
 });
 
+test('custom prompt simulations record goals and confirmed writes across modes without mutating the workspace', () => {
+  const state = fresh();
+  const before = structuredClone(state);
+  const prompt = 'Order po ng 2 galon na slim, pa-deliver po bukas.';
+  const sessions = ['strict', 'open', 'training'].map((mode) => simulate(state, { mode, prompt, goalId: 'order' }));
+  for (const session of sessions) {
+    assert.equal(session.result.goal, 'order');
+    assert.equal(session.result.reached, true, session.mode);
+    assert.equal(session.result.writes, 1);
+    assert.equal(session.turns[0].awaiting, 'confirm');
+    assert.ok(session.result.path.includes('order_create'));
+  }
+  const declined = simulate(state, { mode: 'open', prompt, goalId: 'order', decline: true });
+  assert.equal(declined.result.reached, false);
+  assert.equal(declined.result.writes, 0);
+  assert.deepEqual(state, before);
+  assert.ok(aggregate(sessions, []).transitions.length > 0);
+});
+
 test('report aggregation counts transitions and stages', () => {
   const s = fresh();
   const ses = simulate(s, { prompt: 'Pa-refill po ng 3 galon', goalId: 'order', mode: 'open' });

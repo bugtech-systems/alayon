@@ -47,8 +47,10 @@ The Studio's three modes map to per-turn overrides on the same loop:
 
 | Studio mode | Override sent | Effect |
 |---|---|---|
-| Strict | `train_mode: off`, `temperature: 0` | Deterministic; trained intents and procedures only |
-| Open | `train_mode: off` | Picks from the catalog; never invents intents |
-| Training | `train_mode: free` | Explores, and weak matches become proposals for review |
+| Strict | `train_mode: off`, `strict_grounding: true`, `observe_learning: false`, `temperature: 0` | Requires confident routing and matching training evidence. Builds replies from verified tool messages, approved knowledge, or fixed prompts. |
+| Open | `train_mode: off`, `observe_learning: false` | Uses catalog intents and their allowed tools. Explicit feedback is still available. |
+| Training | `train_mode: free`, `temperature: 0.7` by default | Explores more varied responses and can draft intent or procedure changes for human review. |
+
+Feedback adjusts the ranking of examples attached to rated turns. Strict mode checks the original similarity score when enforcing the retrieval threshold.
 
 In **Sandbox** source the Studio runs its own in-browser engine (`web/public/engine`) on a copy of `api/data`, so you can try ideas without touching the API or the POS.

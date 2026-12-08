@@ -34,6 +34,16 @@ export function detectLanguage(text) {
   return 'taglish';
 }
 
+const SESSION_DIALECT = { tl: 'tagalog', en: 'english', taglish: 'taglish' };
+
+/**
+ * The session's dialect after a customer message: 'tagalog' | 'english' | 'taglish'.
+ * A message with no telling words ("09171234567", "2") keeps the previous dialect.
+ */
+export function sessionDialect(text, previous = null) {
+  return SESSION_DIALECT[detectLanguage(text)] || previous || 'english';
+}
+
 /** True when a reply's language fits the customer's: Filipino in → not English-only out. */
 export function languageMatches(inLang, outLang) {
   if (inLang === 'unknown' || outLang === 'unknown') return null;
@@ -80,6 +90,8 @@ export function buildLoopRecord({
   return {
     v: LOOP_RECORD_VERSION,
     channel: channel || null,
+    mode: trace.overrides?.strict_grounding === true ? 'strict'
+      : ({ off: 'open', free: 'training', guided: 'guided' }[trace.overrides?.train_mode] ?? null),
     timings: {
       total: num(timings.total),
       customer: num(timings.customer),
@@ -109,6 +121,11 @@ export function buildLoopRecord({
       top_promoted_score: num(st.retrieval?.results?.promoted?.[0]?.score ?? st.retrieval?.results?.promoted?.[0]?.similarity),
       top_hint: (typeof st.flow?.rag_intent_hints?.[0] === 'string' ? st.flow.rag_intent_hints[0] : st.flow?.rag_intent_hints?.[0]?.name) || null,
     },
+    // Which memory shaped the reply: procedure, fact, example and phrasing ids.
+    memory: compose.memory_used || null,
+    price_check: compose.grounding?.prices
+      ? { ok: compose.grounding.prices.ok, wrong: (compose.grounding.prices.wrong || []).length, replaced: compose.grounding.price_fallback === true }
+      : null,
     models: {
       classify: cls.model || null,
       compose: compose.model || null,
@@ -134,7 +151,10 @@ export function buildLoopRecord({
     },
     guards,
     grounding_unverified: Array.isArray(grounding.unverified) ? grounding.unverified.slice(0, 8) : [],
-    outcome: { stage, awaiting: awaiting || null, reply_length: String(reply || '').length },
+    outcome: {
+      stage, awaiting: awaiting || null, reply_length: String(reply || '').length,
+      requested_slots: awaiting === 'slot' ? (compose.awaiting_detail?.slots || []) : [],
+    },
     language: { in: inLang, out: outLang, match: languageMatches(inLang, outLang) },
   };
 }

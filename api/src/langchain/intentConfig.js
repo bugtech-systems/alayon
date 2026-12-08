@@ -135,6 +135,7 @@ export async function runIntentToolSequence({
   customer = null,
   customerSnapshot = null,
   contactNumber = null,
+  writesApproved = false,
 } = {}) {
   const configured = getIntentToolSequence(intent);
   if (!configured.length) {
@@ -159,6 +160,11 @@ export async function runIntentToolSequence({
     const step = configured[index];
     if (!toolNames.has(step.tool) || !getTool(step.tool)) {
       toolRuns.push(failedRun(step.tool, {}, 'tool_not_allowed_for_intent', index));
+      stopped = true;
+      break;
+    }
+    if (isWriteTool(step.tool) && !writesApproved) {
+      toolRuns.push(failedRun(step.tool, {}, 'confirmation_required', index));
       stopped = true;
       break;
     }

@@ -7,7 +7,7 @@ api/eval/results/
 .DS_Store
 
 # studio (Next.js)
-studio/.next/
-studio/next-env.d.ts
+web/studio/.next/
+web/studio/next-env.d.ts
 *.tsbuildinfo
 api/reports/

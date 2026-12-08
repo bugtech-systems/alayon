@@ -15,7 +15,7 @@ import { posEnabled, posGet, posPost, posPatch, posStore, invalidate, PosError }
 import {
   php, pesos, toCents, phoneKey, posPhone,
   listCustomers, resolveToolCustomer, customerView,
-  getCatalog, matchProducts, pickRefillProduct,
+  getCatalog, matchProducts, pickRefillProduct, productWordsFromMessage,
   customerServiceOrders, serviceOrderView, listServiceOrders, listOnlineOrders, onlineOrderAsJob, OPEN_STATUSES,
   customerRecurring,
 } from '../pos/data.js';
@@ -430,7 +430,10 @@ export default ({ register, unregister }) => {
   async function quoteOrder(ctx) {
     const { args = {} } = ctx;
     const qty = Math.max(1, Math.min(99, Math.round(Number(args.quantity ?? args.qty) || 1)));
-    const product = await pickRefillProduct({ productId: args.product_id, size: args.size || args.product || args.query });
+    // No product in the slots: use the words of the customer's own message (ctx.text), so
+    // "2 Cheese Sticks" is not quoted as the store's cheapest item.
+    const named = args.size || args.product || args.query || productWordsFromMessage(ctx.text);
+    const product = await pickRefillProduct({ productId: args.product_id, size: named });
     if (!product) return { error: { ok: false, message: 'No refill product is available in the POS catalog.' } };
     const c = await resolveToolCustomer(ctx);
     const fulfillment = /pick ?up|kukunin|pickup/i.test(String(args.order_type || args.fulfillment || '')) ? 'PICKUP' : 'DELIVERY';
@@ -489,7 +492,7 @@ export default ({ register, unregister }) => {
     mutating: true,
     preview: 'water.order.quote',
     args: {
-      contact_number: 'phone', quantity: 'number', size: 'string', order_type: 'string',
+      contact_number: 'phone', quantity: 'number', size: 'string', product_id: 'string', order_type: 'string',
       address: 'string', schedule: 'string', notes: 'string', name: 'string',
     },
     required_args: ['quantity'],

@@ -49,7 +49,7 @@ scenariosRouter.get('/scenarios/runs', async (req, res, next) => {
 
 scenariosRouter.get('/scenarios/runs/:id', async (req, res, next) => {
   try {
-    const run = await one(`SELECT * FROM ai_eval_runs WHERE id = $1`, [req.params.id]);
+    const run = await one(`SELECT * FROM ai_eval_runs WHERE id = $1 AND kind = 'scenarios'`, [req.params.id]);
     if (!run) return res.status(404).json({ ok: false, error: 'run not found' });
     res.json({ ok: true, run: { ...run, started_at: Number(run.started_at), finished_at: run.finished_at ? Number(run.finished_at) : null } });
   } catch (e) { next(e); }
@@ -57,7 +57,7 @@ scenariosRouter.get('/scenarios/runs/:id', async (req, res, next) => {
 
 scenariosRouter.get('/scenarios/runs/:id/report.md', async (req, res, next) => {
   try {
-    const run = await one(`SELECT * FROM ai_eval_runs WHERE id = $1`, [req.params.id]);
+    const run = await one(`SELECT * FROM ai_eval_runs WHERE id = $1 AND kind = 'scenarios'`, [req.params.id]);
     if (!run) return res.status(404).json({ ok: false, error: 'run not found' });
     res.setHeader('content-type', 'text/markdown; charset=utf-8');
     res.setHeader('content-disposition', `attachment; filename="scenario-report-${run.id}.md"`);

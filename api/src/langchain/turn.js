@@ -63,7 +63,11 @@ export async function runTurn(p = {}) {
       customerId: p.customerId || null,
       userText,
       requestedScope: p.requestedScope || null,
-      overrides: { ...(p.overrides || {}), train_mode: trainMode },
+      overrides: {
+        ...(p.overrides || {}),
+        train_mode: trainMode,
+        observe_learning: p.channel !== 'eval' && p.channel !== 'scenario' && p.overrides?.observe_learning !== false,
+      },
       returnTrace: p.returnTrace !== false,
       channel: p.channel || 'studio',
     };

@@ -70,6 +70,31 @@ test('a turn the agent cannot place becomes a proposal (real engine, no model)',
     `no proposal written; agent replied intent=${r.intent} confidence=${r.confidence}`);
 });
 
+test('strict mode asks for clarification when no trained match qualifies', { skip }, async () => {
+  const result = await inT(() => turn.runTurn({
+    channel: 'studio',
+    contactNumber: '09170000002',
+    text: 'Please explain the purple constellation.',
+    overrides: { train_mode: 'off', strict_grounding: true, temperature: 0 },
+  }));
+  assert.equal(result.stage, 'fallback');
+  assert.match(result.reply, /could you clarify/i);
+  assert.deepEqual(result.tool_runs, []);
+});
+
+test('an Open Playground turn leaves unfamiliar requests out of the learning queue', { skip }, async () => {
+  const text = 'pwede po ba magpa-deliver sa Linggo ng gabi?';
+  const result = await inT(() => turn.runTurn({
+    channel: 'playground', contactNumber: '09170000003', text,
+    overrides: { train_mode: 'off', observe_learning: false },
+  }));
+  assert.equal(result.trace.recovery.kind, 'low_confidence');
+  assert.equal(result.trace.recovery.proposal_id, undefined);
+  const { rows } = await admin.query(
+    'SELECT id FROM ai_intent_proposals WHERE tenant_id = $1 AND utterance = $2', [T, text]);
+  assert.equal(rows.length, 0);
+});
+
 test('similar proposals from different customers cluster and become ready', { skip }, async () => {
   await inT(async () => {
     for (const [i, text] of ['deliver sa Sabado ng gabi pwede?', 'pwede ba deliver Sabado gabi', 'Sabado gabi deliver po pwede'].entries()) {
@@ -83,6 +108,63 @@ test('similar proposals from different customers cluster and become ready', { sk
   });
   const { rows } = await admin.query(`SELECT status, cluster_size FROM ai_intent_proposals WHERE tenant_id = $1 AND utterance ILIKE '%sabado%'`, [T]);
   assert.ok(rows.every((r) => r.status === 'ready' && r.cluster_size >= 3));
+});
+
+test('a saved turn annotation survives rating changes and can be edited or cleared', { skip }, async () => {
+  const { rows: [message] } = await admin.query(
+    "SELECT id FROM ai_messages WHERE tenant_id = $1 AND direction = 'out' ORDER BY created_at LIMIT 1", [T]);
+  const path = `/messages/${message.id}/feedback`;
+  const { exampleFeedbackWeights } = await import('../src/langchain/retrieve.js');
+  const exampleId = 'feedback_example_test';
+  await admin.query(
+    `UPDATE ai_messages SET meta = jsonb_set(meta, '{loop}', (meta->'loop') || jsonb_build_object('memory', jsonb_build_object('examples', jsonb_build_array($2::text)))) WHERE id = $1`,
+    [message.id, exampleId]);
+  const save = (body) => api(path, { method: 'POST', body });
+  const read = async () => {
+    const response = await api(path);
+    assert.equal(response.status, 200);
+    return (await response.json()).feedback;
+  };
+
+  const annotation = { corrected_intent: 'schedule_delivery', corrected_reply: 'Which day works for you?', note: 'Ask for a date.' };
+  assert.equal((await save({ feedback: 'correction', ...annotation })).status, 201);
+  assert.deepEqual(await read(), { feedback: 'correction', ...annotation });
+  assert.ok((await inT(() => exampleFeedbackWeights([exampleId]))).get(exampleId) < 1);
+  assert.equal((await save({ feedback: 'up' })).status, 201);
+  assert.deepEqual(await read(), { feedback: 'up', ...annotation });
+  assert.ok((await inT(() => exampleFeedbackWeights([exampleId]))).get(exampleId) > 1);
+  const metrics = await api('/metrics');
+  assert.equal(metrics.status, 200);
+  assert.equal((await metrics.json()).feedback.like, 1);
+  const summary = await api('/analytics/loop/summary');
+  assert.equal(summary.status, 200);
+  assert.equal((await summary.json()).totals.rated_good, 1);
+  assert.equal((await save({ feedback: 'correction', note: null, corrected_reply: 'What date works?' })).status, 201);
+  assert.deepEqual(await read(), { feedback: 'correction', corrected_intent: annotation.corrected_intent, corrected_reply: 'What date works?', note: null });
+});
+
+test('loop reports retain the actual prior intent when filtering transitions by destination', { skip }, async () => {
+  const { rows: [message] } = await admin.query(
+    'SELECT session_id FROM ai_messages WHERE tenant_id = $1 AND session_id IS NOT NULL LIMIT 1', [T]);
+  const start = Date.now() - 500;
+  const intents = ['report_destination', 'report_intermediate', 'report_destination'];
+  for (const [index, intent] of intents.entries()) {
+    await admin.query(
+      `INSERT INTO ai_messages (id, tenant_id, session_id, direction, intent, meta, created_at, updated_at)
+       VALUES ($1, $2, $3, 'out', $4, $6::jsonb, $5, $5)`,
+      [`msg_report_transition_${index}`, T, message.session_id, intent, start + index,
+        JSON.stringify({ loop: { mode: index === 2 ? 'strict' : 'open', guards: ['report_fixture'] } })]);
+  }
+  const query = new URLSearchParams({
+    from: String(start), session_id: message.session_id, intent: 'report_destination', mode: 'strict', guard: 'report_fixture',
+  });
+  const response = await api(`/analytics/loop/summary?${query}`);
+  assert.equal(response.status, 200);
+  const summary = await response.json();
+  assert.equal(summary.totals.turns, 1);
+  assert.deepEqual(summary.transitions, [
+    { from_intent: 'report_intermediate', to_intent: 'report_destination', turns: 1 },
+  ]);
 });
 
 test('only an owner or manager can approve; trainers are refused', { skip }, async () => {
@@ -171,6 +253,27 @@ test('Free-mode learning tool writes a draft proposal only', { skip }, async () 
   assert.equal(res.ok, true);
   const p = (await admin.query(`SELECT source, status, suggested_name, utterance FROM ai_intent_proposals WHERE id = $1`, [res.data.proposal_id])).rows[0];
   assert.deepEqual(p, { source: 'free_mode', status: 'pending', suggested_name: 'bulk_discount', utterance: 'may discount ba pag 10 gallons?' });
+});
+
+test('Training mode saves ordered procedure steps as versioned drafts', { skip }, async () => {
+  const { runTool } = await import('../src/tools/index.js');
+  const args = { intent_name: 'bulk_discount', steps: [
+    'Ask for the order quantity',
+    { description: 'Check the catalog', tool: 'water.products.list' },
+  ] };
+  for (const version of [1, 2]) {
+    const result = await inT(() => runTool('learn.procedure_draft', { args, session: { id: 'ses_f1' } }));
+    assert.equal(result.ok, true);
+    const { rows: [draft] } = await admin.query(
+      'SELECT status, version FROM ai_procedures WHERE id = $1', [result.data.procedure_id]);
+    assert.deepEqual(draft, { status: 'draft', version });
+    const { rows: steps } = await admin.query(
+      'SELECT instruction, tool_name FROM ai_procedure_steps WHERE procedure_id = $1 ORDER BY step_no', [result.data.procedure_id]);
+    assert.deepEqual(steps, [
+      { instruction: 'Ask for the order quantity', tool_name: null },
+      { instruction: 'Check the catalog', tool_name: 'water.products.list' },
+    ]);
+  }
 });
 
 test('procedure: create draft, edit, activate; only one active per intent', { skip }, async () => {

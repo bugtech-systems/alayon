@@ -10,6 +10,7 @@ import {
   AIMessageChunk,
 } from '@langchain/core/messages';
 import { q, nowMs, newId } from '../db.js';
+import { renderProcedure } from '../memory/prompt.js';
 
 /**
  * AlayonChatHistory
@@ -350,6 +351,9 @@ export function buildSystemMessage({
   }
   if (intent?.response_template) {
     lines.push(``, `# RESPONSE TEMPLATE`, intent.response_template);
+  }
+  if (intent?.procedure?.steps?.length) {
+    lines.push(``, `# PROCEDURE (call tools in this order; stop at a step whose needs are not met)`, renderProcedure(intent.procedure));
   }
   if (customerSnapshot) {
     lines.push(``, `# CUSTOMER SNAPSHOT`, JSON.stringify(customerSnapshot, null, 2));

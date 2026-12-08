@@ -41,7 +41,8 @@ export function createApp() {
     origin(origin, cb) {
       if (!origin || allowedOrigins.has(origin)) return cb(null, true);
       log.warn('[cors] blocked origin', origin);
-      return cb(new Error(`CORS: origin "${origin}" not allowed`));
+      // 403, not a 500 "internal error": a missing CORS_ORIGINS entry should be obvious.
+      return cb(Object.assign(new Error(`CORS: origin "${origin}" not allowed`), { status: 403 }));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

@@ -189,6 +189,26 @@ async function withTimeout(fn, ms, label, callId) {
 /*  Chat                                                       */
 /* ────────────────────────────────────────────────────────── */
 
+/**
+ * Ollama rejects a numeric option sent as a string ("option \"temperature\" must be of type
+ * float32"). Postgres returns NUMERIC columns (ai_intents.temperature, model rows) as strings,
+ * so every option goes through here: numeric strings become numbers, null/undefined/NaN go.
+ */
+export function ollamaOptions(options = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(options || {})) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+      out[key] = Number(value);
+    } else if (typeof value === 'number' && !Number.isFinite(value)) {
+      continue;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 export async function chat({ model, messages, tools, format, options = {} }) {
   const callId = nextCallId('chat');
   const startedAt = Date.now();
@@ -199,10 +219,10 @@ export async function chat({ model, messages, tools, format, options = {} }) {
     model: resolvedModel,
     messages,
     stream: false,
-    options: {
+    options: ollamaOptions({
       temperature: options.temperature ?? 0.3,
       num_predict: options.num_predict ?? 1000,
-    },
+    }),
   };
   if (tools?.length) body.tools = tools;
   if (format) body.format = format;
@@ -401,7 +421,7 @@ export async function generate({ model, system, prompt, temperature = 0.2, forma
     system,
     prompt,
     stream: false,
-    options: { temperature, ...options },
+    options: ollamaOptions({ temperature, ...options }),
   };
   if (format) body.format = format;
 

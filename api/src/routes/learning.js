@@ -7,6 +7,9 @@ import { approveProposal, rollbackIntent, listVersions } from '../learning/activ
 import { clusterProposals } from '../learning/cluster.js';
 import { listDrafts, sendDraft, discardDraft } from '../learning/drafts.js';
 import { invalidateTenant } from '../runtime/cache.js';
+import { checkIntent } from '../intents/draft.js';
+import { createProcedure } from '../memory/store.js';
+import { intentTools } from './intentStudio.js';
 
 export const learningRouter = Router();
 const who = (req) => req.user?.username || req.user?.id || 'unknown';
@@ -68,11 +71,31 @@ const ApproveBody = z.object({
   slot_schema: z.array(z.any()).optional(),
   next_intents: z.array(z.string()).optional(),
   tool_name: z.string().nullable().optional(),
-  response_template: z.string().max(2000).optional(),
-});
+  response_template: z.string().max(2000).nullable().optional(),
+  // The rest of the Studio intent form (intents/draft.js). When title is sent the whole
+  // form is checked like POST /intents/check, and its procedure steps become a draft procedure.
+  title: z.string().optional(),
+}).passthrough();
 learningRouter.post('/learning/proposals/:id/approve', wrap(async (req, res) => {
-  const edits = ApproveBody.parse(req.body || {});
-  send(res, await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1' }));
+  let edits = ApproveBody.parse(req.body || {});
+  let steps = [];
+  if (edits.title !== undefined) {
+    const intents = await q(`SELECT name, scope FROM ai_intents WHERE deleted_at IS NULL`);
+    const checked = checkIntent(edits, { tools: intentTools(), intents, editing: edits.name });
+    if (!checked.ok) return res.status(400).json({ ok: false, error: 'the intent form has errors', checks: checked.checks });
+    const { procedure_steps: proposedSteps, knowledge_needed: _knowledge, ...form } = checked.draft;
+    steps = proposedSteps;
+    edits = form;
+  }
+  const out = await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1' });
+  if (out.ok && steps.length) {
+    const procedure = await createProcedure({
+      intent: edits.name, goal: edits.description, preconditions: [],
+      steps: steps.map((st, i) => ({ no: i + 1, instruction: st.instruction, tool: st.tool, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null })),
+    }, { by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id } }).catch(() => null);
+    out.procedure_id = procedure?.id || null;
+  }
+  send(res, out);
 }));
 learningRouter.post('/learning/proposals/:id/reject', wrap(async (req, res) => {
   const row = await rejectProposal(req.params.id, { reviewer: who(req), note: req.body?.note });
@@ -184,31 +207,43 @@ learningRouter.post('/learning/procedures/:id/activate', wrap(async (req, res) =
 const LEGACY_FEEDBACK = { like: 'up', dislike: 'down', good: 'up', bad: 'down' };
 const FeedbackBody = z.object({
   feedback: z.preprocess((v) => LEGACY_FEEDBACK[v] || v, z.enum(['up', 'down', 'correction'])),
-  corrected_intent: z.string().max(64).optional(),
-  corrected_reply: z.string().max(1000).optional(),
-  note: z.string().max(1000).optional(),
+  corrected_intent: z.string().max(64).nullable().optional(),
+  corrected_reply: z.string().max(1000).nullable().optional(),
+  note: z.string().max(1000).nullable().optional(),
 });
+learningRouter.get('/messages/:id/feedback', wrap(async (req, res) => {
+  const message = await one("SELECT id FROM ai_messages WHERE id = $1 AND direction = 'out' AND deleted_at IS NULL", [req.params.id]);
+  if (!message) return res.status(404).json({ ok: false, error: 'message not found' });
+  const feedback = await one(
+    'SELECT feedback, corrected_intent, corrected_reply, note FROM ai_message_feedback WHERE message_id = $1',
+    [message.id]);
+  res.json({ ok: true, feedback: feedback || null });
+}));
 learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
   const body = FeedbackBody.parse(req.body || {});
-  const msg = await one(`SELECT id, session_id, intent, message, parent_id FROM ai_messages WHERE id = $1`, [req.params.id]);
+  const msg = await one(`SELECT id, session_id, parent_id FROM ai_messages WHERE id = $1 AND direction = 'out' AND deleted_at IS NULL`, [req.params.id]);
   if (!msg) return res.status(404).json({ ok: false, error: 'message not found' });
   const t = nowMs();
   const row = await one(
     `INSERT INTO ai_message_feedback (id, message_id, session_id, feedback, corrected_intent, corrected_reply, note, created_by, created_at, updated_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
-     ON CONFLICT (tenant_id, message_id) DO UPDATE SET feedback = EXCLUDED.feedback, corrected_intent = EXCLUDED.corrected_intent,
-       corrected_reply = EXCLUDED.corrected_reply, note = EXCLUDED.note, created_by = EXCLUDED.created_by, updated_at = EXCLUDED.updated_at
-     RETURNING id`,
+     ON CONFLICT (tenant_id, message_id) DO UPDATE SET feedback = EXCLUDED.feedback,
+       corrected_intent = CASE WHEN $10 THEN EXCLUDED.corrected_intent ELSE ai_message_feedback.corrected_intent END,
+       corrected_reply = CASE WHEN $11 THEN EXCLUDED.corrected_reply ELSE ai_message_feedback.corrected_reply END,
+       note = CASE WHEN $12 THEN EXCLUDED.note ELSE ai_message_feedback.note END,
+       created_by = EXCLUDED.created_by, updated_at = EXCLUDED.updated_at
+     RETURNING id, corrected_intent, corrected_reply, note`,
     [newId('fbk'), msg.id, msg.session_id, body.feedback, body.corrected_intent || null, body.corrected_reply || null,
-      body.note || null, who(req), t]);
+      body.note || null, who(req), t, body.corrected_intent !== undefined, body.corrected_reply !== undefined, body.note !== undefined]);
   // A thumbs-down on a reply with no correction is a learning signal: keep the customer's message as a proposal.
   let proposalId = null;
-  if (body.feedback === 'down' && !body.corrected_intent && msg.parent_id) {
+  if (body.feedback === 'down' && !row.corrected_intent && !row.corrected_reply && msg.parent_id) {
     const inbound = await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]);
     if (inbound?.message) proposalId = await recordProposal({ utterance: inbound.message, sessionId: msg.session_id, messageId: msg.parent_id, source: 'operator' });
   }
   // Mirror onto the message so lists and analytics that read meta.feedback stay in step.
   await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2 WHERE id = $3`,
     [body.feedback, t, msg.id]).catch(() => {});
-  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId });
+  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId,
+    annotation: { corrected_intent: row.corrected_intent, corrected_reply: row.corrected_reply, note: row.note } });
 }));

@@ -15,6 +15,28 @@ const RESTORE_COLS = ['name', 'scope', 'description', 'priority', 'model_name', 
   'fallback_message', 'slot_schema', 'tool_name', 'tool_payload_map', 'requires_tool', 'confirmation_required',
   'confirmation_template', 'examples', 'is_active', 'metadata', 'deleted_at', 'version', 'status', 'provenance'];
 
+// Intent-form fields an approval may set beyond the original proposal edits.
+const EXTRA_COLS = ['flow_mode', 'priority', 'confidence_threshold', 'tool_payload_map', 'requires_tool',
+  'confirmation_required', 'confirmation_template', 'fallback_message', 'is_terminal', 'metadata'];
+const EXTRA_TYPES = ['text', 'integer', 'numeric', 'jsonb', 'boolean', 'boolean', 'text', 'text', 'boolean', 'jsonb'];
+const extraSet = () => EXTRA_COLS.map((col, i) => `${col} = COALESCE($${i + 2}::${EXTRA_TYPES[i]}, ${col})`).join(', ');
+function extraValues(e, existing) {
+  const has = (k) => e[k] !== undefined && e[k] !== null;
+  const metadata = has('title') ? { ...(existing?.metadata || {}), title: e.title } : null;
+  return [
+    has('flow_mode') ? e.flow_mode : null,
+    has('priority') ? e.priority : null,
+    has('confidence_threshold') ? e.confidence_threshold : null,
+    has('tool_payload_map') ? JSON.stringify(e.tool_payload_map) : null,
+    has('tool_name') ? Boolean(e.tool_name) : null,
+    has('confirmation_required') ? e.confirmation_required : null,
+    has('confirmation_template') ? e.confirmation_template : null,
+    has('fallback_message') ? e.fallback_message : null,
+    has('is_terminal') ? e.is_terminal : null,
+    metadata ? JSON.stringify(metadata) : null,
+  ];
+}
+
 export const GATE = { minNewIntent: 0.6, minRegression: 0.7, maxRegressionDrop: 0.05, regressionSample: 30 };
 
 /* ── Evaluator ─────────────────────────────────────────────────
@@ -42,6 +64,9 @@ const acc = (rows) => (rows.length ? rows.filter((r) => r.ok).length / rows.leng
 /**
  * @param {string} id               proposal id
  * @param {object} edits            { name, description?, scope?, examples?, slot_schema?, next_intents?, tool_name?, response_template? }
+ *                                  plus the rest of the Studio intent form (intents/draft.js): title, flow_mode, priority,
+ *                                  confidence_threshold, tool_payload_map, confirmation_required, confirmation_template,
+ *                                  fallback_message, is_terminal. Omitted fields keep the intent's current value.
  * @param {object} o
  * @param {string} o.reviewer
  * @param {boolean} [o.wait=false]  wait for the eval gate (tests); else it runs in the background
@@ -76,6 +101,8 @@ export async function approveProposal(id, edits = {}, { reviewer, wait = false, 
     const prov = { proposal_ids: proposalIds, reviewer, approved_at: t };
     const nextIntents = Array.isArray(edits.next_intents) ? edits.next_intents : (existing?.next_intents || []);
     if (existing) {
+      await c.query(`UPDATE ai_intents SET ${extraSet()} WHERE id = $1`,
+        [existing.id, ...extraValues(edits, existing)]);
       await c.query(
         `UPDATE ai_intents SET description = COALESCE($2, description), scope = COALESCE($3, scope),
                 slot_schema = COALESCE($4::jsonb, slot_schema), next_intents = $5::text[], tool_name = COALESCE($6, tool_name),
@@ -93,6 +120,8 @@ export async function approveProposal(id, edits = {}, { reviewer, wait = false, 
         [iid, name, edits.scope || 'general', edits.description || `Learned from ${proposalIds.length} message(s)`,
           JSON.stringify(edits.slot_schema || []), nextIntents, edits.tool_name || null, edits.response_template || null,
           JSON.stringify(examples), JSON.stringify(prov), t]);
+      await c.query(`UPDATE ai_intents SET ${extraSet()} WHERE id = $1`,
+        [iid, ...extraValues(edits, null)]);
     }
     await c.query(
       `UPDATE ai_intent_proposals SET status = 'evaluating', intent_id = $2, intent_name = $3, reviewer = $4, updated_at = $5
@@ -202,4 +231,37 @@ export async function listVersions(name) {
 async function defaultTrainer(row) {
   const { upsertTraining } = await import('../langchain/retrieve.js');
   return upsertTraining(row);
+}
+
+/**
+ * Put an intent back to a saved version (any snapshot in ai_intent_versions).
+ * The current state is snapshotted first, so a restore can itself be undone.
+ * A snapshot of "before it existed" retires the intent.
+ */
+export async function restoreVersion(name, versionId, { reviewer } = {}) {
+  const target = await one(`SELECT * FROM ai_intent_versions WHERE id = $1 AND intent_name = $2`, [versionId, name]);
+  if (!target) return { ok: false, status: 404, error: 'version not found' };
+  const current = await one(`SELECT * FROM ai_intents WHERE id = $1`, [target.intent_id]);
+  if (!current) return { ok: false, status: 404, error: 'intent not found' };
+  const t = nowMs();
+  const nextVersion = (current.version || 0) + 1;
+  await tx(async (c) => {
+    await c.query(
+      `INSERT INTO ai_intent_versions (id, intent_id, intent_name, version, snapshot, reason, created_by, created_at)
+       VALUES ($1,$2,$3,$4,$5,'restore',$6,$7)`,
+      [newId('iv'), current.id, name, current.version || 1, JSON.stringify(current), reviewer, t]);
+    const snap = target.snapshot || {};
+    if (!snap.id) {
+      await c.query(`UPDATE ai_intents SET is_active = FALSE, status = 'retired', version = $2, updated_at = $3 WHERE id = $1`, [current.id, nextVersion, t]);
+    } else {
+      // Restore every column but the version counter, which keeps counting up.
+      const sets = RESTORE_COLS.filter((col) => col !== 'version').map((col) => `${col} = r.${col}`).join(', ');
+      await c.query(
+        `UPDATE ai_intents i SET ${sets}, version = $2, updated_at = $3
+           FROM jsonb_populate_record(NULL::ai_intents, $1::jsonb) r WHERE i.id = r.id`,
+        [JSON.stringify(snap), nextVersion, t]);
+    }
+  });
+  await invalidateTenant(currentTenant());
+  return { ok: true, status: 200, intent: name, restored_from: target.version, version: nextVersion, retired: !target.snapshot?.id };
 }

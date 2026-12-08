@@ -24,6 +24,12 @@ export function resolveFlowMode({ currentIntent, scopeConfig = null } = {}) {
   return FLOW_MODES.OPEN;
 }
 
+export function resolveTurnFlowMode({ currentIntent, nothingPending, strictGrounding }) {
+  if (nothingPending) return FLOW_MODES.OPEN;
+  if (strictGrounding === true) return FLOW_MODES.STRICT;
+  return resolveFlowMode({ currentIntent });
+}
+
 /**
  * Compute the allowed intent rows based on flow mode.
  *

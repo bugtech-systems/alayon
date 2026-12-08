@@ -1,6 +1,7 @@
 // src/routes/intents.js
 import { Router } from 'express';
-import { q, one, nowMs, newId } from '../db.js';
+import { q, one, nowMs, newId, tx, currentTenant } from '../db.js';
+import { invalidateTenant } from '../runtime/cache.js';
 import * as loggerModule from '../logger.js';
 
 export const intentsRouter = Router();
@@ -499,11 +500,6 @@ async function updateIntent(req, res) {
     const { id } = req.params;
     const body = req.body || {};
 
-    const existing = await one(`SELECT id FROM ${TABLE} WHERE id = $1`, [id]);
-    if (!existing) {
-      return sendError(res, 404, `Intent ${id} not found`, { id });
-    }
-
     const updates = buildUpdateFields(body);
     if (Object.keys(updates).length === 1) { // only updated_at
       return sendError(res, 400, 'No writable fields provided', {
@@ -514,12 +510,25 @@ async function updateIntent(req, res) {
     const cols = Object.keys(updates);
     const setClause = cols.map((c, idx) => `${c} = $${idx + 1}`).join(', ');
     const values = [...cols.map((c) => updates[c]), id];
-    await q(
-      `UPDATE ${TABLE} SET ${setClause} WHERE id = $${cols.length + 1}`,
-      values,
-    );
-
-    const updated = await one(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);
+    const updated = await tx(async (client) => {
+      const { rows: [existing] } = await client.query(
+        `SELECT * FROM ${TABLE} WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!existing) return null;
+      // Keep the snapshot and the edit together, including when editors save concurrently.
+      await client.query(
+        `INSERT INTO ai_intent_versions (id, intent_id, intent_name, version, snapshot, reason, created_by, created_at)
+         VALUES ($1,$2,$3,$4,$5,'edit',$6,$7)`,
+        [newId('iv'), existing.id, existing.name, existing.version || 1, JSON.stringify(existing),
+          req.user?.username || req.user?.id || null, nowMs()],
+      );
+      const { rows } = await client.query(
+        `UPDATE ${TABLE} SET ${setClause}, version = COALESCE(version, 1) + 1 WHERE id = $${cols.length + 1} RETURNING *`,
+        values,
+      );
+      return rows[0];
+    });
+    if (!updated) return sendError(res, 404, `Intent ${id} not found`, { id });
+    await invalidateTenant(currentTenant()).catch(() => {});
     log('intents.update', { id, fields: Object.keys(updates) });
 
     return sendJson(res, 200, {

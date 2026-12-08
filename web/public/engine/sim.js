@@ -26,37 +26,40 @@ function goalReached(goal, session) {
   if (goal.declined) return its.some((it) => it.stages.clarify?.detail === 'Declined at confirmation');
   const wrote = its.some((it) => it.toolCalls.some((c) => c.write && c.ok));
   if (goal.noWrite) return !wrote && its.some((it) => goal.done.includes(it.intent));
-  return its.some((it) => goal.done.includes(it.intent) && ['done', 'skip'].includes(it.stages.process?.status) && it.stages.respond?.status === 'done' && !Object.values(it.stages).some((s) => s.status === 'ask'));
+  return its.some((it) => goal.done.includes(it.intent)
+    && (!goal.write || it.toolCalls.some((call) => call.write && call.ok))
+    && ['done', 'skip'].includes(it.stages.process?.status)
+    && it.stages.respond?.status === 'done'
+    && !Object.values(it.stages).some((s) => s.status === 'ask'));
 }
 
 // Runs a simulation. Either `turns` (scripted customer lines) or `prompt` + auto replies.
 export function simulate(state, { prompt, turns, goalId, mode, personaId = 'regular', scenario = null, maxTurns = 6, decline = false }) {
   const goal = GOALS.find((g) => g.id === goalId) || GOALS[0];
   const persona = PERSONAS.find((p) => p.id === personaId) || PERSONAS[0];
+  const sandbox = { ...state, memory: structuredClone(state.memory), proposals: structuredClone(state.proposals) };
   const session = newSession({ mode, source: 'simulation', goal: goal.id, scenario, customer: persona.contact, title: scenario?.title || prompt?.slice(0, 48) });
   const script = turns ? [...turns] : [prompt];
-  const log = [];
   let steps = 0;
   while (steps < maxTurns) {
     steps++;
     let trace;
     if (script.length) {
-      trace = runTurn(state, session, script.shift());
+      trace = runTurn(sandbox, session, script.shift());
     } else {
       const last = session.turns.at(-1);
       if (!last?.awaiting || turns) break;
       if (last.awaiting === 'slots') {
         const values = {};
         for (const f of last.ui.slotForm.fields) if (!f.value) values[f.name] = persona.answers[f.name] ?? f.example ?? '';
-        trace = runTurn(state, session, Object.values(values).filter(Boolean).join(', '), { action: { type: 'slots', values } });
+        trace = runTurn(sandbox, session, Object.values(values).filter(Boolean).join(', '), { action: { type: 'slots', values } });
       } else if (last.awaiting === 'confirm') {
-        trace = runTurn(state, session, decline || goal.declined ? 'Hindi na po' : 'Oo, tuloy po', { action: { type: decline || goal.declined ? 'deny' : 'confirm' } });
+        trace = runTurn(sandbox, session, decline || goal.declined ? 'Hindi na po' : 'Oo, tuloy po', { action: { type: decline || goal.declined ? 'deny' : 'confirm' } });
       } else if (last.awaiting === 'choice') {
         const pick = last.ui.choices.options.find((o) => goal.done.includes(o.intent)) || last.ui.choices.options[0];
-        trace = runTurn(state, session, pick.label, { action: { type: 'choose', intent: pick.intent } });
+        trace = runTurn(sandbox, session, pick.label, { action: { type: 'choose', intent: pick.intent } });
       } else break;
     }
-    log.push(trace);
     if (!script.length && goalReached(goal, session) && !trace.awaiting) break;
   }
   const result = summarize(session);

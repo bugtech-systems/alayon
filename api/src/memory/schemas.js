@@ -1,0 +1,160 @@
+// src/memory/schemas.js
+// The four kinds of agent memory, one zod schema each. The memory API, bulk import,
+// the proposal drafter and the Studio (studio/src/lib/api/memory.ts mirrors these)
+// all validate against the same shapes, so a record means the same thing everywhere.
+//
+//   Procedure  how an intent is carried out: goal, preconditions, ordered steps.
+//   Knowledge  one verified fact. Live numbers (prices, balances, stock) never live
+//              here: they change in the POS and a POS tool serves them.
+//   Example    a real customer message and the reply to it, for tone, style and
+//              templates. Never quoted as a fact.
+//   Phrasing   a way a customer says an intent, for the classifier.
+import { z } from 'zod';
+
+const INTENT_NAME = /^[a-z][a-z0-9_]{1,63}$/;
+const TOOL_NAME = /^[a-z][a-z0-9_.]{1,127}$/;
+const SCOPE = /^[a-z0-9_.-]{1,64}$/i;
+
+export const LANGUAGES = ['tagalog', 'english', 'taglish', 'any'];
+export const EXAMPLE_STAGES = ['ask', 'confirm', 'respond', 'handoff', 'fallback'];
+export const KNOWLEDGE_SOURCES = ['policy', 'manual', 'pos'];
+export const PROCEDURE_STATUSES = ['draft', 'active', 'retired'];
+export const MEMORY_TYPES = ['knowledge', 'example', 'phrasing'];
+
+const intentName = z.string().trim().regex(INTENT_NAME, 'an intent name is lower_snake_case');
+const text = (max) => z.string().trim().min(1).max(max);
+const optionalText = (max) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
+// Epoch milliseconds or an ISO date string; stored as epoch ms.
+const when = z.union([z.number().int().nonnegative(), z.string().trim().min(4)])
+  .nullish()
+  .transform((v, ctx) => {
+    if (v == null || v === '') return null;
+    const ms = typeof v === 'number' ? v : Date.parse(v);
+    if (!Number.isFinite(ms)) { ctx.addIssue({ code: 'custom', message: 'not a date' }); return z.NEVER; }
+    return ms;
+  });
+
+/* ── Procedures ───────────────────────────────────────────── */
+
+export const ProcedureStep = z.object({
+  no: z.number().int().min(1).max(50).optional(),
+  instruction: text(600),
+  tool: z.string().trim().regex(TOOL_NAME).nullish().transform((v) => v || null),
+  // Tool argument → where its value comes from: "{{slots.quantity}}", "{{customer.id}}", a literal.
+  args_map: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/i), z.union([z.string().max(200), z.number(), z.boolean()])).default({}),
+  // What must be known before the step runs: "slots.quantity", "customer.id", "confirmation".
+  requires: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
+  on_success: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
+  on_failure: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
+  next_intent: intentName.nullish().transform((v) => v || null),
+}).strict();
+
+export const Procedure = z.object({
+  intent: intentName,
+  version: z.number().int().min(1).optional(),
+  status: z.enum(PROCEDURE_STATUSES).default('draft'),
+  goal: text(500),
+  preconditions: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  steps: z.array(ProcedureStep).min(1).max(30),
+}).strict().superRefine((p, ctx) => {
+  p.steps.forEach((s, i) => {
+    for (const key of ['on_success', 'on_failure']) {
+      if (s[key] != null && s[key] > p.steps.length) {
+        ctx.addIssue({ code: 'custom', path: ['steps', i, key], message: `step ${s[key]} does not exist` });
+      }
+    }
+  });
+});
+
+/* ── Knowledge ────────────────────────────────────────────── */
+
+/**
+ * Live numbers belong to the POS: a fact that states a price, a balance or a stock
+ * count goes stale the moment the store changes it. Returns the reason and the tool
+ * that serves the number, or null when the fact holds no live number.
+ */
+export function liveNumberIn(fact) {
+  const s = String(fact || '');
+  const money = /(?:₱|\bphp\b|\bp(?=\s?\d))\s?\d|\d[\d,]*(?:\.\d{1,2})?\s*(?:pesos?|piso|php)\b/i;
+  if (/\b(?:balance|utang|balanse|outstanding|babayaran)\b/i.test(s) && /\d/.test(s)) {
+    return { kind: 'balance', tool: 'account.summary', message: 'A customer balance changes with every order and payment: the agent reads it with account.summary.' };
+  }
+  if (money.test(s)) {
+    return { kind: 'price', tool: 'water.products.list', message: 'Prices change in the POS catalog: the agent reads them with water.products.list (or product.inquiry). State the policy without the amount.' };
+  }
+  if (/\b\d+\b[^.]{0,40}\b(?:in stock|natitira|remaining)\b/i.test(s)
+    || /\bstock\b[^.]*\d/i.test(s)) {
+    return { kind: 'stock', tool: 'water.inventory', message: 'Stock counts change all day: the agent reads them with water.inventory.' };
+  }
+  return null;
+}
+
+export const Knowledge = z.object({
+  subject: text(120),
+  fact: text(600),
+  scope: z.string().trim().regex(SCOPE).default('general'),
+  intents: z.array(intentName).max(20).default([]),
+  source: z.enum(KNOWLEDGE_SOURCES).default('manual'),
+  valid_from: when,
+  valid_until: when,
+  verified_by: optionalText(120),
+}).strict().superRefine((k, ctx) => {
+  const live = liveNumberIn(k.fact);
+  if (live) ctx.addIssue({ code: 'custom', path: ['fact'], message: `${live.message} (POS tool: ${live.tool})`, params: { tool: live.tool, kind: live.kind } });
+  if (/[.!?]\s+\S/.test(k.fact.replace(/\b(?:e\.g|i\.e|hal|Bb|G|Gng|St|Brgy|No)\.\s/gi, ' '))) {
+    ctx.addIssue({ code: 'custom', path: ['fact'], message: 'one statement per fact: split this into separate facts' });
+  }
+  if (k.valid_from != null && k.valid_until != null && k.valid_until < k.valid_from) {
+    ctx.addIssue({ code: 'custom', path: ['valid_until'], message: 'ends before it starts' });
+  }
+});
+
+/* ── Examples ─────────────────────────────────────────────── */
+
+// {{slots.quantity}}, {{tool.water.products.list.price_display}}, {{customer.name}}
+export const PLACEHOLDER = /\{\{\s*(slots|tool|customer)\.([a-z0-9_.]+)\s*\}\}/gi;
+const ANY_BRACES = /\{\{([^}]*)\}\}/g;
+
+export function placeholdersIn(template) {
+  const out = [];
+  for (const m of String(template || '').matchAll(PLACEHOLDER)) out.push({ source: m[1].toLowerCase(), path: m[2] });
+  return out;
+}
+
+export const Example = z.object({
+  intent: intentName,
+  stage: z.enum(EXAMPLE_STAGES).default('respond'),
+  language: z.enum(LANGUAGES).default('taglish'),
+  customer: text(600),
+  reply: text(1200),
+  template: optionalText(1200),
+  tone: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
+  quality: z.number().min(0).max(1).default(1),
+}).strict().superRefine((e, ctx) => {
+  if (!e.template) return;
+  for (const m of e.template.matchAll(ANY_BRACES)) {
+    if (!/^\s*(slots|tool|customer)\.[a-z0-9_.]+\s*$/i.test(m[1])) {
+      ctx.addIssue({ code: 'custom', path: ['template'], message: `unknown placeholder {{${m[1]}}}: use {{slots.x}}, {{tool.name.field}} or {{customer.field}}` });
+    }
+  }
+});
+
+/* ── Phrasings ────────────────────────────────────────────── */
+
+export const Phrasing = z.object({
+  intent: intentName,
+  text: text(400),
+  language: z.enum(LANGUAGES).default('taglish'),
+  prev_intent: intentName.nullish().transform((v) => v || null),
+}).strict();
+
+export const SCHEMAS = { knowledge: Knowledge, example: Example, phrasing: Phrasing };
+
+/** Flatten a zod error into [{ path, message, tool? }] for an API response. */
+export function issues(err) {
+  return (err?.issues || []).map((i) => ({
+    path: i.path.join('.'),
+    message: i.message,
+    ...(i.params?.tool ? { tool: i.params.tool } : {}),
+  }));
+}

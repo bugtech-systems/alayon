@@ -90,10 +90,10 @@ analyticsRouter.get('/metrics', async (req, res, next) => {
       one(
         `SELECT
             COUNT(*) FILTER (
-              WHERE (meta->'feedback'->>'feedback') = 'like'
+              WHERE COALESCE(meta->'feedback'->>'feedback', meta->>'feedback') IN ('like', 'up', 'good')
             )::int AS "like",
             COUNT(*) FILTER (
-              WHERE (meta->'feedback'->>'feedback') = 'dislike'
+              WHERE COALESCE(meta->'feedback'->>'feedback', meta->>'feedback') IN ('dislike', 'down', 'bad')
             )::int AS dislike
            FROM ai_messages
           WHERE direction = 'out'
@@ -166,7 +166,11 @@ analyticsRouter.get('/metrics/activity', async (req, res, next) => {
               m.message,
               m.intent,
               m.meta->'classification'->>'score' AS score,
-              m.meta->'feedback'->>'feedback'    AS feedback,
+              CASE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback')
+                WHEN 'up' THEN 'like' WHEN 'good' THEN 'like'
+                WHEN 'down' THEN 'dislike' WHEN 'bad' THEN 'dislike'
+                ELSE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback')
+              END AS feedback,
               m.created_at
          FROM ai_messages m
         WHERE m.deleted_at IS NULL

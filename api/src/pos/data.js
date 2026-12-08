@@ -141,6 +141,17 @@ export function matchProducts(products, query) {
   return scored.map((x) => x.p);
 }
 
+// Words in an order message that never name a product (Tagalog, English, Taglish).
+const ORDER_FILLER = new Set(('order orders paorder magorder pa po ng nang mga ako ko akin gusto pwede pwde puede pls please paki pakideliver '
+  + 'isa dalawa tatlo apat lima anim yung ang sa na nga naman din rin lang deliver delivery dito bahay want like would the and for can '
+  + 'have some get mag bili bibili bumili kuha kukuha kunin pick pickup today ngayon bukas later mamaya thanks salamat hello pcs piraso '
+  + 'piece pieces tuloy sige yes okay go ahead').split(' '));
+
+/** The product words of a customer's order message ("Pa-order po ng 2 Cheese Sticks" → "cheese sticks"), or ''. */
+export function productWordsFromMessage(text) {
+  return norm(text).split(' ').filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !ORDER_FILLER.has(w)).join(' ');
+}
+
 /** The default refill product for an order: matches the words given, else the cheapest regular refill. */
 export async function pickRefillProduct({ productId, size } = {}) {
   const { products } = await getCatalog();

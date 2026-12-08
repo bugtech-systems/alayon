@@ -4,8 +4,12 @@
 import { groundCheck } from '../ai/guards/grounding.js';
 import { getTool } from '../tools/index.js';
 import { detectLanguage } from './loopRecord.js';
+import {
+  renderProcedure, renderFacts, renderStyleExamples, memoryUsed,
+  catalogProducts, checkPrices, priceListReply,
+} from '../memory/prompt.js';
 
-const PROMPT_VERSION = 'compose.v9';
+const PROMPT_VERSION = 'compose.v10';
 
 /* ────────────────────────────────────────────────────────── */
 /*  System prompt                                             */
@@ -31,10 +35,11 @@ COHERENCE
 GROUNDING (strict order of authority)
 1. # TOOL RESULT — authoritative for what happened. Confirm/apologize in plain
    language (no JSON, no internal field names).
-2. # PROMOTED KNOWLEDGE — strongest grounding; prefer over # KNOWLEDGE.
-3. # KNOWLEDGE — supporting detail.
+2. # PROCEDURE — how this store carries out the intent; follow its steps in order.
+3. # FACTS — verified store facts and policies, each with its id.
 4. # SLOTS — customer facts already captured.
-5. # STYLE EXAMPLES — tone only; do NOT copy content.
+5. # STYLE EXAMPLES — tone, wording and layout only; never a source of facts,
+   prices or names. Do NOT copy their content.
 If no source supports a fact, do not state it.
 Prices, totals, balances, bottle counts, order references and dates come ONLY
 from # TOOL RESULT (the store's POS). When knowledge disagrees with a tool
@@ -66,6 +71,7 @@ export async function composeTurn({
   recentReplies, turnContext, turnRelation,
   settings, notes, customerSnapshot, overrides, recovery, allToolRuns,
   fallbackModelRow = null,
+  procedure = null,
   generate: generateFn,
 }) {
   const promotedList  = Array.isArray(promoted) && promoted.length ? promoted
@@ -96,14 +102,25 @@ export async function composeTurn({
     toolResult, toolContext, allToolRuns, pendingSummary,
     promoted: promotedList, knowledge: knowledgeList, examples: examplesList,
     recentReplies, turnContext, turnRelation: relation,
-    customerSnapshot, notes, recovery,
+    customerSnapshot, notes, recovery, procedure,
   });
+  const memory = memoryUsed({ procedure, knowledge: knowledgeList, examples: examplesList, promoted: promotedList });
 
   const gen = generateFn || (await import('../ollama.js')).generate;
 
   try {
     let res;
-    try {
+    if (overrides?.strictGrounding) {
+      activeModel = null;
+      const toolMessage = toolResult?.ok !== false && typeof toolResult?.message === 'string'
+        ? toolResult.message.trim() : '';
+      const approvedFact = knowledgeList.map(pickText).find(Boolean);
+      const text = ['ask', 'ask_many', 'ask_one', 'confirm'].includes(effectiveAction)
+        ? fallbackReply(effectiveAction, missingSlots, missingPlan)
+        : ['respond', 'proceed'].includes(effectiveAction) ? toolMessage || approvedFact : null;
+      if (!text) throw new Error('strict_no_verified_reply');
+      res = { text };
+    } else try {
       res = await gen({ model, system, prompt: payload, temperature });
     } catch (primaryError) {
       const fallbackName = fallbackModelRow?.model_name || fallbackModelRow?.name || null;
@@ -122,7 +139,7 @@ export async function composeTurn({
       });
     }
     let reply = cleanReply(res?.text || '');
-    reply = enforceQuality(reply, { action: effectiveAction, recentReplies, missingPlan });
+    if (!overrides?.strictGrounding) reply = enforceQuality(reply, { action: effectiveAction, recentReplies, missingPlan });
     reply = limitReply(reply, settings?.maxResponseLength ?? settings?.max_response_length);
     if (!reply) throw new Error('empty_compose');
 
@@ -144,7 +161,17 @@ export async function composeTurn({
         knowledge: knowledgeList.map(pickText),
       });
       grounding = { checked: true, ...groundCheck(reply, { slots: mergedSlots, contextBlock }) };
-      if (!grounding.ok) {
+      // Prices: the amount must be the catalog price of the product the reply names
+      // ("isang galon … PHP 220" when the 5-gallon refill is PHP 45 is wrong even though
+      // 220 is somewhere in the catalog). A wrong price is replaced by the catalog list.
+      const products = catalogProducts({ toolRuns: allToolRuns, toolResult });
+      const prices = checkPrices(reply, products);
+      if (prices.checked) grounding = { ...grounding, prices };
+      if (!prices.ok) {
+        reply = priceListReply(products, userText, { language: detectLanguage(userText) === 'en' ? 'english' : 'taglish' });
+        // The catalog list is fully grounded: the turn is answered, not a fallback.
+        grounding = { ...grounding, ok: true, price_fallback: true, replaced_unverified: grounding.unverified || [] };
+      } else if (!grounding.ok) {
         reply = 'Paumanhin po, wala akong sapat na verified na detalye para masagot ito nang sigurado. Maaari ko po kayong i-connect sa aming team para ma-check nang maayos.';
       }
     }
@@ -224,11 +251,14 @@ export async function composeTurn({
           knowledge_count: knowledgeList.length,
           example_count: examplesList.length,
         },
+        memory_used: memory,
       },
     };
   } catch (err) {
     return {
-      reply: fallbackReply(effectiveAction, missingSlots, missingPlan),
+      reply: overrides?.strictGrounding
+        ? 'I don’t have verified details for that request. Could you clarify what you need?'
+        : fallbackReply(effectiveAction, missingSlots, missingPlan),
       stage: 'fallback',
       awaiting: null, awaitingDetail: null, confidence: 0,
       trace: {
@@ -347,7 +377,7 @@ function buildPayload({
   mergedSlots, missingSlots, slotSchema,
   toolResult, toolContext, allToolRuns, pendingSummary,
   promoted, knowledge, examples, recentReplies, turnContext,
-  turnRelation, customerSnapshot, notes, recovery,
+  turnRelation, customerSnapshot, notes, recovery, procedure = null,
 }) {
   const S = [];
 
@@ -355,8 +385,11 @@ function buildPayload({
 
   S.push(`# GOAL\n${describeGoal(action, {
     toolResult, missingPlan, pendingSummary,
-    hasKnowledge: (promoted?.length || knowledge?.length) > 0,
+    hasKnowledge: knowledge?.length > 0,
   })}`);
+
+  const proc = renderProcedure(procedure);
+  if (proc) S.push(`# PROCEDURE (follow these steps; say only what the current step needs)\n${proc}`);
 
   if (turnRelation) S.push(`# TURN RELATION\n${describeTurnRelation(turnRelation)}`);
 
@@ -410,22 +443,16 @@ function buildPayload({
       .join('\n')}`);
   }
 
-  if (promoted?.length) {
-    S.push(`# PROMOTED KNOWLEDGE (prefer this)\n${promoted.slice(0, 6)
-      .map((r, i) => `(${i + 1}) ${ragLine(r)}`).join('\n')}`);
-  }
-  if (knowledge?.length) {
-    S.push(`# KNOWLEDGE\n${knowledge.slice(0, 6)
-      .map((r, i) => `(${i + 1}) ${ragLine(r)}`).join('\n')}`);
-  }
-  if (examples?.length) {
-    const lines = examples.slice(0, 3).map((e, i) => {
-      const q = oneLine(e.user_text || e.text);
-      const a = oneLine(e.response_text || e.reply);
-      return q && a ? `(${i + 1}) USER: ${q}\n    REPLY: ${a}` : null;
-    }).filter(Boolean);
-    if (lines.length) S.push(`# STYLE EXAMPLES (tone only)\n${lines.join('\n')}`);
-  }
+  // Phrasings (promoted rows) are what customers say: they route the classifier and are
+  // not facts, so only knowledge reaches # FACTS. Promoted rows that carry a reply are
+  // shown as style, after the examples.
+  const facts = renderFacts(knowledge);
+  if (facts) S.push(`# FACTS (verified; cite nothing else as a fact)\n${facts}`);
+  const style = renderStyleExamples([
+    ...(examples || []),
+    ...(promoted || []).filter((r) => r?.response_text),
+  ]);
+  if (style) S.push(`# STYLE EXAMPLES (tone and wording only; never facts, prices or names)\n${style}`);
 
   const recents = pickRecents(recentReplies, turnContext);
   if (recents.length) {
@@ -441,7 +468,7 @@ function buildPayload({
   S.push(
     `# FINAL RULES\n` +
     `- Reply only to # CUSTOMER MESSAGE. Continue # CONVERSATION naturally.\n` +
-    `- Ground every fact in # TOOL RESULT, # PROMOTED KNOWLEDGE, # KNOWLEDGE, or # SLOTS.\n` +
+    `- Ground every fact in # TOOL RESULT, # FACTS, or # SLOTS. Follow # PROCEDURE when present.\n` +
     `- If those sources do not support an answer, say you are not sure; do not guess.\n` +
     `- Never invent prices, products, promos, stock, delivery times, or account details.\n` +
     `- You cannot give discounts, waive fees, change prices, or mark balances as paid. Never offer to; say the store's staff handles those.\n` +
@@ -513,7 +540,7 @@ function describeGoal(action, { toolResult, missingPlan, pendingSummary, hasKnow
       : 'Tool failed. Apologize briefly, explain in plain language, offer one concrete next step.';
   }
   if (hasKnowledge) {
-    return 'Answer thoroughly from # PROMOTED KNOWLEDGE and # KNOWLEDGE plus # SLOTS. 3-6 sentences, include one concrete next step.';
+    return 'Answer thoroughly from # FACTS plus # SLOTS. 3-6 sentences, include one concrete next step.';
   }
   return 'Answer from # SLOTS. Concise but complete; offer a next step.';
 }
@@ -558,16 +585,6 @@ function pickText(row) {
   if (row == null) return '';
   if (typeof row === 'string') return row;
   return row.text || row.content || row.chunk || row.body || '';
-}
-
-function ragLine(row) {
-  const prefix = row?.rag_prefix || [
-    `scope=${row?.scope || 'general'}`,
-    `prev=${row?.prev_intent || 'any'}`,
-    `curr=${row?.current_intent || 'any'}`,
-  ].join('|');
-  const score = Number.isFinite(Number(row?.score)) ? ` score=${Number(row.score).toFixed(3)}` : '';
-  return `[${row?.kind || 'rag'}${score} ${prefix}] ${oneLine(pickText(row))}`;
 }
 
 function formatSlots(obj, prefix = '', out = [], depth = 0) {

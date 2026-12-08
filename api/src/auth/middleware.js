@@ -83,7 +83,9 @@ const ADMIN_WRITES = [
   // Changes that alter what the live agent does.
   /^\/learning\/proposals\/[^/]+\/approve$/,
   /^\/learning\/intents\/[^/]+\/rollback$/,
+  /^\/learning\/intents\/[^/]+\/versions\/[^/]+\/restore$/,
   /^\/learning\/procedures\/[^/]+\/activate$/,
+  /^\/memory\/procedures\/[^/]+\/activate$/,
   /^\/learning\/train-mode$/,
 ];
 
@@ -91,8 +93,10 @@ const ADMIN_WRITES = [
 const STAFF_WRITES = [
   ['POST', /^\/chat-view\/turn\/?$/],
   ['POST', /^\/chat-view\/messages\/[^/]+\/rate\/?$/],
+  ['POST', /^\/chat-view\/messages\/[^/]+\/regenerate\/?$/],
   ['POST', /^\/playground\/turn\/?$/],
   ['POST', /^\/messages\/[^/]+\/feedback\/?$/],
+  ['GET', /^\/messages\/[^/]+\/feedback\/?$/],
   ['POST', /^\/sessions\/[^/]+\/reset\/?$/],
 ];
 

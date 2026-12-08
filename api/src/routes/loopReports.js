@@ -33,10 +33,11 @@ function turnFilter(req, params) {
   ];
   const add = (sql, v) => { params.push(v); w.push(sql.replace('?', `$${params.length}`)); };
   if (req.query.channel) add(`m.meta->'loop'->>'channel' = ?`, String(req.query.channel));
+  if (req.query.mode) add(`m.meta->'loop'->>'mode' = ?`, String(req.query.mode));
   if (req.query.intent) add(`m.intent = ?`, String(req.query.intent));
   if (req.query.stage) add(`m.stage = ?`, String(req.query.stage));
   if (req.query.routed_by) add(`m.meta->'loop'->'route'->>'routed_by' = ?`, String(req.query.routed_by));
-  if (req.query.guard) add(`m.meta->'loop'->'guards' ? ?`, String(req.query.guard));
+  if (req.query.guard) add(`jsonb_exists(m.meta->'loop'->'guards', ?)`, String(req.query.guard));
   if (req.query.tool) add(`EXISTS (SELECT 1 FROM jsonb_array_elements(m.meta->'loop'->'tools') t WHERE t->>'tool' = ?)`, String(req.query.tool));
   if (req.query.tool_failed === 'true') w.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(m.meta->'loop'->'tools') t WHERE (t->>'ok')::boolean = false)`);
   if (req.query.lang_mismatch === 'true') w.push(`m.meta->'loop'->'language'->>'match' = 'false'`);
@@ -64,12 +65,15 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       max((m.meta->'loop'->'timings'->>'${s}')::numeric) AS ${s}_max,
       avg((m.meta->'loop'->'timings'->>'${s}')::numeric) AS ${s}_avg`).join(',');
 
-    const [totals, latency, stages, routedBy, guards, tools, toolErrors, confirm, langs, intents, series, models, audit, legacy] = await Promise.all([
+    const [totals, latency, stages, routedBy, guards, tools, toolErrors, confirm, langs, intents, series, models, audit, legacy, transitions] = await Promise.all([
       one(`SELECT count(*)::int AS turns,
                   count(DISTINCT m.session_id)::int AS sessions,
                   count(*) FILTER (WHERE m.meta->'loop' ? 'fatal')::int AS fatal,
                   count(*) FILTER (WHERE m.stage = 'fallback')::int AS fallback,
                   count(*) FILTER (WHERE m.stage = 'handoff')::int AS handoff,
+                  count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') IN ('up','like','good'))::int AS rated_good,
+                  count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') IN ('down','dislike','bad'))::int AS rated_bad,
+                  count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') = 'correction')::int AS corrected,
                   count(*) FILTER (WHERE jsonb_array_length(COALESCE(m.meta->'loop'->'guards','[]')) > 0)::int AS guarded,
                   count(*) FILTER (WHERE jsonb_array_length(COALESCE(m.meta->'loop'->'tools','[]')) > 0)::int AS with_tools,
                   avg((m.meta->'loop'->'route'->>'confidence')::numeric) AS avg_confidence
@@ -129,6 +133,17 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       one(`SELECT count(*)::int AS n FROM ai_messages m
             WHERE m.deleted_at IS NULL AND m.direction = 'out' AND NOT (m.meta ? 'loop')
               AND m.created_at >= $1 AND m.created_at <= $2`, [from, to]),
+      q(`SELECT previous.intent AS from_intent, m.intent AS to_intent, count(*)::int AS turns
+           FROM ai_messages m
+           JOIN LATERAL (
+             SELECT p.intent FROM ai_messages p
+              WHERE p.session_id = m.session_id AND p.direction = 'out'
+                AND p.deleted_at IS NULL AND p.meta ? 'loop' AND p.created_at >= $1
+                AND (p.created_at, p.id) < (m.created_at, m.id)
+              ORDER BY p.created_at DESC, p.id DESC LIMIT 1
+           ) previous ON true
+          WHERE ${where} AND previous.intent IS NOT NULL AND m.intent IS NOT NULL
+          GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 30`, params),
     ]);
 
     const n = totals?.turns || 0;
@@ -167,6 +182,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
         p50_ms: r(i.p50_ms), p95_ms: r(i.p95_ms),
       })),
       series: series.map((s) => ({ ...s, bucket: Number(s.bucket), p50_ms: r(s.p50_ms) })),
+      transitions,
       models,
     });
   } catch (e) { next(e); }

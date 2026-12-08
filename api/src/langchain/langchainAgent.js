@@ -1,7 +1,7 @@
 // src/workflow/langchainAgent.js
 'use strict';
 
-import { buildLoopRecord } from './loopRecord.js';
+import { buildLoopRecord, sessionDialect } from './loopRecord.js';
 import { q, nowMs, currentTenant } from '../db.js';
 import { cached } from '../runtime/cache.js';
 import { recordProposal } from '../learning/proposals.js';
@@ -29,7 +29,8 @@ import {
 } from './intentConfig.js';
 import { explicitOrderSlots, hydrateContactSlots, hasValue } from './sessionSlots.js';
 import { missingRequiredSlots } from './slotTools.js';
-import { resolveFlowMode, computeAllowedIntents, FLOW_MODES } from './flowRouter.js';
+import { activeProcedure } from '../memory/store.js';
+import { resolveTurnFlowMode, computeAllowedIntents } from './flowRouter.js';
 import { resolveModels } from './models.js';
 import { normalizeRuntimeSettings } from './runtimeSettings.js';
 import {
@@ -257,7 +258,7 @@ export async function runAgentChat({
     };
 
     /* ── 9. Flow mode + allowed intents ── */
-    const flowMode = nothingPending ? FLOW_MODES.OPEN : resolveFlowMode({ currentIntent });
+    const flowMode = resolveTurnFlowMode({ currentIntent, nothingPending, strictGrounding: overrides.strict_grounding });
     const ragIntentHints = uniqueNames([
       ...ragResult.promoted, ...ragResult.knowledge,
     ]);
@@ -505,7 +506,18 @@ export async function runAgentChat({
       ragResult.promoted.length || ragResult.knowledge.length,
     );
     const lowConfidence = Number(cls.confidence || 0) < confidenceThreshold;
-    if (lowConfidence && !hasGrounding && !pendingDecision) {
+    const strictThreshold = Math.max(confidenceThreshold, Number(resolvedIntentRow.confidence_threshold ?? 0));
+    const matchesStrictIntent = (hit) => hit.intent === resolvedIntentRow.name
+      && Number(hit.vector_score ?? hit.similarity ?? hit.score ?? 0) >= Number(ragResult.metrics?.min_score ?? 0.5);
+    const strictGrounded = [...ragResult.promoted, ...ragResult.knowledge, ...ragResult.examples].some(matchesStrictIntent);
+    const strictFallback = overrides.strict_grounding === true && !pendingDecision
+      && (Number(cls.confidence || 0) < strictThreshold || !strictGrounded);
+    if (strictFallback) {
+      cls.action = 'handoff';
+      cls.reason = 'strict_grounding_insufficient';
+      trace.recovery = { kind: cls.reason, confidence: cls.confidence, threshold: strictThreshold };
+    }
+    if (!strictFallback && lowConfidence && !hasGrounding && !pendingDecision) {
       cls.action = 'handoff';
       cls.reason = cls.reason || 'low_confidence_without_grounding';
       trace.recovery = {
@@ -515,7 +527,7 @@ export async function runAgentChat({
         threshold: confidenceThreshold,
       };
       // Observe → Propose: keep the message as a draft intent proposal for review.
-      if (overrides.train_mode !== 'off_no_learning' && !injection && !offScope) {
+      if (overrides.observe_learning !== false && overrides.train_mode !== 'off_no_learning' && !injection && !offScope) {
         recordProposal({
           utterance: userText,
           sessionId: session?.id,
@@ -537,7 +549,7 @@ export async function runAgentChat({
       cls.toolArgs = {};
       cls.reason = injection ? 'prompt_injection_deflection' : 'off_scope_deflection';
     }
-    if ((injection || offScope || lowConfidence) && !pendingDecision) {
+    if ((injection || offScope || lowConfidence || strictFallback) && !pendingDecision) {
       const recoveryIntent = intentsByName.get('fallback')
         || intentsByName.get(DEFAULT_INTENT)
         || resolvedIntentRow;
@@ -597,7 +609,8 @@ export async function runAgentChat({
     });
     const allowedToolNames = new Set(toolsForPrompt.map((t) => t.name));
     // Free mode: the agent may also search and draft intents/procedures (drafts only).
-    if (overrides.train_mode === 'free' && allowedToolNames.size) {
+    if (overrides.train_mode === 'free' && !overrides.skip_tools && !injection && !offScope
+      && pendingDecision !== 'cancel' && !['ask', 'confirm', 'handoff'].includes(effectiveAction)) {
       for (const name of LEARNING_TOOLS) allowedToolNames.add(name);
     }
 
@@ -630,6 +643,12 @@ export async function runAgentChat({
     };
 
     /* ── 14. Tool agent run (never the final reply) ── */
+    // The intent is settled: its active procedure (Memory → Procedures) guides the agent
+    // and compose. A missing table or a read error only means no procedure this turn.
+    const procedure = resolvedIntentRow?.name
+      ? await activeProcedure(resolvedIntentRow.name).catch(() => null)
+      : null;
+    trace.stages.procedure = procedure ? { id: procedure.id, intent: procedure.intent, version: procedure.version, steps: procedure.steps.length } : null;
     let agentResult = { reply: '', toolRuns: [], iterations: 0, trace: null };
     t = Date.now();
     const toolReady = allowedToolNames.size > 0 && !(cls.missingToolArgs || []).length;
@@ -649,6 +668,7 @@ export async function runAgentChat({
           customer,
           customerSnapshot: snapshot,
           contactNumber: session.contact_number,
+          writesApproved: confirmationApproved,
         });
         agentResult = {
           reply: '',
@@ -687,6 +707,7 @@ export async function runAgentChat({
           args: cls.toolArgs,
           session,
           sessionId: session.id,
+          text: userText,
         }, { session, contactNumber: session.contact_number });
         agentResult = {
           reply: '',
@@ -711,9 +732,11 @@ export async function runAgentChat({
       } else if (!configuredToolSequence.length) {
         agentResult = await runAgentTurn({
           session, userText,
-          intent: resolvedIntentRow,
+          // The intent's active procedure rides on the intent: the agent's system message shows its steps.
+          intent: procedure ? { ...resolvedIntentRow, procedure } : resolvedIntentRow,
           customerSnapshot: snapshot,
-          ragHints: [...ragResult.promoted, ...ragResult.knowledge].slice(0, 8),
+          // Facts only: phrasings are what customers say, not knowledge.
+          ragHints: (ragResult.knowledge || []).slice(0, 8),
           allowedToolNames,
           initialToolCall: cls.toolName ? { name: cls.toolName, args: cls.toolArgs } : null,
           model: composeModel?.model_name || composeModel?.name || settings.composeModel,
@@ -736,7 +759,13 @@ export async function runAgentChat({
           args: cls.toolArgs,
           session,
           sessionId: session.id,
+          text: userText,
         }, { session, contactNumber: session.contact_number });
+        // The customer says yes to what was quoted: pin the product the preview resolved,
+        // so the write places that exact product and not whatever "oo, tuloy po" matches.
+        if (result?.ok !== false && result?.data?.product_id && !cls.toolArgs?.product_id) {
+          cls.toolArgs = { ...(cls.toolArgs || {}), product_id: result.data.product_id };
+        }
         agentResult = {
           reply: '',
           toolRuns: [{
@@ -777,7 +806,12 @@ export async function runAgentChat({
     const toolRuns = agentResult.toolRuns || [];
     const lastRun = pickMeaningfulRun(toolRuns);
     t = Date.now();
-    const composed = await composeTurn({
+    const composed = strictFallback && !injection && !offScope ? {
+      reply: 'Could you clarify what you need help with and share any relevant details?',
+      stage: 'fallback',
+      awaiting: null,
+      trace: { strict_grounding: false },
+    } : await composeTurn({
       userText,
       intent: resolvedIntentRow,
       session,
@@ -799,7 +833,7 @@ export async function runAgentChat({
         required: awaitingConfirmation,
       }),
       promoted: ragResult.promoted,
-      knowledge: ragResult.knowledge,
+      knowledge: overrides.strict_grounding === true ? ragResult.knowledge.filter(matchesStrictIntent) : ragResult.knowledge,
       examples: ragResult.examples,
       rag: ragResult.knowledge,
       recentReplies: session.recent_replies || [],
@@ -813,10 +847,12 @@ export async function runAgentChat({
         temperature: overrides.temperature ?? composeModel?.temperature
           ?? composeModel?.metadata?.default_params?.temperature ?? settings.temperature,
         modelSystemPrompt: composeModel?.system_prompt || null,
+        strictGrounding: overrides.strict_grounding === true,
       },
       recovery: trace.recovery,
       allToolRuns: toolRuns,
       fallbackModelRow: fallbackModel,
+      procedure,
     });
     timings.compose = Date.now() - t;
     trace.stages.compose = {
@@ -824,6 +860,7 @@ export async function runAgentChat({
       ...composed.trace,
       stage: composed.stage,
       awaiting: composed.awaiting,
+      awaiting_detail: composed.awaitingDetail,
       reply: composed.reply,
     };
 
@@ -1325,6 +1362,8 @@ async function persistAndReturn({
 
   const updated = await updateSession(session.id, {
     customer_id: customerId || session.customer_id || null,
+    // Sessions start as 'english'; follow the customer's own language (Taglish stays Taglish).
+    dialect: inbound?.message ? sessionDialect(inbound.message, session.dialect) : session.dialect,
     current_intent: safeIntent, current_scope: safeScope,
     next_intent: predictedNextIntent, next_scope: predictedNextScope,
     prev_intent: previousIntent, slots: finalSlots,

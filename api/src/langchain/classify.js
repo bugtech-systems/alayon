@@ -7,6 +7,8 @@ import {
   sanitizeSlotUpdates,
   missingRequiredSlots,
   renderSlotDefinition,
+  promptSafeExample,
+  groundSlotUpdates,
 } from './slotTools.js';
 import { getIntentToolNames } from './intentConfig.js';
 
@@ -128,6 +130,26 @@ export async function classifyTurn({
     };
   }
 
+  // A price question ("magkano po isang galon") shares words with account questions
+  // ("magkano na po ang utang ko?"), and the small model follows the closest promoted
+  // example into the account intents. Without words about the customer's own balance
+  // or orders, it is a catalog question.
+  const chosenRow = resolveIntentRow(allIntents, allowedIntents, parsed?.intent);
+  const priceIntent = priceQuestionIntent(userText, allowedNames, session, parsed?.intent, chosenRow?.scope);
+  if (priceIntent) {
+    parsed = {
+      ...(parsed || {}),
+      intent: priceIntent,
+      action: 'proceed',
+      confidence: Math.max(Number(parsed?.confidence) || 0, 0.8),
+      tool_name: null,
+      tool_args: {},
+      slots_update: {},
+      reason: `price question (model said ${parsed?.intent || 'nothing'})`,
+      notes: [parsed?.notes, 'price_question_guard'].filter(Boolean).join(';'),
+    };
+  }
+
   const resolvedIntentRaw = resolveIntentRow(allIntents, allowedIntents, parsed?.intent)
     || activeIntent || allowedIntents[0] || synthRow(entryName, currentIntent, settings);
   const resolvedIntent = normalizeIntentRow(resolvedIntentRaw);
@@ -144,8 +166,18 @@ export async function classifyTurn({
   });
 
   const slotResult = sanitizeSlotUpdates(resolvedIntent, cleaned?.slots_update);
-  cleaned.slots_update = slotResult.values;
-  cleaned.slot_rejections = slotResult.rejected;
+  // Phone numbers, ids and emails must come from the customer or known data, never
+  // from the model (it copies prompt examples such as 09171234567).
+  const evidence = [customerSnapshot, session.contact_number, session.customer_id];
+  const groundOpts = { userText, slots: session.slots, evidence };
+  const groundedSlots = groundSlotUpdates(slotResult.values, groundOpts);
+  const groundedArgs = groundSlotUpdates(cleaned?.tool_args, groundOpts);
+  cleaned.slots_update = groundedSlots.values;
+  cleaned.tool_args = groundedArgs.values;
+  cleaned.slot_rejections = [...slotResult.rejected, ...groundedSlots.rejected];
+  if (groundedSlots.rejected.length || groundedArgs.rejected.length) {
+    cleaned.notes = [cleaned.notes, 'ungrounded_values_dropped'].filter(Boolean).join(';');
+  }
   const finalMissing = missingRequiredSlots(
     resolvedIntent,
     mergeSlots(session.slots, cleaned?.slots_update, cleaned?.slots_remove),
@@ -306,7 +338,7 @@ function buildSlotSchemaUnion({ currentIntent = null, allowedIntents = [], examp
           label: s.label || s.title || s.name,
           description: s.description || null,
           prompt: s.prompt || null,
-          example: s.example || s.format_example || null,
+          example: promptSafeExample(s),
           values: s.values || s.options || null,
           min: s.min,
           max: s.max,
@@ -729,7 +761,32 @@ function safeParse(text) {
   return null;
 }
 
-const PROMOTED_OVERRIDE_MIN = 0.95;     // near-exact approved match: always decisive
+const PRICE_CUE = /\b(?:magkano|magkanu|presyo|prices?|price\s*list|pricelist|how\s+much)\b/i;
+// Words about the customer's own money or orders: those stay with the account intents.
+const OWN_ACCOUNT_CUE = /\b(?:utang|balanse|balance|bayarin|babayaran|binayaran|bill|singil|sisingilin|owe|owed|outstanding|due|account|(?:order|orders|deliver(?:y|ies)?|galon|total)\s+(?:ko|namin|natin|ko\s+po|namin\s+po))\b/i;
+const PRICE_INTENT = 'product_information';
+// Intents a price question may be pulled out of. Order and subscription flows keep it:
+// "magkano lahat?" while ordering is about that order.
+const PRICE_OVERRIDABLE_SCOPES = new Set(['account', 'containers', 'general', 'help']);
+const PRICE_OVERRIDABLE_INTENTS = new Set(['alayon_fallback', 'alayon_help', 'help_menu', 'alayon_general_assistant']);
+
+/**
+ * The catalog intent for a plain price question the model sent elsewhere, else null.
+ * Not while a slot answer or a yes/no is awaited, and not when the message is about the
+ * customer's own balance or orders ("magkano na po ang utang ko?").
+ */
+export function priceQuestionIntent(userText, allowedNames = [], session = {}, modelIntent = null, modelScope = null) {
+  if (session?.awaiting || session?.pending_action) return null;
+  const text = String(userText || '');
+  if (!PRICE_CUE.test(text) || OWN_ACCOUNT_CUE.test(text)) return null;
+  if (!allowedNames.includes(PRICE_INTENT) || modelIntent === PRICE_INTENT) return null;
+  if (modelIntent && allowedNames.includes(modelIntent)
+    && !PRICE_OVERRIDABLE_INTENTS.has(modelIntent)
+    && !PRICE_OVERRIDABLE_SCOPES.has(String(modelScope || ''))) return null;
+  return PRICE_INTENT;
+}
+
+const PROMOTED_OVERRIDE_MIN = 0.95;    // near-exact approved match: always decisive
 const PROMOTED_SUPPORTED_MIN = 0.9;     // strong match, decisive when the model's pick has no support
 const PROMOTED_SUPPORT_MARGIN = 0.05;
 

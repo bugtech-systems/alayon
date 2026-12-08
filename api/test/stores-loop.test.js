@@ -43,6 +43,26 @@ test('loop record keeps timings, routing source, tools and every guard', () => {
   assert.deepEqual(rec.grounding_unverified, ['₱45']);
 });
 
+test('the loop only exposes slots the composer asked for on this turn', () => {
+  const trace = { stages: {
+    classification: { parsed: { missing_slots: ['quantity', 'delivery_date'] } },
+    compose: { awaiting_detail: { kind: 'slot', slots: ['quantity'] } },
+  } };
+  assert.deepEqual(buildLoopRecord({ trace, awaiting: 'slot' }).outcome.requested_slots, ['quantity']);
+  assert.deepEqual(buildLoopRecord({ trace, awaiting: 'confirmation' }).outcome.requested_slots, []);
+});
+
+test('loop records distinguish strict, open and training requests', () => {
+  for (const [overrides, mode] of [
+    [{ train_mode: 'off', strict_grounding: true }, 'strict'],
+    [{ train_mode: 'off' }, 'open'],
+    [{ train_mode: 'free' }, 'training'],
+  ]) {
+    assert.equal(buildLoopRecord({ trace: { overrides } }).mode, mode);
+  }
+  assert.equal(buildLoopRecord().mode, null);
+});
+
 test('a tenant with no POS store link gets no store (never the default store)', () => {
   setTenantStores([['pos_store-b', 'store-b-id']]);
   assert.equal(storeIdForTenant('pos_store-b'), 'store-b-id');

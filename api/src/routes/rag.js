@@ -226,7 +226,6 @@ export async function searchRagImpl({
 }) {
   const t0 = Date.now();
   const transitionFrom = currentIntent || prevIntent || null;
-  console.log(scope, kind, userText, 'SCOPPE')
   const queryPrefix = buildRagPrefix({
     scope: scope || 'general',
     kind,
