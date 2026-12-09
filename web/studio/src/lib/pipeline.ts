@@ -1,7 +1,7 @@
 // Turns an API turn response into the seven loop stages the Playground shows
 // (understand, plan, clarify, process, review, respond, next). The rules match
 // docs/architecture.md and the agent's meta.loop record (api/src/langchain/loopRecord.js).
-import type { LoopRecord, PlaygroundTurn, RetrievalHit, ToolRun } from './api/turns';
+import type { Candidate, LoopRecord, PlaygroundTurn, RetrievalHit, ToolRun } from './api/turns';
 
 export type StageStatus = 'done' | 'warn' | 'fail' | 'ask' | 'skip';
 export type StageKey = 'understand' | 'plan' | 'clarify' | 'process' | 'review' | 'respond' | 'next';
@@ -22,8 +22,14 @@ export type TurnView = {
   scope: string | null;
   confidence: number | null;
   routedBy: string;
-  awaiting: 'confirmation' | 'slots' | null;
+  /** What the agent waits for: a yes/no, details (slots), a person (handoff), or another answer. */
+  awaiting: Awaiting;
   missing: string[];
+  /** Slots the reply asked for (meta.loop outcome), falling back to the classifier's missing list. */
+  requestedSlots: string[];
+  candidates: Candidate[];
+  ambiguous: boolean;
+  forced: boolean;
   stages: Stage[];
   tools: ToolCall[];
   guards: string[];
@@ -36,6 +42,17 @@ export type TurnView = {
   trainMode: string | null;
   loop: LoopRecord;
 };
+
+export type Awaiting = 'confirmation' | 'slots' | 'handoff' | 'answer' | null;
+
+/** The agent's awaiting value as the Studio shows it. The composer says 'slot'; older turns 'slots'. */
+export function awaitingKind(raw: string | null | undefined): Awaiting {
+  if (!raw) return null;
+  if (raw === 'confirmation') return 'confirmation';
+  if (raw === 'slot' || raw === 'slots' || raw === 'details') return 'slots';
+  if (raw === 'handoff') return 'handoff';
+  return 'answer';
+}
 
 export const STAGE_LABEL: Record<StageKey, string> = {
   understand: 'Understand', plan: 'Plan', clarify: 'Clarify', process: 'Process', review: 'Review', respond: 'Respond', next: 'Next',
@@ -83,7 +100,9 @@ export function viewTurn(r: PlaygroundTurn): TurnView {
   const conf = loop.confirmation || {};
   const missing = route.missing_slots || [];
   const rawAwaiting = r.awaiting || loop.outcome?.awaiting || null;
-  const awaiting = rawAwaiting === 'confirmation' ? 'confirmation' : rawAwaiting ? 'slots' : null;
+  const awaiting = awaitingKind(rawAwaiting);
+  const requestedSlots = loop.outcome?.requested_slots?.length ? loop.outcome.requested_slots : awaiting === 'slots' ? missing : [];
+  const candidates = r.candidates?.length ? r.candidates : route.candidates ?? [];
   const confidence = r.confidence ?? route.confidence ?? null;
   const fallback = /fallback/.test(r.intent || '') || route.action === 'fallback';
   const routedBy = route.routed_by || r.prediction?.source || 'classifier';
@@ -100,7 +119,9 @@ export function viewTurn(r: PlaygroundTurn): TurnView {
       `${r.intent || 'No intent'} at ${confidence != null ? Number(confidence).toFixed(2) : 'n/a'}, routed by ${routedBy.replace(/_/g, ' ')}${loop.models?.classify ? ` (${loop.models.classify})` : ''}`,
       (Number(t.classify) || 0) + (Number(t.retrieve) || 0) || null),
     awaiting
-      ? stage('clarify', 'ask', awaiting === 'confirmation' ? `Waiting for a yes before ${conf.tool || 'the write'}` : `Asking for ${missing.join(', ') || 'missing details'}`)
+      ? stage('clarify', 'ask', awaiting === 'confirmation' ? `Waiting for a yes before ${conf.tool || 'the write'}`
+        : awaiting === 'handoff' ? 'Handed to the store team'
+          : awaiting === 'slots' ? `Asking for ${requestedSlots.join(', ') || 'missing details'}` : 'Waiting for the customer\'s answer')
       : stage('clarify', 'done', 'Nothing missing'),
     tools.length
       ? stage('process', tools.some((c) => !c.ok) ? 'fail' : 'done', tools.map((c) => `${c.tool}${c.ok ? '' : ' (failed)'}`).join(', '), t.agent)
@@ -120,6 +141,10 @@ export function viewTurn(r: PlaygroundTurn): TurnView {
     routedBy,
     awaiting,
     missing,
+    requestedSlots,
+    candidates,
+    ambiguous: route.ambiguous === true,
+    forced: route.forced === true,
     stages: list,
     tools,
     guards,

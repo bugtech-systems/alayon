@@ -13,6 +13,7 @@ import { log } from './logger.js';
 import { getOrCreateSession, updateSession, pushReply } from './session.js';
 import { retrieveContext } from './retrieve.js';
 import { classifyTurn } from './classify.js';
+import { buildCandidates } from './candidates.js';
 import { composeTurn } from './compose.js';
 import { resolveCustomer } from './customerState.js';
 import { resolveActiveScope, resolveEntryIntent, SCOPES } from './scopeRouter.js';
@@ -294,10 +295,13 @@ export async function runAgentChat({
     // Known contact facts (the texting number) count as filled slots before the
     // classifier decides what is missing, so it never asks for them.
     session.slots = hydrateContactSlots(session.slots, session, contactNumber, customer);
+    // A trainer re-running the turn with a chosen intent (Playground "Use this intent"):
+    // the classifier only sees that intent, so it still extracts its slots.
+    const forcedRow = !pendingDecision && overrides.force_intent ? intentsByName.get(String(overrides.force_intent)) : null;
     const classifyInput = {
       userText,
       session,
-      allowedIntents,
+      allowedIntents: forcedRow ? [forcedRow] : allowedIntents,
       currentIntent,
       flowMode: resolvedMode,
       promoted:  ragResult.promoted,
@@ -364,6 +368,15 @@ export async function runAgentChat({
       }
     }
 
+    if (forcedRow) {
+      cls.intent = forcedRow.name;
+      cls.intentRow = forcedRow;
+      cls.confidence = 1;
+      cls.ambiguous = false;
+      cls.reason = 'forced_by_trainer';
+      if (cls.action === 'fallback' || cls.action === 'handoff') cls.action = 'proceed';
+    }
+
     timings.classify = Date.now() - t;
 
     trace.stages.classification = {
@@ -391,7 +404,14 @@ export async function runAgentChat({
         slot_rejections: cls.slotRejections || [],
         notes: cls.notes || null,
         missing_slots: cls.missingSlots || [],
+        forced: Boolean(forcedRow),
       },
+      // Intents the agent nearly picked: shown to trainers, who can re-run with one.
+      candidates: buildCandidates({
+        classification: { intent: cls.intent, confidence: cls.confidence },
+        retrieval: ragResult,
+        allowed: allIntents.map((i) => i?.name).filter(Boolean),
+      }),
     };
 
     /* ── 11. Apply to session ── */
@@ -1417,6 +1437,7 @@ async function persistAndReturn({
     intent: completedIntentName, next_intent: predictedNextIntent, scope: safeScope,
     next_scope: predictedNextScope, prediction,
     stage, awaiting: finalAwaiting, confidence,
+    candidates: trace?.stages?.classification?.candidates || [],
     slots: updated?.slots || {},
     tool_result: toolRuns?.length ? toolRuns[toolRuns.length - 1] : null,
     tool_runs: toolRuns || [], analysis: analysis || null,

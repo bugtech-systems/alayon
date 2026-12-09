@@ -7,15 +7,19 @@
 //                  correct them, or discard.
 //   Rated replies  thumbs up/down from Chat and the Playground; a corrected reply can be
 //                  saved as an Example in Memory.
-import { useMemo, useState } from 'react';
+//   Suggestions    trainer picks (intent re-runs, preferred replies, corrections); approving
+//                  one writes memory and shows what changed.
+import { Suspense, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Inbox, MessageSquareWarning, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { api } from '@/lib/api/client';
 import { intentsApi, slotsOf, type IntentCheck } from '@/lib/api/studio';
-import { memory } from '@/lib/api/memory';
-import { playground } from '@/lib/api/turns';
+import { LANGUAGES, memory } from '@/lib/api/memory';
+import { playground, suggestions } from '@/lib/api/turns';
+import { SuggestionsTab } from '@/components/review/SuggestionsTab';
 import { Page, PageHeader } from '@/components/layout/Page';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -31,12 +35,23 @@ import { cn } from '@/lib/cn';
 import { dateTime } from '@/lib/format';
 import { FormStatus, Loading, LoadError } from '@/components/ui/State';
 
-type Tab = 'proposals' | 'held' | 'rated';
+type Tab = 'proposals' | 'held' | 'rated' | 'suggestions';
+const TABS: Tab[] = ['proposals', 'held', 'rated', 'suggestions'];
 
 export default function ReviewPage() {
+  return <Suspense><Review /></Suspense>;
+}
+
+function Review() {
   const { session } = useAuth();
   const role = session?.user.role;
-  const [tab, setTab] = useState<Tab>('proposals');
+  // /review?tab=suggestions opens a tab directly (the Playground links here after a pick).
+  const params = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = params.get('tab') as Tab | null;
+    return t && TABS.includes(t) ? t : 'proposals';
+  });
+  const pendingPicks = useQuery({ queryKey: ['suggestions', 'pending'], queryFn: () => suggestions.list('pending') });
   const summary = useQuery({
     queryKey: ['learning-summary'],
     queryFn: () => api<{ proposals: { pending: number; ready: number; eval_failed: number }; drafts: { pending: number } }>('/learning/summary'),
@@ -51,11 +66,13 @@ export default function ReviewPage() {
         <Tabs<Tab> value={tab} onChange={setTab} tabs={[
           { key: 'proposals', label: 'Proposals', badge: count(open) },
           { key: 'held', label: 'Held replies', badge: count(summary.data?.drafts.pending) },
+          { key: 'suggestions', label: 'Suggestions', badge: count(pendingPicks.data?.pending) },
           { key: 'rated', label: 'Rated replies' },
         ]}>
           {tab === 'proposals' && <Proposals canDraft={can(role, 'review.work')} canApprove={can(role, 'review.approve')} />}
           {tab === 'held' && <HeldReplies canSend={can(role, 'review.work')} />}
           {tab === 'rated' && <RatedReplies canSave={can(role, 'memory.edit')} />}
+          {tab === 'suggestions' && <SuggestionsTab canApprove={can(role, 'review.approve')} />}
         </Tabs>
       </Card>
     </Page>
@@ -382,9 +399,12 @@ function RatedReplies({ canSave }: { canSave: boolean }) {
 
 function RatedRow({ row, canSave }: { row: Rated; canSave: boolean }) {
   const better = row.corrected_reply?.trim();
+  const [intent, setIntent] = useState(row.corrected_intent || row.intent || '');
+  const [language, setLanguage] = useState<(typeof LANGUAGES)[number]>(guessLanguage(row.user_text));
+  const intents = useQuery({ queryKey: ['pg-intents'], queryFn: playground.intents, staleTime: 300_000, enabled: canSave });
   const save = useMutation({
     mutationFn: () => memory.saveExample({
-      intent: row.corrected_intent || row.intent || 'alayon_general_assistant', stage: 'respond', language: 'taglish',
+      intent, stage: 'respond', language,
       customer: row.user_text ?? '', reply: better ?? row.reply ?? '', template: null, tone: [], quality: 1,
     }),
   });
@@ -403,8 +423,17 @@ function RatedRow({ row, canSave }: { row: Rated; canSave: boolean }) {
       {better && <p><span className="text-success">Better reply: </span>{better}</p>}
       {row.note && <p className="text-xs text-muted">Note: {row.note}</p>}
       {canSave && row.user_text && (better || row.feedback === 'up') && (
-        <div className="pt-1">
-          <Button size="sm" variant="secondary" onClick={() => save.mutate()} disabled={save.isPending || save.isSuccess}>
+        <div className="pt-1 flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor={`rx-i-${row.id}`}>Intent for the example</label>
+          <Select id={`rx-i-${row.id}`} className="h-8 w-48 text-xs" value={intent} onChange={(e) => setIntent(e.target.value)} disabled={save.isSuccess}>
+            <option value="">Choose an intent…</option>
+            {intents.data?.intents.map((i) => <option key={i.id} value={i.name}>{i.name}</option>)}
+          </Select>
+          <label className="sr-only" htmlFor={`rx-l-${row.id}`}>Language</label>
+          <Select id={`rx-l-${row.id}`} className="h-8 w-28 text-xs" value={language} onChange={(e) => setLanguage(e.target.value as typeof language)} disabled={save.isSuccess}>
+            {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+          </Select>
+          <Button size="sm" variant="secondary" onClick={() => save.mutate()} disabled={!intent || save.isPending || save.isSuccess}>
             {save.isSuccess ? 'Saved to Examples' : 'Save as example'}
           </Button>
           <FormStatus className="inline ml-2" error={save.error} />
@@ -412,4 +441,12 @@ function RatedRow({ row, canSave }: { row: Rated; canSave: boolean }) {
       )}
     </li>
   );
+}
+
+/** A first guess at a message's language for a saved example; the reviewer can change it. */
+function guessLanguage(text: string | null | undefined): (typeof LANGUAGES)[number] {
+  const words = String(text ?? '').toLowerCase().match(/[a-zñ']+/g) ?? [];
+  const tl = words.filter((w) => /^(po|opo|ako|ko|mo|ng|na|sa|ang|mga|magkano|pa|ba|kayo|naman|lang|bukas|ngayon|salamat|oo|hindi|wala|meron)$/.test(w)).length;
+  if (!words.length || !tl) return 'english';
+  return tl / words.length > 0.5 ? 'tagalog' : 'taglish';
 }

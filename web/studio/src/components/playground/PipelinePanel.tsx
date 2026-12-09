@@ -1,6 +1,7 @@
 'use client';
 // Pipeline tab: the seven loop stages of the selected turn and what drove them.
-import { AlertTriangle, CheckCircle2, CircleDashed, HelpCircle, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDashed, HelpCircle, RotateCcw, XCircle } from 'lucide-react';
+import type { Candidate } from '@/lib/api/turns';
 import type { Hit, Stage, StageStatus, TurnView } from '@/lib/pipeline';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
@@ -15,7 +16,15 @@ const STATUS: Record<StageStatus, { icon: typeof CheckCircle2; tone: string; lab
 };
 
 
-export function PipelinePanel({ view }: { view: TurnView }) {
+export function PipelinePanel({ view, threshold = null, onRerun, rerunNote, busy = false }: {
+  view: TurnView;
+  /** The picked intent's confidence threshold, drawn as a line on the candidate bars. */
+  threshold?: number | null;
+  /** Re-run this turn with another intent; absent when the turn cannot be re-run. */
+  onRerun?: (intent: string) => void;
+  rerunNote?: string | null;
+  busy?: boolean;
+}) {
   return (
     <div className="p-4 space-y-5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -25,6 +34,13 @@ export function PipelinePanel({ view }: { view: TurnView }) {
         {view.trainMode && view.trainMode !== 'off' && <Badge tone="purple">train mode {view.trainMode}</Badge>}
         {view.totalMs != null && <span className="ml-auto text-xs text-muted tnum">{duration(view.totalMs)} total</span>}
       </div>
+
+      {view.candidates.length > 0 && (
+        <Section title="Intent candidates">
+          <Candidates list={view.candidates} threshold={threshold} forced={view.forced} onRerun={onRerun} busy={busy} />
+          {rerunNote && <p className="text-[11px] text-muted-2 mt-1.5">{rerunNote}</p>}
+        </Section>
+      )}
 
       <ol className="relative space-y-0" aria-label="Loop stages">
         {view.stages.map((s, i) => <StageRow key={s.key} stage={s} last={i === view.stages.length - 1} />)}
@@ -162,6 +178,46 @@ function HitList({ label, hits, tone }: { label: string; hits: Hit[]; tone: Badg
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const SOURCE_LABEL: Record<Candidate['sources'][number], string> = { classifier: 'classifier', retrieval: 'memory', transition: 'flow' };
+
+/** The intents the turn nearly picked, as score bars, each with "Use this intent". */
+function Candidates({ list, threshold, forced, onRerun, busy }: {
+  list: Candidate[]; threshold: number | null; forced: boolean; onRerun?: (intent: string) => void; busy: boolean;
+}) {
+  const t = threshold != null && threshold > 0 && threshold < 1 ? threshold : null;
+  return (
+    <div className="space-y-1.5">
+      <ul className="space-y-1.5" aria-label="Intent candidates by score">
+        {list.map((c) => (
+          <li key={c.intent} className="group">
+            <div className="flex items-center gap-2 text-xs">
+              <span className={cn('font-mono truncate', c.picked && 'font-semibold')}>{c.intent}</span>
+              {c.picked && <Badge tone="brand"><CheckCircle2 size={11} aria-hidden /> {forced ? 'chosen by trainer' : 'used'}</Badge>}
+              <span className="text-[10px] text-muted-2">{c.sources.map((s) => SOURCE_LABEL[s]).join(' + ')}</span>
+              <span className="ml-auto tnum text-muted">{c.score.toFixed(2)}</span>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <div className="relative h-2 flex-1 rounded-full bg-surface-3" role="presentation">
+                <div className={cn('absolute inset-y-0 left-0 rounded-full', c.picked ? 'bg-brand-400' : 'bg-brand-400/45')}
+                  style={{ width: `${Math.max(2, c.score * 100)}%` }} />
+                {t != null && <div className="absolute -inset-y-0.5 w-px bg-foreground/60" style={{ left: `${t * 100}%` }} aria-hidden />}
+              </div>
+              {onRerun && !c.picked && (
+                <button type="button" disabled={busy} onClick={() => onRerun(c.intent)}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground hover:bg-surface-2 disabled:opacity-50"
+                  title={`Run this turn again as ${c.intent}; the pick waits in Review`}>
+                  <RotateCcw size={11} aria-hidden /> Use this intent
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {t != null && <p className="text-[11px] text-muted-2">The line marks the intent&apos;s confidence threshold ({t.toFixed(2)}).</p>}
     </div>
   );
 }

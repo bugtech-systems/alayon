@@ -820,3 +820,49 @@ export function offersStaffOnlyAction(reply) {
 }
 
 const CONFIRM_STEP_DONE_CLAIM =/\byou(?:'|’)?ve placed\b|\byou have placed\b|\b(?:has|have) been (?:successfully )?(?:placed|cancell?ed|confirmed|recorded|created)\b|\bsuccessfully (?:placed|cancell?ed|recorded)\b|\bna-cancel na\b|\bnaipasok na\b/i;
+
+/* ────────────────────────────────────────────────────────── */
+/*  Alternative replies (Playground "Show alternatives")      */
+/* ────────────────────────────────────────────────────────── */
+
+/** Reply styles a trainer can compare. Each is a short instruction and a temperature. */
+export const REPLY_STYLES = [
+  { id: 'short', label: 'Short and direct', temperature: 0.3,
+    instruction: 'Write the reply in at most two short sentences. Keep every fact, price and question from the context; drop greetings and filler.' },
+  { id: 'warm', label: 'Warm and detailed', temperature: 0.7,
+    instruction: 'Write a warm, polite reply (use "po") that explains the next step clearly. Keep every fact, price and question from the context; add nothing that is not in it.' },
+  { id: 'plain', label: 'Plain English', temperature: 0.5,
+    instruction: 'Write the reply in simple English. Keep every fact, price and question from the context; add nothing that is not in it.' },
+];
+
+/**
+ * Re-compose a stored turn in another style. Uses the turn's own compose prompt (the same
+ * facts, tool results and memory), so nothing is classified, retrieved or run again, and
+ * nothing is written to the POS. The same safety checks as a live reply apply.
+ * @param {{system: string, user_payload: string, model: string}} composeTrace  meta.analysis.compose.trace
+ */
+export async function composeAlternative(composeTrace, style, { generate: generateFn, maxLength = null, original = null, avoid = [] } = {}) {
+  const gen = generateFn || (await import('../ollama.js')).generate;
+  // A style example for the same customer message makes a small model copy it word for
+  // word, so the wordings already written are named as ones not to repeat.
+  const earlier = [original, ...avoid].filter(Boolean);
+  // Style examples carry tone only (never facts); without them the model writes its own wording.
+  const payload = String(composeTrace.user_payload).replace(/(^|\n)# STYLE EXAMPLES[^\n]*\n[\s\S]*?(?=\n# |$)/, '$1');
+  const prompt = `${payload}\n\n# ALTERNATIVE REPLY\n${style.instruction}\n`
+    + 'Use new wording: do not copy a style example or a reply listed below, but keep the same facts and the same next step.'
+    + (earlier.length ? `\nReplies already written (do not repeat them):\n${earlier.map((t) => `- ${oneLine(t)}`).join('\n')}` : '');
+  const t0 = Date.now();
+  const res = await gen({ model: composeTrace.model || composeTrace.primary_model, system: composeTrace.system, prompt, temperature: style.temperature });
+  const reply = limitReply(cleanReply(res?.text || ''), maxLength);
+  const flags = [];
+  if (claimsCompletedWrite(reply)) flags.push('claims_write');
+  if (offersStaffOnlyAction(reply)) flags.push('staff_only_offer');
+  if (!reply) flags.push('empty');
+  const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (reply && earlier.some((t) => flat(t) === flat(reply))) flags.push('same_as_original');
+  // Every number, price and reference must come from the turn's facts (its prompt, which holds
+  // the tool results and knowledge) or the verified original reply, as for a live reply.
+  const grounding = reply ? groundCheck(reply, { slots: {}, contextBlock: [composeTrace.user_payload, original].filter(Boolean).join('\n') }) : { ok: true, unverified: [] };
+  if (!grounding.ok) flags.push('unverified');
+  return { style: style.id, label: style.label, text: reply, ms: Date.now() - t0, flags, unverified: grounding.unverified };
+}

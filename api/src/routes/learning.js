@@ -11,6 +11,7 @@ import { checkIntent } from '../intents/draft.js';
 import { createProcedure } from '../memory/store.js';
 import { intentTools } from './intentStudio.js';
 import { learnedSnapshot, learnedDiff } from '../memory/usage.js';
+import { suggest, listSuggestions, approveSuggestion, rejectSuggestion, KINDS } from '../learning/suggestions.js';
 
 export const learningRouter = Router();
 const who = (req) => req.user?.username || req.user?.id || 'unknown';
@@ -265,10 +266,82 @@ learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
     const inbound = await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]);
     if (inbound?.message) proposalId = await recordProposal({ utterance: inbound.message, sessionId: msg.session_id, messageId: msg.parent_id, source: 'operator' });
   }
+  // A correction is a pick for Review: approving it is what changes the agent's memory.
+  const suggestions = [];
+  if (body.corrected_intent) {
+    const sg = await suggest({ kind: 'intent_example', messageId: msg.id, intent: body.corrected_intent, note: body.note || null, by: who(req) }).catch(() => null);
+    if (sg?.id) suggestions.push(sg.id);
+  }
+  if (body.corrected_reply) {
+    const sg = await suggest({ kind: 'reply_correction', messageId: msg.id, intent: body.corrected_intent || undefined, responseText: body.corrected_reply, note: body.note || null, by: who(req) }).catch(() => null);
+    if (sg?.id) suggestions.push(sg.id);
+  }
   // Mirror onto the message so lists and analytics that read meta.feedback stay in step.
   await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2 WHERE id = $3`,
     [body.feedback, t, msg.id]).catch(() => {});
   const after = before ? await learnedSnapshot(msg.id).catch(() => null) : null;
-  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId, learned: before && after ? learnedDiff(before, after) : [],
+  res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId, suggestion_ids: suggestions, learned: before && after ? learnedDiff(before, after) : [],
     annotation: { corrected_intent: row.corrected_intent, corrected_reply: row.corrected_reply, note: row.note } });
+}));
+
+/* ── Training suggestions (trainer picks waiting for review) ── */
+const SuggestBody = z.object({
+  kind: z.enum(KINDS),
+  intent: z.string().trim().min(1).max(64).optional(),
+  response_text: z.string().trim().max(1200).optional(),
+  rejected_texts: z.array(z.string().max(1200)).max(6).optional(),
+  note: z.string().max(1000).nullish(),
+}).strict();
+const ReviewBody = z.object({
+  note: z.string().max(1000).nullish(),
+  intent: z.string().trim().min(1).max(64).optional(),
+  response_text: z.string().trim().min(1).max(1200).optional(),
+}).strict();
+
+/** GET /learning/suggestions?status=pending|approved|rejected|all&kind= */
+learningRouter.get('/learning/suggestions', wrap(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
+  const kind = KINDS.includes(req.query.kind) ? req.query.kind : null;
+  const rows = await listSuggestions({ status, kind, limit: req.query.limit });
+  const counts = await one(`SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending FROM ai_training_suggestions`);
+  res.json({ ok: true, rows, pending: counts?.pending || 0 });
+}));
+
+/** POST /messages/:id/suggestions { kind, intent?, response_text?, rejected_texts?, note? } */
+learningRouter.post('/messages/:id/suggestions', wrap(async (req, res) => {
+  const body = SuggestBody.parse(req.body || {});
+  const row = await suggest({ kind: body.kind, messageId: req.params.id, intent: body.intent, responseText: body.response_text,
+    rejectedTexts: body.rejected_texts, note: body.note || null, by: who(req) });
+  if (row?.error) return res.status(row.error === 'reply not found' ? 404 : 400).json({ ok: false, error: row.error });
+  res.status(201).json({ ok: true, suggestion: row });
+}));
+
+learningRouter.post('/learning/suggestions/:id/approve', wrap(async (req, res) => {
+  const body = ReviewBody.parse(req.body || {});
+  const out = await approveSuggestion(req.params.id, { by: who(req), note: body.note || null, edits: { intent: body.intent, response_text: body.response_text } });
+  if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+  res.json({ ok: true, ...out });
+}));
+
+learningRouter.post('/learning/suggestions/:id/reject', wrap(async (req, res) => {
+  const body = ReviewBody.parse(req.body || {});
+  const row = await rejectSuggestion(req.params.id, { by: who(req), note: body.note || null });
+  if (!row) return res.status(404).json({ ok: false, error: 'no pending suggestion with that id' });
+  res.json({ ok: true, suggestion: row });
+}));
+
+/** POST /learning/suggestions/bulk { ids: [], action: 'approve' | 'reject' } */
+learningRouter.post('/learning/suggestions/bulk', wrap(async (req, res) => {
+  const body = z.object({ ids: z.array(z.string().max(80)).min(1).max(100), action: z.enum(['approve', 'reject']) }).strict().parse(req.body || {});
+  const results = [];
+  for (const id of body.ids) {
+    if (body.action === 'reject') {
+      const row = await rejectSuggestion(id, { by: who(req) });
+      results.push({ id, ok: Boolean(row) });
+    } else {
+      const out = await approveSuggestion(id, { by: who(req) }).catch((e) => ({ error: e.message }));
+      results.push({ id, ok: !out.error, error: out.error || undefined, learned: out.learned });
+    }
+  }
+  res.json({ ok: true, results });
 }));

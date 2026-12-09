@@ -7,7 +7,7 @@ import { Settings2, PanelRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { useChatSession } from '@/lib/useChatSession';
-import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn, type SessionRow } from '@/lib/api/turns';
+import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn, type SessionRow, type SlotDef } from '@/lib/api/turns';
 import { viewTurn, type TurnView } from '@/lib/pipeline';
 import { ApiError } from '@/lib/api/client';
 import { Bubble } from '@/components/chat/Bubble';
@@ -26,6 +26,11 @@ import { SessionPanel } from '@/components/playground/SessionPanel';
 import { FeedbackBar, type Feedback } from '@/components/playground/FeedbackBar';
 import { cn } from '@/lib/cn';
 import { readPlaygroundOptions } from '@/lib/playgroundOptions';
+import { Alternatives } from '@/components/playground/Alternatives';
+import { SlotCard } from '@/components/playground/cards/SlotCard';
+import { ConfirmCard, CONFIRM_REPLIES } from '@/components/playground/cards/ConfirmCard';
+import { ChoiceCard } from '@/components/playground/cards/ChoiceCard';
+import { NextStepsCard } from '@/components/playground/cards/NextStepsCard';
 
 type Turn = {
   key: string;
@@ -35,14 +40,24 @@ type Turn = {
   result: PlaygroundTurn;
   view: TurnView;
   feedback: Feedback | null;
+  promoted?: boolean;
 };
 
 type InspectorTab = 'pipeline' | 'flow' | 'logs' | 'session';
 
-const CONFIRM_REPLIES = [
-  { label: 'Yes, go ahead', text: 'Oo, tuloy po' },
-  { label: 'No, cancel', text: 'Hindi na po' },
+const QUICK_CONFIRM = [
+  { label: 'Yes, go ahead', text: CONFIRM_REPLIES.yes },
+  { label: 'No, cancel', text: CONFIRM_REPLIES.no },
 ];
+/** Below this the agent is unsure enough to ask "Which did you mean?" when the intent sets no threshold. */
+const DEFAULT_THRESHOLD = 0.55;
+
+function slotDefs(schema: unknown): SlotDef[] {
+  let list = schema;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { return []; } }
+  if (list && typeof list === 'object' && !Array.isArray(list) && Array.isArray((list as { slots?: unknown }).slots)) list = (list as { slots: unknown[] }).slots;
+  return Array.isArray(list) ? list.map((d) => (typeof d === 'string' ? { name: d } : d as SlotDef)).filter((d) => d?.name) : [];
+}
 
 function overridesFor(run: RunConfig, canPickModels: boolean): Overrides {
   const o: Overrides = { ...AI_MODES[run.mode].overrides };
@@ -72,6 +87,7 @@ function turnsFromMessages(sessionId: string, messages: ApiMessage[], session?: 
     return {
       key: out.id, userText: inbound?.message ?? '', at: Number(inbound?.created_at ?? out.created_at), mode: null, result,
       view: viewTurn(result), feedback: fb === 'up' || fb === 'down' || fb === 'correction' ? { kind: fb } : null,
+      promoted: Boolean(out.rag_promoted_id),
     };
   });
 }
@@ -83,6 +99,8 @@ export default function PlaygroundPage() {
   const canPickModels = can(role, 'models.override');
   const canEditSession = can(role, 'session.edit');
   const canPromote = can(role, 'memory.edit');
+  // Re-runs, alternatives and intent picks are training: trainers, managers and owners.
+  const canTrain = role === 'owner' || role === 'manager' || role === 'trainer';
   const { sessionId, setSessionId } = useChatSession('playground', tenant);
   const qc = useQueryClient();
   const turnsKey = (sid: string | null) => ['pg-turns', tenant, sid] as const;
@@ -107,22 +125,43 @@ export default function PlaygroundPage() {
   const [ctxVersion, setCtxVersion] = useState(0);
   const [showSetup, setShowSetup] = useState(false);
   const [showInspector, setShowInspector] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [turns.length, pending]);
 
+  const intents = useQuery({ queryKey: ['pg-intents'], queryFn: playground.intents, enabled: Boolean(session), staleTime: 300_000 });
+  const intentByName = useMemo(() => new Map((intents.data?.intents ?? []).map((i) => [i.name, i])), [intents.data]);
+  const picks = useQuery({
+    queryKey: ['pg-suggestions', tenant, sessionId],
+    queryFn: () => playground.sessionSuggestions(sessionId!),
+    enabled: Boolean(sessionId),
+  });
+  const thresholdOf = (intent: string | null) => {
+    const v = intent ? Number(intentByName.get(intent)?.confidence_threshold) : NaN;
+    return Number.isFinite(v) && v > 0 && v < 1 ? v : DEFAULT_THRESHOLD;
+  };
+
   const current = turns.find((t) => t.key === selected) ?? turns.at(-1) ?? null;
   const last = turns.at(-1);
-  const requestedSlots = last?.result.outbound?.meta?.loop?.outcome?.requested_slots ?? [];
+  const requestedSlots = last?.view.requestedSlots ?? [];
+  const lastIntent = last?.view.intent ?? null;
+  const lastDefs = new Map(slotDefs(lastIntent ? intentByName.get(lastIntent)?.slot_schema : null).map((d) => [d.name, d]));
   // A POS write waiting for the customer's yes: show what will happen, with Confirm and Cancel.
   const pendingAction = last?.view.awaiting === 'confirmation' ? last.result.session?.pending_action ?? null : null;
+  // Only the latest turn can run again, and never one that wrote to the POS.
+  const rerunBlock = (t: Turn | null) => !t ? 'No turn' : t.key !== last?.key ? 'Only the latest turn can run again with another intent.'
+    : t.view.tools.some((c) => c.write && c.ok) ? 'This turn changed POS data, so it cannot run again.' : null;
+  const lastUnsure = last && !last.view.forced && last.view.candidates.length > 1
+    && (last.view.ambiguous || (last.view.confidence != null && last.view.confidence < thresholdOf(last.view.intent)));
   const nextIntent = last && !last.view.awaiting && last.view.nextIntent !== last.view.intent
     && ['classifier', 'intent_transition', 'rag_transition'].includes(last.result.prediction?.source ?? '')
     ? last.view.nextIntent : null;
 
   async function send(text: string) {
     setError(null);
+    setNotice(null);
     setPending({ text, since: eventTime() });
     abort.current = new AbortController();
     try {
@@ -144,6 +183,32 @@ export default function PlaygroundPage() {
     } catch (e) {
       if ((e as Error).name === 'AbortError') setError('Stopped waiting. The agent may still finish; reload the session to see it.');
       else setError(e instanceof ApiError ? e.message : 'The turn failed. Check that the AI API is running.');
+    } finally {
+      setPending(null);
+      abort.current = null;
+    }
+  }
+
+  /** Run the latest turn again with the intent the trainer chose; the old reply is replaced in the thread. */
+  async function rerun(turn: Turn, intent: string) {
+    if (!turn.view.messageId || pending) return;
+    setError(null);
+    setPending({ text: turn.userText, since: eventTime() });
+    abort.current = new AbortController();
+    try {
+      const options = readPlaygroundOptions(tenant ?? '');
+      const r = await playground.rerun(turn.view.messageId, { intent, overrides: overridesFor(options, canPickModels) }, abort.current.signal);
+      if (r.ok === false && !r.reply) throw new ApiError(500, r.error || 'The agent could not answer');
+      const at = eventTime();
+      const next: Turn = { key: r.outbound?.id ?? `t_${at}`, userText: turn.userText, at, mode: options.mode, result: r, view: viewTurn(r), feedback: null };
+      qc.setQueryData<Turn[]>(turnsKey(sessionId), (old) => [...(old ?? turns).filter((t) => t.key !== turn.key), next]);
+      setSelected(null);
+      setCtxVersion((v) => v + 1);
+      void qc.invalidateQueries({ queryKey: ['pg-suggestions', tenant, sessionId] });
+      if (r.suggestion_id) setNotice(`Ran again as ${intent.replaceAll('_', ' ')}. The pick is waiting in Review.`);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') setError('Stopped waiting. The agent may still finish; reload the session to see it.');
+      else setError(e instanceof ApiError ? e.message : 'The re-run failed. Check that the AI API is running.');
     } finally {
       setPending(null);
       abort.current = null;
@@ -199,7 +264,10 @@ export default function PlaygroundPage() {
             {!history.isLoading && turns.length === 0 && !pending && (
               <Empty title="Start a test conversation" description="Choose a POS customer if needed. Click a reply to inspect how the agent handled it." />
             )}
-            {turns.map((t) => (
+            {turns.map((t) => {
+              const isLast = t.key === last?.key && !pending;
+              const tPicks = t.view.messageId ? picks.data?.by_message[t.view.messageId] ?? [] : [];
+              return (
               <div key={t.key} className="flex flex-col gap-2">
                 {t.userText && <Bubble direction="in" text={t.userText} at={t.at} />}
                 <Bubble
@@ -219,74 +287,49 @@ export default function PlaygroundPage() {
                   }
                 >
                   {t.view.messageId && (
-                    <FeedbackBar messageId={t.view.messageId} intent={t.view.intent} scope={t.view.scope} reply={t.result.reply ?? ''}
-                      canPromote={canPromote} value={t.feedback} onSaved={(f) => setFeedback(t.key, f)} />
+                    <div className="w-full space-y-1">
+                      <FeedbackBar messageId={t.view.messageId} intent={t.view.intent} scope={t.view.scope} reply={t.result.reply ?? ''}
+                        canPromote={canPromote} value={t.feedback} promotedInitially={t.promoted}
+                        onSaved={(f) => { setFeedback(t.key, f); void qc.invalidateQueries({ queryKey: ['pg-suggestions', tenant, sessionId] }); }} />
+                      {canTrain && t.view.awaiting !== 'confirmation' && (
+                        <Alternatives messageId={t.view.messageId}
+                          initial={t.result.outbound?.meta?.alternatives}
+                          initialPick={tPicks.some((p) => p.kind === 'preferred_reply') ? t.result.outbound?.meta?.picked_alternative ?? null : null}
+                          onPicked={() => void qc.invalidateQueries({ queryKey: ['pg-suggestions', tenant, sessionId] })} />
+                      )}
+                      {tPicks.length > 0 && (
+                        <p className="px-1 text-[11px] text-muted-2">
+                          {tPicks.map((p) => p.kind === 'intent_example' ? `Intent pick: ${p.intent}` : p.kind === 'preferred_reply' ? 'Preferred reply' : 'Corrected reply').join(', ')}
+                          {' '}· {tPicks.every((p) => p.status === 'approved') ? 'approved' : 'waiting for review'}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </Bubble>
+                {isLast && canTrain && lastUnsure && (
+                  <ChoiceCard candidates={t.view.candidates} busy={Boolean(pending)} onPick={(intent) => void rerun(t, intent)}
+                    reason={t.view.ambiguous ? 'The agent found more than one likely intent.' : `Confidence ${t.view.confidence?.toFixed(2)} is below ${thresholdOf(t.view.intent).toFixed(2)}.`} />
+                )}
+                {isLast && t.view.awaiting === 'slots' && requestedSlots.length > 0 && (
+                  <SlotCard key={t.key} slots={requestedSlots} defs={lastDefs} busy={Boolean(pending)} onSubmit={(text) => void send(text)} />
+                )}
+                {isLast && pendingAction && <ConfirmCard action={pendingAction} busy={Boolean(pending)} onSend={(text) => void send(text)} />}
+                {isLast && (t.view.awaiting || nextIntent) && (
+                  <NextStepsCard intent={t.view.intent} awaiting={t.view.awaiting} requested={requestedSlots}
+                    nextIntent={nextIntent} busy={Boolean(pending)} onSend={(text) => void send(text)} />
+                )}
               </div>
-            ))}
+              );
+            })}
             {pending && <Bubble direction="in" text={pending.text} />}
             {pending && <Typing since={pending.since} onStop={() => abort.current?.abort()} />}
             {error && <p role="alert" className="self-center text-xs text-danger">{error}</p>}
+            {notice && !error && <p role="status" className="self-center text-xs text-muted">{notice}</p>}
             <div ref={bottom} />
           </div>
         </div>
-        {last && !pending && (last.view.awaiting || nextIntent) && (
-          <aside className="border-t border-border px-3 py-2 text-xs" aria-label="Conversation checklist">
-            <h3 className="mb-1 font-medium">Conversation checklist</h3>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1">
-              {last.view.intent && <li><span aria-hidden="true">✓ </span>Intent selected: {last.view.intent.replaceAll('_', ' ')}</li>}
-              {last.view.awaiting === 'confirmation' && <li><span aria-hidden="true">○ </span>Waiting for your confirmation</li>}
-              {last.view.awaiting === 'slots' && (requestedSlots.length > 0
-                ? requestedSlots.map((slot) => <li key={slot}><span aria-hidden="true">○ </span>Needed: {slot.replaceAll('_', ' ')}</li>)
-                : <li><span aria-hidden="true">○ </span>Waiting for the details requested above</li>)}
-              {nextIntent && <li><span aria-hidden="true">→ </span>Suggested next intent: {nextIntent.replaceAll('_', ' ')}</li>}
-            </ul>
-          </aside>
-        )}
-        {last?.view.awaiting === 'slots' && requestedSlots.length > 0 && (
-          <form key={last.key} className="flex flex-wrap items-end gap-2 border-t border-border p-3" onSubmit={(event) => {
-            event.preventDefault();
-            if (pending) return;
-            const fields = new FormData(event.currentTarget);
-            const values = requestedSlots.map((slot) => [slot, String(fields.get(slot) ?? '').trim()] as const);
-            if (values.some(([, value]) => !value)) return;
-            void send(values.map(([slot, value]) => `${slot}: ${value}`).join('\n'));
-          }}>
-            {requestedSlots.map((slot) => (
-              <label key={slot} className="flex min-w-32 flex-1 flex-col gap-1 text-xs">
-                {slot.replaceAll('_', ' ')}
-                <input name={slot} required maxLength={250} disabled={Boolean(pending)} autoComplete="off"
-                  className="rounded border border-border bg-transparent px-2 py-1.5 text-sm" />
-              </label>
-            ))}
-            <Button type="submit" size="sm" disabled={Boolean(pending)}>Send details</Button>
-          </form>
-        )}
-        {pendingAction && !pending && (
-          <aside className="border-t border-border p-3 text-xs space-y-2" aria-label="Confirmation">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium">Check before the agent goes ahead</h3>
-              {pendingAction.tool && <Badge tone="yellow" className="font-mono">{pendingAction.tool} · writes to POS</Badge>}
-            </div>
-            <p className="text-muted">The reply above is the quote. Nothing is written to the POS until the customer says yes.</p>
-            {pendingAction.args && Object.keys(pendingAction.args).length > 0 && (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-                {Object.entries(pendingAction.args).filter(([k, v]) => !k.endsWith('_id') && v != null && v !== '').slice(0, 8).map(([k, v]) => (
-                  <div key={k} className="contents"><dt className="text-muted-2">{k.replaceAll('_', ' ')}</dt><dd className="font-mono break-all">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>
-                ))}
-              </dl>
-            )}
-            <div className="flex gap-2">
-              {CONFIRM_REPLIES.map((r, i) => (
-                <Button key={r.text} size="sm" variant={i === 0 ? 'primary' : 'secondary'} title={`Sends: ${r.text}`} onClick={() => void send(r.text)}>{r.label}</Button>
-              ))}
-              <span className="self-center text-muted-2">Or type a change, like a different quantity.</span>
-            </div>
-          </aside>
-        )}
         <Composer onSend={send} disabled={Boolean(pending)} placeholder="Message the agent as a customer"
-          quickReplies={last?.view.awaiting === 'confirmation' && !pending && !pendingAction ? CONFIRM_REPLIES : undefined} />
+          quickReplies={last?.view.awaiting === 'confirmation' && !pending && !pendingAction ? QUICK_CONFIRM : undefined} />
       </section>
 
       {showInspector && (
@@ -323,7 +366,9 @@ export default function PlaygroundPage() {
           ) : !current ? (
             <Empty title="No turn selected" description="Send a message, then click a reply to see its details." />
           ) : tab === 'pipeline' ? (
-            <PipelinePanel view={current.view} />
+            <PipelinePanel view={current.view} threshold={thresholdOf(current.view.intent)} busy={Boolean(pending)}
+              onRerun={canTrain && !rerunBlock(current) ? (intent) => void rerun(current, intent) : undefined}
+              rerunNote={canTrain ? rerunBlock(current) : null} />
           ) : tab === 'flow' ? (
             <TurnFlow view={current.view} />
           ) : (

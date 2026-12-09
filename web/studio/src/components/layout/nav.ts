@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   BookOpenText, Boxes, BrainCircuit, ChartNoAxesCombined, FlaskConical, Inbox,
-  MessagesSquare, Settings2,
+  MessagesSquare, Settings2, Target,
 } from 'lucide-react';
 import type { Capability } from '@/lib/auth/roles';
 
@@ -32,6 +32,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/memory', label: 'Memory', icon: BookOpenText, hint: 'Procedures, knowledge and examples', needs: 'memory.edit' },
       { href: '/intents', label: 'Intents', icon: BrainCircuit, hint: 'Intent catalog and versions', needs: 'intents.edit' },
       { href: '/review', label: 'Review', icon: Inbox, hint: 'Proposals, held replies and rated turns', needs: 'review.work' },
+      { href: '/scenarios', label: 'Scenarios', icon: Target, hint: 'Goals, personas and simulations per mode', needs: 'scenarios.run' },
     ],
   },
   {

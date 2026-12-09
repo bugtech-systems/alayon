@@ -27,6 +27,10 @@ import {
   summarizeToolArguments,
 } from '../langchain/slotTools.js';
 import { runTurn } from '../langchain/turn.js';
+import { rerunnableTurn, rewindTurn } from '../langchain/rewind.js';
+import { composeAlternative, REPLY_STYLES } from '../langchain/compose.js';
+import { groundCheck } from '../ai/guards/grounding.js';
+import { suggest, suggestionsForMessages } from '../learning/suggestions.js';
 import { id } from '../utils/ids.js';
 import { posEnabled } from '../pos/client.js';
 import { listCustomers as listPosCustomers, getCustomer as getPosCustomer, phoneKey } from '../pos/data.js';
@@ -224,6 +228,147 @@ playgroundRouter.post('/playground/turn', async (req, res) => {
     log.error('[chat]', e.message);
     res.status(500).json({ ok: false, error: e.message });
   }
+});
+
+const who = (req) => req.user?.username || req.user?.id || 'unknown';
+
+/**
+ * POST /playground/turns/:messageId/rerun { intent, learn? }
+ * Re-run the latest turn with the intent the trainer chose: the session is rewound to before
+ * the turn, and the same customer message runs with that intent (slots and tools follow it).
+ * The old reply is kept, soft-deleted with superseded_by, so Review can show before and after.
+ * With learn (default true) the message is queued in Review as an example for that intent.
+ * Refused when the turn wrote to the POS.
+ */
+playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => {
+  try {
+    const body = z.object({
+      intent: z.string().trim().min(1).max(64),
+      learn: z.boolean().optional(),
+      overrides: z.record(z.string(), z.any()).optional(),
+    }).strict().safeParse(req.body || {});
+    if (!body.success) return res.status(400).json({ ok: false, error: 'intent is required' });
+    const known = await one(`SELECT name FROM ai_intents WHERE name = $1 AND is_active AND deleted_at IS NULL`, [body.data.intent]).catch(() => null);
+    if (!known) return res.status(400).json({ ok: false, error: `unknown intent ${body.data.intent}` });
+    const turn = await rerunnableTurn(req.params.messageId);
+    if (turn.error) return res.status(turn.status).json({ ok: false, error: turn.error });
+    const { out, inbound, session } = turn;
+    const fromIntent = out.meta?.loop?.route?.intent || null;
+
+    // Queue the pick before the old reply goes, so it keeps the turn's routing and memory.
+    let suggestion = null;
+    if (body.data.learn !== false && body.data.intent !== fromIntent) {
+      suggestion = await suggest({ kind: 'intent_example', messageId: out.id, intent: body.data.intent, by: who(req), note: 'Playground: re-run with this intent' });
+      if (suggestion?.error) suggestion = null;
+    }
+    await rewindTurn(turn);
+    const result = await runTurn({
+      channel: out.meta?.loop?.channel || 'playground',
+      sessionId: session.id,
+      customerId: session.customer_id || null,
+      contactNumber: session.contact_number || null,
+      text: inbound.message,
+      overrides: { ...(body.data.overrides || {}), force_intent: body.data.intent },
+      returnTrace: true,
+    });
+    const newId = result.outbound?.id || null;
+    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('superseded_by', $2::text, 'superseded_reason', 'rerun_intent') WHERE id = $1`,
+      [out.id, newId]).catch(() => {});
+    if (newId) {
+      await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('rerun_of', $2::text, 'rerun_from_intent', $3::text) WHERE id = $1`,
+        [newId, out.id, fromIntent]).catch(() => {});
+    }
+    if (suggestion && result.reply) {
+      // The re-run's reply is the reply to learn for that intent.
+      await q(`UPDATE ai_training_suggestions SET response_text = $2 WHERE id = $1 AND status = 'pending'`, [suggestion.id, result.reply]).catch(() => {});
+    }
+    res.json({
+      ...result,
+      ok: result.ok !== false,
+      session_id: result.session?.id || session.id,
+      replaced: { inbound_id: inbound.id, outbound_id: out.id, reply: out.message, intent: fromIntent },
+      suggestion_id: suggestion?.id || null,
+    });
+  } catch (e) {
+    log.error('[playground.rerun]', e.message);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/**
+ * POST /playground/turns/:messageId/alternatives { count? }
+ * Other ways to write the same reply, for the trainer to pick the best. Uses the turn's own
+ * compose prompt (same facts and tool results): nothing is classified, retrieved or run, and
+ * nothing is written. Stored on the reply as meta.alternatives.
+ */
+playgroundRouter.post('/playground/turns/:messageId/alternatives', async (req, res) => {
+  try {
+    const count = Math.min(Math.max(Number(req.body?.count) || 2, 1), REPLY_STYLES.length);
+    const msg = await one(`SELECT id, direction, message, meta FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [req.params.messageId]);
+    if (!msg || msg.direction !== 'out') return res.status(404).json({ ok: false, error: 'reply not found' });
+    const ct = msg.meta?.analysis?.compose?.trace;
+    const stage = msg.meta?.analysis?.compose?.stage || msg.meta?.loop?.outcome?.stage;
+    if (!ct?.user_payload || !ct?.system) return res.status(409).json({ ok: false, error: 'this reply has no stored compose prompt' });
+    if (msg.meta?.loop?.mode === 'strict' || (!ct.model && !ct.primary_model)) return res.status(409).json({ ok: false, error: 'strict mode replies come from verified text only, so they have no alternatives' });
+    if (msg.meta?.analysis?.compose?.awaiting === 'confirmation' || stage === 'confirm') {
+      return res.status(409).json({ ok: false, error: 'the confirmation question is built from the POS preview, so it has no alternatives' });
+    }
+    const alternatives = [];
+    for (const style of REPLY_STYLES.slice(0, count)) {
+      const alt = await composeAlternative(ct, style, { original: msg.message, avoid: alternatives.map((x) => x.text) });
+      alternatives.push({ id: `${msg.id}:${style.id}`, ...alt });
+    }
+    const all = [{ id: `${msg.id}:original`, style: 'original', label: 'Original', text: msg.message, ms: null, flags: [] }, ...alternatives];
+    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('alternatives', $2::jsonb) WHERE id = $1`,
+      [msg.id, JSON.stringify(all)]);
+    res.json({ ok: true, message_id: msg.id, alternatives: all });
+  } catch (e) {
+    log.error('[playground.alternatives]', e.message);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/**
+ * POST /playground/turns/:messageId/pick { alternative_id } → queues a preferred_reply for Review.
+ */
+playgroundRouter.post('/playground/turns/:messageId/pick', async (req, res) => {
+  try {
+    const altId = String(req.body?.alternative_id || '');
+    const msg = await one(`SELECT id, message, meta FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [req.params.messageId]);
+    if (!msg) return res.status(404).json({ ok: false, error: 'reply not found' });
+    const all = Array.isArray(msg.meta?.alternatives) ? msg.meta.alternatives : [];
+    const picked = all.find((a) => a.id === altId);
+    if (!picked?.text) return res.status(400).json({ ok: false, error: 'pick one of this reply\'s alternatives' });
+    if (altId !== `${msg.id}:original`) {
+      // The same check as when it was written (and for ones saved before it existed):
+      // every number must come from the turn's facts or the original reply.
+      const ct = msg.meta?.analysis?.compose?.trace;
+      const g = groundCheck(picked.text, { slots: {}, contextBlock: [ct?.user_payload, msg.message].filter(Boolean).join('\n') });
+      const flags = (picked.flags || []).filter((f) => f !== 'same_as_original');
+      if (!g.ok || flags.length) {
+        return res.status(400).json({ ok: false, error: `this reply has details that are not in the turn's facts (${(g.unverified.length ? g.unverified : flags).join(', ')}), so it cannot be the preferred reply` });
+      }
+    }
+    const row = await suggest({
+      kind: 'preferred_reply', messageId: msg.id, responseText: picked.text,
+      rejectedTexts: all.filter((a) => a.id !== altId).map((a) => a.text),
+      note: `Picked: ${picked.label || picked.style}`, by: who(req),
+    });
+    if (row?.error) return res.status(400).json({ ok: false, error: row.error });
+    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('picked_alternative', $2::text) WHERE id = $1`, [msg.id, altId]).catch(() => {});
+    res.status(201).json({ ok: true, suggestion: row });
+  } catch (e) {
+    log.error('[playground.pick]', e.message);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/** GET /playground/session/:id/suggestions → { [message_id]: [{ id, kind, status, intent }] } */
+playgroundRouter.get('/playground/session/:id/suggestions', async (req, res, next) => {
+  try {
+    const rows = await q(`SELECT id FROM ai_messages WHERE session_id = $1 AND direction = 'out'`, [req.params.id]);
+    res.json({ ok: true, by_message: await suggestionsForMessages(rows.map((r) => r.id)) });
+  } catch (e) { next(e); }
 });
 
 /* Trace endpoint — reads meta.trace OR meta.analysis */

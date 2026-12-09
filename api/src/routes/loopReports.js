@@ -33,8 +33,9 @@ function turnFilter(req, params) {
   ];
   const add = (sql, v) => { params.push(v); w.push(sql.replace('?', `$${params.length}`)); };
   if (req.query.channel) add(`m.meta->'loop'->>'channel' = ?`, String(req.query.channel));
-  // Eval gate turns are test traffic from approving an intent; leave them out unless asked for.
-  else w.push(`COALESCE(m.meta->'loop'->>'channel', '') <> 'eval'`);
+  // Eval gate turns and simulations are test traffic; leave them out unless asked for (a
+  // session filter asks for that session, simulated or not).
+  else if (!req.query.session_id) w.push(`COALESCE(m.meta->'loop'->>'channel', '') NOT IN ('eval', 'simulation')`);
   if (req.query.mode) add(`m.meta->'loop'->>'mode' = ?`, String(req.query.mode));
   if (req.query.intent) add(`m.intent = ?`, String(req.query.intent));
   if (req.query.stage) add(`m.stage = ?`, String(req.query.stage));

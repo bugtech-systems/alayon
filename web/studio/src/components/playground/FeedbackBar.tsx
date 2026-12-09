@@ -2,6 +2,7 @@
 // Full feedback on a Playground reply: rate it, correct the intent or the reply,
 // add a note, or keep it as an approved example. Corrections go to the learning loop.
 import { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, Check, PencilLine, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { playground, type LearnedItem } from '@/lib/api/turns';
@@ -12,10 +13,10 @@ import { Textarea } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { FormStatus } from '@/components/ui/State';
 
-export type Feedback = { kind: 'up' | 'down' | 'correction'; proposal?: boolean };
+export type Feedback = { kind: 'up' | 'down' | 'correction'; proposal?: boolean; suggestions?: number };
 
 export function FeedbackBar({
-  messageId, intent, scope, reply, canPromote, value, onSaved,
+  messageId, intent, scope, reply, canPromote, value, onSaved, promotedInitially = false,
 }: {
   messageId: string;
   intent: string | null;
@@ -24,13 +25,15 @@ export function FeedbackBar({
   canPromote: boolean;
   value: Feedback | null;
   onSaved: (f: Feedback) => void;
+  /** The reply was already kept as an example (ai_messages.rag_promoted_id). */
+  promotedInitially?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draftIntent, setCorrectIntent] = useState<string | null>(null);
   const [draftReply, setCorrectReply] = useState<string | null>(null);
   const [draftNote, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [promoted, setPromoted] = useState(false);
+  const [promoted, setPromoted] = useState(promotedInitially);
   const [learned, setLearned] = useState<{ items: LearnedItem[]; proposal: boolean } | null>(null);
 
   const intents = useQuery({ queryKey: ['pg-intents'], queryFn: playground.intents, enabled: open, staleTime: 300_000 });
@@ -60,7 +63,7 @@ export function FeedbackBar({
       resetDraft();
       setLearned({ items: r.learned ?? [], proposal: Boolean(r.proposal_id) });
       void client.invalidateQueries({ queryKey: ['memory-usage'] });
-      onSaved({ kind: body.feedback, proposal: Boolean(r.proposal_id) });
+      onSaved({ kind: body.feedback, proposal: Boolean(r.proposal_id), suggestions: r.suggestion_ids?.length ?? 0 });
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : 'Feedback was not saved'),
   });
@@ -92,7 +95,9 @@ export function FeedbackBar({
             {promoted ? <Check size={12} /> : <BookmarkPlus size={12} />} {promoted ? 'Saved as example' : 'Save as example'}
           </button>
         )}
-        {value?.proposal && <span className="text-[11px] text-muted-2">Sent to review</span>}
+        {(value?.proposal || (value?.suggestions ?? 0) > 0) && (
+          <Link href="/review?tab=suggestions" className="text-[11px] text-brand-300 hover:underline">Sent to Review</Link>
+        )}
       </div>
 
       {open && (
@@ -102,9 +107,13 @@ export function FeedbackBar({
             e.preventDefault();
             if (!annotation.isSuccess || save.isPending) return;
             const changedReply = correctReply.trim() && correctReply.trim() !== reply.slice(0, 1000).trim() ? correctReply.trim() : undefined;
+            const savedNote = annotation.data?.feedback?.note ?? '';
+            const changedIntent = correctIntent && correctIntent !== intent ? correctIntent : '';
+            // A note alone keeps the current rating; nothing changed means nothing to save.
+            if (!changedIntent && !changedReply && note.trim() === savedNote.trim()) { setOpen(false); return; }
             save.mutate({
-              feedback: correctIntent || changedReply ? 'correction' : 'down',
-              corrected_intent: correctIntent || null,
+              feedback: changedIntent || changedReply ? 'correction' : value?.kind ?? 'down',
+              corrected_intent: changedIntent || null,
               corrected_reply: changedReply || null,
               note: note.trim() || null,
             });

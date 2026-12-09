@@ -113,6 +113,9 @@ export function buildLoopRecord({
       scope: st.scope?.resolved || st.scope?.scope || null,
       explicit_slots: st.explicit_slots || null,
       missing_slots: Array.isArray(parsed.missing_slots) ? parsed.missing_slots : (parsed.missingSlots || null),
+      forced: parsed.forced || false,
+      ambiguous: parsed.ambiguous ?? null,
+      candidates: Array.isArray(st.classification?.candidates) ? st.classification.candidates : null,
     },
     retrieval: {
       promoted: num(st.retrieval?.promoted_count) ?? 0,

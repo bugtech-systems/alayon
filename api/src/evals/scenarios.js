@@ -79,7 +79,7 @@ const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
 /* ── Checks ─────────────────────────────────────────────────── */
 
-function checkTurn(expect = {}, turn, facts, severity) {
+export function checkTurn(expect = {}, turn, facts, severity) {
   const out = [];
   const add = (name, pass, detail) => out.push({ name, pass: Boolean(pass), severity, detail: detail ?? null });
   const tools = turn.tools || [];

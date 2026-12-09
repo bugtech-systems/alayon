@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, newId, nowMs } from '../db.js';
 import { runTurn } from '../langchain/turn.js';
-import { updateSession } from '../langchain/session.js';
+import { rerunnableTurn, rewindTurn } from '../langchain/rewind.js';
 import { recordProposal } from '../learning/proposals.js';
 import { sanitizePhoneNumber } from '../utils/helpers.js';
 import { log } from '../logger.js';
@@ -143,61 +143,14 @@ chatViewRouter.post('/chat-view/messages/:id/rate', wrap(async (req, res) => {
  * payment, a cancellation), so a regenerate can never repeat a write.
  */
 chatViewRouter.post('/chat-view/messages/:id/regenerate', wrap(async (req, res) => {
-  const out = await one(
-    `SELECT id, session_id, parent_id, direction, message, meta, created_at
-       FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`,
-    [req.params.id],
-  );
-  if (!out || out.direction !== 'out') return res.status(404).json({ ok: false, error: 'reply not found' });
-  if (out.meta?.loop?.channel !== CHANNEL) return res.status(403).json({ ok: false, error: 'only Chat view replies can be regenerated here' });
-
-  const latest = await one(
-    `SELECT id FROM ai_messages
-      WHERE session_id = $1 AND direction = 'out' AND deleted_at IS NULL
-      ORDER BY created_at DESC, id DESC LIMIT 1`,
-    [out.session_id],
-  );
-  if (latest?.id !== out.id) return res.status(409).json({ ok: false, error: 'only the latest reply can be regenerated' });
-
-  const wrote = (out.meta?.loop?.tools || []).some((t) => t?.write && t?.ok);
-  if (wrote) {
-    return res.status(409).json({ ok: false, error: 'this reply changed POS data (an order or payment), so it cannot be regenerated' });
+  const turn = await rerunnableTurn(req.params.id, { channel: CHANNEL });
+  if (turn.error) {
+    const error = turn.status === 403 ? 'only Chat view replies can be regenerated here'
+      : turn.error.replace('re-run', 'regenerated');
+    return res.status(turn.status).json({ ok: false, error });
   }
-
-  const inbound = out.parent_id ? await one(`SELECT id, message FROM ai_messages WHERE id = $1`, [out.parent_id]) : null;
-  if (!inbound?.message) return res.status(409).json({ ok: false, error: 'the customer message for this reply is missing' });
-
-  // Rewind the session to its state before this turn.
-  const before = out.meta?.analysis?.session?.before;
-  const session = await one(`SELECT id, flow_state, contact_number FROM ai_sessions WHERE id = $1`, [out.session_id]);
-  if (!session) return res.status(404).json({ ok: false, error: 'conversation not found' });
-  const flow = session.flow_state && typeof session.flow_state === 'object' ? { ...session.flow_state } : {};
-  if (Array.isArray(flow.turn_context)) {
-    const ctx = flow.turn_context.slice();
-    // Drop this turn's user and assistant entries from the end of the context window.
-    while (ctx.length && ctx.at(-1)?.role === 'assistant' && ctx.at(-1)?.text === out.message) ctx.pop();
-    if (ctx.length && ctx.at(-1)?.role === 'user' && ctx.at(-1)?.text === inbound.message) ctx.pop();
-    flow.turn_context = ctx;
-  }
-  delete flow.last_turn;
-  const patch = { flow_state: flow };
-  if (before && typeof before === 'object') {
-    Object.assign(patch, {
-      current_scope: before.current_scope ?? null,
-      current_intent: before.current_intent ?? null,
-      prev_intent: before.prev_intent ?? null,
-      next_intent: before.next_intent ?? null,
-      next_scope: before.next_scope ?? null,
-      awaiting: before.awaiting ?? null,
-      pending_action: before.pending_action ?? null,
-      slots: before.slots ?? {},
-      turn_count: Number(before.turn_count || 0),
-    });
-  }
-  await updateSession(session.id, patch);
-
-  const t = nowMs();
-  await q(`UPDATE ai_messages SET deleted_at = $1, updated_at = $1 WHERE id = ANY($2::text[])`, [t, [out.id, inbound.id]]);
+  const { out, inbound, session } = turn;
+  await rewindTurn(turn);
 
   const result = await runTurn({
     channel: CHANNEL,

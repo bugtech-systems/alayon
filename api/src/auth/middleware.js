@@ -88,6 +88,9 @@ const ADMIN_WRITES = [
   /^\/learning\/procedures\/[^/]+\/activate$/,
   /^\/memory\/procedures\/[^/]+\/activate$/,
   /^\/learning\/train-mode$/,
+  // Approving a trainer's pick writes training memory.
+  /^\/learning\/suggestions\/[^/]+\/(approve|reject)$/,
+  /^\/learning\/suggestions\/bulk$/,
 ];
 
 /* Writes store staff (cashier) may make: talk to the agent and rate its replies. */

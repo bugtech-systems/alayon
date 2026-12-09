@@ -10,7 +10,7 @@ const ADMIN = process.env.TEST_ADMIN_DATABASE_URL;
 const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_learn_a';
-const TABLES = ['ai_intent_proposals', 'ai_intent_versions', 'ai_intents', 'ai_reply_drafts', 'ai_training', 'sms_messages',
+const TABLES = ['ai_training_suggestions', 'ai_intent_proposals', 'ai_intent_versions', 'ai_intents', 'ai_reply_drafts', 'ai_training', 'sms_messages',
   'ai_procedures', 'ai_procedure_steps', 'ai_message_feedback', 'ai_messages', 'ai_sessions', 'ai_settings', 'session_events'];
 
 let admin; let db; let learning; let server; let base; let signJwt; let turn;

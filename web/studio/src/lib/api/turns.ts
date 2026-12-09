@@ -77,6 +77,8 @@ export type LoopRecord = {
     intent?: string | null; classifier_intent?: string | null; action?: string | null; confidence?: number | null;
     routed_by?: string | null; notes?: string | null; flow_mode?: string | null; allowed_intents?: number | null;
     scope?: string | null; missing_slots?: string[] | null; explicit_slots?: Record<string, unknown> | null;
+    /** The intents the turn nearly picked (api langchain/candidates.js). */
+    candidates?: Candidate[] | null; forced?: boolean; ambiguous?: boolean | null;
   };
   retrieval?: { promoted?: number; knowledge?: number; examples?: number; top_promoted_score?: number | null; top_hint?: string | null };
   models?: { classify?: string | null; compose?: string | null; compose_primary?: string | null };
@@ -93,6 +95,29 @@ export type LoopRecord = {
   price_check?: { ok: boolean; wrong: number; replaced: boolean } | null;
 };
 
+/** One intent the agent considered for a turn, scored 0..1, with where the score came from. */
+export type Candidate = { intent: string; score: number; sources: Array<'classifier' | 'retrieval' | 'transition'>; picked: boolean };
+
+/** Another way to write a reply (Playground "Show alternatives"). The first is always the original. */
+export type Alternative = { id: string; style: string; label: string; text: string; ms: number | null; flags: string[]; unverified?: string[] };
+
+/** A trainer's pick waiting in Review (api learning/suggestions.js). */
+export type SuggestionKind = 'intent_example' | 'preferred_reply' | 'reply_correction';
+export type Suggestion = {
+  id: string; kind: SuggestionKind; status: 'pending' | 'approved' | 'rejected';
+  message_id: string | null; session_id: string | null; utterance: string; intent: string | null; from_intent: string | null;
+  prev_intent: string | null; dialect: string | null; response_text: string | null; original_reply: string | null;
+  rejected_texts: string[]; note: string | null; created_by: string | null; reviewer: string | null; review_note: string | null;
+  result: SuggestionLearned | null; created_at: number; updated_at: number;
+};
+/** What approving a suggestion changed. */
+export type SuggestionLearned = {
+  created: Array<{ id: string; store: string; label: string }>;
+  quality: Array<{ id: string; store: string | null; label: string; quality_before: number; quality_after: number }>;
+  rated_original: 'up' | 'down' | null;
+  weights: LearnedItem[];
+};
+
 export type RetrievalHit = {
   id?: string; intent?: string | null; kind?: string; user_text?: string; response_text?: string | null; context_text?: string | null;
   text?: string; score?: number; composite_score?: number; similarity?: number;
@@ -107,7 +132,12 @@ export type ToolRun = {
 export type ApiMessage = {
   id: string; session_id?: string; parent_id?: string | null; direction: 'in' | 'out'; message: string | null; intent?: string | null; stage?: string | null;
   created_at: number | string;
-  meta?: { loop?: LoopRecord; customer_snapshot?: Record<string, unknown> | null; feedback?: string; prediction?: { intent?: string | null; source?: string }; [k: string]: unknown } | null;
+  rag_promoted_id?: string | null;
+  meta?: {
+    loop?: LoopRecord; customer_snapshot?: Record<string, unknown> | null; feedback?: string; prediction?: { intent?: string | null; source?: string };
+    alternatives?: Alternative[]; picked_alternative?: string; rerun_of?: string; rerun_from_intent?: string | null;
+    [k: string]: unknown;
+  } | null;
 };
 
 export type SessionRow = {
@@ -143,6 +173,10 @@ export type PlaygroundTurn = {
   timings?: Record<string, number>;
   trace_id?: string;
   held_for_review?: boolean;
+  candidates?: Candidate[];
+  /** Set on a re-run: the reply it replaced. */
+  replaced?: { inbound_id: string; outbound_id: string; reply: string; intent: string | null };
+  suggestion_id?: string | null;
 };
 
 /** A memory record a rated reply used, with its rating counts and (examples only) retrieval weight before and after. */
@@ -156,7 +190,15 @@ export type PosCustomer = {
   session_count: number; last_active_at: number | null; last_intent: string | null; total_turns: number;
 };
 
-export type IntentOption = { id: string; name: string; scope: string; description?: string | null };
+/** A slot as the intent's slot_schema declares it (api langchain/slotTools.js). */
+export type SlotDef = {
+  name: string; type?: string; label?: string; required?: boolean; prompt?: string; example?: string;
+  regex?: string; values?: string[]; options?: string[]; min?: number; max?: number;
+};
+export type IntentOption = {
+  id: string; name: string; scope: string; description?: string | null;
+  slot_schema?: Array<SlotDef | string> | string | null; confidence_threshold?: number | string | null;
+};
 
 export type ModelOption = { id: string; name: string; model_name: string; role: string; is_active: boolean };
 
@@ -173,7 +215,28 @@ export const playground = {
     api<{ session: SessionRow }>(`/playground/session/${encodeURIComponent(sessionId)}`, { method: 'PATCH', body: patch }),
   reset: (sessionId: string) => api(`/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST', body: {} }),
   feedback: (messageId: string, body: { feedback: 'up' | 'down' | 'correction'; corrected_intent?: string | null; corrected_reply?: string | null; note?: string | null }) =>
-    api<{ ok: true; id: string; proposal_id: string | null; learned?: LearnedItem[]; annotation: { corrected_intent: string | null; corrected_reply: string | null; note: string | null } }>(`/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'POST', body }),
+    api<{ ok: true; id: string; proposal_id: string | null; suggestion_ids?: string[]; learned?: LearnedItem[]; annotation: { corrected_intent: string | null; corrected_reply: string | null; note: string | null } }>(`/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'POST', body }),
+  /** Re-run the latest turn with the chosen intent; the pick is queued in Review unless learn is false. */
+  rerun: (messageId: string, body: { intent: string; learn?: boolean; overrides?: Overrides }, signal?: AbortSignal) =>
+    api<PlaygroundTurn>(`/playground/turns/${encodeURIComponent(messageId)}/rerun`, { method: 'POST', body, signal }),
+  alternatives: (messageId: string, count = 2, signal?: AbortSignal) =>
+    api<{ ok: true; message_id: string; alternatives: Alternative[] }>(`/playground/turns/${encodeURIComponent(messageId)}/alternatives`, { method: 'POST', body: { count }, signal }),
+  pick: (messageId: string, alternativeId: string) =>
+    api<{ ok: true; suggestion: Suggestion }>(`/playground/turns/${encodeURIComponent(messageId)}/pick`, { method: 'POST', body: { alternative_id: alternativeId } }),
+  sessionSuggestions: (sessionId: string) =>
+    api<{ by_message: Record<string, Array<Pick<Suggestion, 'id' | 'kind' | 'status' | 'message_id' | 'intent' | 'response_text'>>> }>(`/playground/session/${encodeURIComponent(sessionId)}/suggestions`),
   promote: (messageId: string, body: { intent?: string | null; scope?: string | null }) =>
     api(`/messages/${encodeURIComponent(messageId)}/promote`, { method: 'POST', body: { ...body, kind: 'promoted' } }),
+};
+
+/* ── Review: training suggestions ─────────────────────────────────────── */
+export const suggestions = {
+  list: (status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending', kind?: SuggestionKind) =>
+    api<{ rows: Suggestion[]; pending: number }>(`/learning/suggestions?status=${status}${kind ? `&kind=${kind}` : ''}`),
+  approve: (id: string, body: { note?: string | null; intent?: string; response_text?: string } = {}) =>
+    api<{ ok: true; suggestion: Suggestion; learned: SuggestionLearned }>(`/learning/suggestions/${encodeURIComponent(id)}/approve`, { method: 'POST', body }),
+  reject: (id: string, note?: string | null) =>
+    api<{ ok: true; suggestion: Suggestion }>(`/learning/suggestions/${encodeURIComponent(id)}/reject`, { method: 'POST', body: { note: note ?? null } }),
+  bulk: (ids: string[], action: 'approve' | 'reject') =>
+    api<{ ok: true; results: Array<{ id: string; ok: boolean; error?: string; learned?: SuggestionLearned }> }>('/learning/suggestions/bulk', { method: 'POST', body: { ids, action } }),
 };
