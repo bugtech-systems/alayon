@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { normalizeRuntimeSettings } from './runtimeSettings.js';
 import { id, now } from '../utils/ids.js';
 import { feedbackWeight } from '../memory/usage.js';
+import { turnSql } from '../turns/turnRecord.js';
 
 
 
@@ -648,9 +649,7 @@ export async function memoryFeedbackWeights(ids) {
        FROM ai_message_feedback f
        JOIN ai_messages m ON m.id = f.message_id AND m.tenant_id = f.tenant_id
        JOIN unnest($1::text[]) candidate(id)
-         ON (m.meta #> '{loop,memory,examples}') ? candidate.id
-         OR (m.meta #> '{loop,memory,phrasings}') ? candidate.id
-         OR (m.meta #> '{loop,memory,facts}') ? candidate.id
+         ON ${turnSql.usedMemory('candidate.id')}
       WHERE m.deleted_at IS NULL AND f.updated_at >= $2
       GROUP BY candidate.id`,
     [[...new Set(ids)], Date.now() - 90 * 86_400_000],

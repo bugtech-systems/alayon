@@ -8,6 +8,7 @@
 // on each memory row and, after a rating, "what the agent learned".
 
 import { q, one } from '../db.js';
+import { turnSql, turnFacts } from '../turns/turnRecord.js';
 
 export const USAGE_WINDOW_MS = 90 * 86_400_000;
 
@@ -33,10 +34,7 @@ export async function memoryUsage(ids, { since = Date.now() - USAGE_WINDOW_MS } 
        FROM unnest($1::text[]) c(id)
        JOIN ai_messages m
          ON m.direction = 'out' AND m.deleted_at IS NULL AND m.created_at >= $2
-        AND ((m.meta #> '{loop,memory,examples}') ? c.id
-          OR (m.meta #> '{loop,memory,facts}') ? c.id
-          OR (m.meta #> '{loop,memory,phrasings}') ? c.id
-          OR m.meta #>> '{loop,memory,procedure,id}' = c.id)
+        AND ${turnSql.usedMemory('c.id')}
        LEFT JOIN ai_message_feedback f ON f.message_id = m.id AND f.tenant_id = m.tenant_id AND f.updated_at >= $2
       GROUP BY c.id`,
     [list, since]);
@@ -57,8 +55,8 @@ const clip = (s, n = 80) => {
  * store is procedure | knowledge | example | phrasing.
  */
 export async function memoryOfMessage(messageId) {
-  const msg = await one(`SELECT meta #> '{loop,memory}' AS memory FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [messageId]);
-  const mem = msg?.memory;
+  const msg = await one(`SELECT meta FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [messageId]);
+  const mem = msg ? turnFacts(msg.meta).memory : null;
   if (!mem) return [];
   const items = [];
   if (mem.procedure?.id) {
