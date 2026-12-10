@@ -9,6 +9,9 @@ import { id } from '../utils/ids.js';
 import { config } from '../config.js';
 import { resolveModels } from '../langchain/models.js';
 import { normalizeRuntimeSettings } from '../langchain/runtimeSettings.js';
+import { turnSqlFor } from '../turns/turnRecord.js';
+
+const S = turnSqlFor('ai_messages');
 
 export const modelRolesRouter = Router();
 
@@ -78,8 +81,8 @@ const median = (xs) => {
 /** Median milliseconds each role spent over the store's last 100 turns. */
 async function roleLatency() {
   const rows = await q(
-    `SELECT meta->'loop'->'timings' AS t FROM ai_messages
-      WHERE direction = 'out' AND deleted_at IS NULL AND meta->'loop'->'timings' IS NOT NULL
+    `SELECT ${S.timings} AS t FROM ai_messages
+      WHERE direction = 'out' AND deleted_at IS NULL AND ${S.timings} IS NOT NULL
       ORDER BY created_at DESC LIMIT 100`,
   );
   const out = {};
