@@ -16,6 +16,9 @@ import { z } from 'zod';
 import { q, one, withTenant, pool } from '../db.js';
 import { listPosTenants, listBusinessTemplates, saveBusinessTemplate, templateIdFor } from '../pos/tenants.js';
 import { invalidateTenant } from '../runtime/cache.js';
+import { turnSqlFor } from '../turns/turnRecord.js';
+
+const S = turnSqlFor('ai_messages');
 
 export const storesRouter = Router();
 
@@ -39,10 +42,10 @@ storesRouter.get('/stores/overview', async (req, res, next) => {
                  FROM ai_training WHERE deleted_at IS NULL`),
           one(`SELECT count(*)::int AS turns, count(DISTINCT session_id)::int AS sessions,
                       count(*) FILTER (WHERE stage = 'fallback')::int AS fallback,
-                      count(*) FILTER (WHERE jsonb_array_length(COALESCE(meta->'loop'->'guards','[]')) > 0)::int AS guarded,
-                      percentile_cont(0.5) WITHIN GROUP (ORDER BY (meta->'loop'->'timings'->>'total')::numeric) AS p50_ms
+                      count(*) FILTER (WHERE jsonb_array_length(${S.guards}) > 0)::int AS guarded,
+                      percentile_cont(0.5) WITHIN GROUP (ORDER BY ${S.timing('total')}) AS p50_ms
                  FROM ai_messages WHERE deleted_at IS NULL AND direction = 'out' AND created_at >= $1
-                  AND COALESCE(meta->'loop'->>'channel', '') <> 'eval'`, [since]),
+                  AND ${S.counted}`, [since]),
         ]);
         return { settings, intents, training, turns };
       });
