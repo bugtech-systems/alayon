@@ -36,6 +36,7 @@ import { suggest, suggestionsForMessages } from '../learning/suggestions.js';
 import { id } from '../utils/ids.js';
 import { posEnabled } from '../pos/client.js';
 import { listCustomers as listPosCustomers, getCustomer as getPosCustomer, phoneKey } from '../pos/data.js';
+import { turnFacts } from '../turns/turnRecord.js';
 
 export const playgroundRouter = Router();
 
@@ -261,7 +262,7 @@ playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => 
     const turn = await rerunnableTurn(req.params.messageId);
     if (turn.error) return res.status(turn.status).json({ ok: false, error: turn.error });
     const { out, inbound, session } = turn;
-    const fromIntent = out.meta?.loop?.route?.intent || null;
+    const fromIntent = turnFacts(out.meta).intent;
 
     // Queue the pick before the old reply goes, so it keeps the turn's routing and memory.
     let suggestion = null;
@@ -271,7 +272,7 @@ playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => 
     }
     await rewindTurn(turn);
     const result = await runTurn({
-      channel: out.meta?.loop?.channel || 'playground',
+      channel: turnFacts(out.meta).channel || 'playground',
       sessionId: session.id,
       customerId: session.customer_id || null,
       contactNumber: session.contact_number || null,
@@ -310,11 +311,12 @@ playgroundRouter.post('/playground/turns/:messageId/alternatives', async (req, r
     const count = Math.min(Math.max(Number(req.body?.count) || 2, 1), REPLY_STYLES.length);
     const msg = await one(`SELECT id, direction, message, meta FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [req.params.messageId]);
     if (!msg || msg.direction !== 'out') return res.status(404).json({ ok: false, error: 'reply not found' });
-    const ct = msg.meta?.analysis?.compose?.trace;
-    const stage = msg.meta?.analysis?.compose?.stage || msg.meta?.loop?.outcome?.stage;
+    const facts = turnFacts(msg.meta);
+    const ct = facts.compose.trace;
+    const stage = facts.compose.stage || facts.outcome?.stage;
     if (!ct?.user_payload || !ct?.system) return res.status(409).json({ ok: false, error: 'this reply has no stored compose prompt' });
-    if (msg.meta?.loop?.mode === 'strict' || (!ct.model && !ct.primary_model)) return res.status(409).json({ ok: false, error: 'strict mode replies come from verified text only, so they have no alternatives' });
-    if (msg.meta?.analysis?.compose?.awaiting === 'confirmation' || stage === 'confirm') {
+    if (facts.answerMode === 'strict' || (!ct.model && !ct.primary_model)) return res.status(409).json({ ok: false, error: 'strict mode replies come from verified text only, so they have no alternatives' });
+    if (facts.compose.awaiting === 'confirmation' || stage === 'confirm') {
       return res.status(409).json({ ok: false, error: 'the confirmation question is built from the POS preview, so it has no alternatives' });
     }
     const alternatives = [];
@@ -339,13 +341,13 @@ playgroundRouter.post('/playground/turns/:messageId/pick', async (req, res) => {
     const altId = String(req.body?.alternative_id || '');
     const msg = await one(`SELECT id, message, meta FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [req.params.messageId]);
     if (!msg) return res.status(404).json({ ok: false, error: 'reply not found' });
-    const all = Array.isArray(msg.meta?.alternatives) ? msg.meta.alternatives : [];
+    const all = turnFacts(msg.meta).alternatives;
     const picked = all.find((a) => a.id === altId);
     if (!picked?.text) return res.status(400).json({ ok: false, error: 'pick one of this reply\'s alternatives' });
     if (altId !== `${msg.id}:original`) {
       // The same check as when it was written (and for ones saved before it existed):
       // every number must come from the turn's facts or the original reply.
-      const ct = msg.meta?.analysis?.compose?.trace;
+      const ct = turnFacts(msg.meta).compose.trace;
       const g = groundCheck(picked.text, { slots: {}, contextBlock: [ct?.user_payload, msg.message].filter(Boolean).join('\n') });
       const flags = (picked.flags || []).filter((f) => f !== 'same_as_original');
       if (!g.ok || flags.length) {
@@ -402,8 +404,8 @@ playgroundRouter.get('/playground/messages/:id/trace', async (req, res, next) =>
         rag_promoted_id: msg.rag_promoted_id, created_at: msg.created_at,
       },
       inbound,
-      analysis: meta.analysis || null,
-      trace: meta.trace || null,
+      analysis: turnFacts(meta).debug,
+      trace: turnFacts(meta).legacyTrace,
       overrides: meta.overrides || null,
       tool: meta.tool || null,
       customer_snapshot: meta.customer_snapshot || null,
@@ -494,7 +496,8 @@ playgroundRouter.get('/playground/session/:id/trace', async (req, res, next) => 
     const traceMessageIds = {};
     const messageData = rows.map((message) => {
       const meta = normalizeMessageMeta(message.meta);
-      return { message, meta, trace_id: meta.trace_id || meta.analysis?.trace_id || null, trace: meta.trace || meta.analysis || null };
+      const facts = turnFacts(meta);
+      return { message, meta, trace_id: facts.traceId, trace: facts.legacyTrace || facts.debug };
     });
     for (const item of messageData) {
       if (item.trace_id && item.trace) {

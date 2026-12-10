@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { q, one, nowMs, withTenant, currentTenant } from '../db.js';
 import { runTurn } from '../langchain/turn.js';
 import { log } from '../logger.js';
+import { turnFacts } from '../turns/turnRecord.js';
 
 export const MODES = {
   strict: { train_mode: 'off', strict_grounding: true, observe_learning: false, temperature: 0 },
@@ -79,8 +80,8 @@ export async function replayOne(script, mode, { runId = null, title = null } = {
     } catch (e) {
       r = { ok: false, error: e.message, reply: '' };
     }
-    const loop = r?.outbound?.meta?.loop || {};
-    const tools = loop.tools || (r?.tool_runs || []).map((x) => ({ tool: x.tool, ok: x.ok !== false, write: Boolean(x.write) }));
+    const facts = turnFacts(r?.outbound?.meta);
+    const tools = facts.hasRecord ? facts.tools : (r?.tool_runs || []).map((x) => ({ tool: x.tool, ok: x.ok !== false, write: Boolean(x.write) }));
     const turn = {
       n: i + 1, user: step.text,
       reply: r?.reply || r?.draft_reply || '',
