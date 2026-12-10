@@ -27,7 +27,19 @@ Each Store sets a default per Channel. Playground and Simulate may override it f
 
 ## Channel
 
-Where a conversation reaches the agent: web chat, SMS, Playground or Simulate. Turns from Playground and Simulate are tests and are never counted as customer conversations.
+Where a conversation reaches the agent. The customer Channels are SMS and web chat; web chat includes the Studio Chat page and the older chat endpoint. Playground, Simulate and the approval check's replays are test Channels, and their Turns are never counted as customer conversations.
+
+## Turn
+
+One customer message and the agent's reply to it, on one Channel.
+
+## Turn record
+
+The stored account of one Turn: how the agent understood the message, what it retrieved, which tools it ran, which checks changed the reply, how long each step took, and what it expects next. Reports, Review and the Playground read Turns only through their Turn records. Only Turns on customer Channels count as customer conversations. When a reply is rerun, only the newest reply counts. The earlier one is *superseded* and stays on record.
+
+## Rating
+
+A person's thumbs up or thumbs down on the reply of one Turn. A Rating is part of the Turn's record and does not by itself change what the agent knows.
 
 ## Held reply
 

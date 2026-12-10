@@ -1,5 +1,6 @@
 // Persist a finished turn: session, outbound message, loop record and session context.
-import { buildLoopRecord, sessionDialect } from '../loopRecord.js';
+import { sessionDialect } from '../loopRecord.js';
+import { turnMeta } from '../../turns/turnRecord.js';
 import { advanceAccum, buildTurnContext as buildSessionContext, DEFAULT_READ_TTL_S } from '../turnContext.js';
 import { saveSessionContext } from '../../runtime/sessionContext.js';
 import { nowMs } from '../../db.js';
@@ -209,13 +210,11 @@ export async function persistAndReturn({
     contactNumber: session.contact_number, customerId: session.customer_id,
     direction: 'out', message: finalReply, intent: completedIntentName,
     stage: stage || 'respond', passNo: 2, parentId: inbound?.id || null,
-    meta: { trace_id: traceId, mode: 'langchain_agent', analysis: analysis || null,
-            customer_snapshot: customerSnapshot || null, promotion: promotion || null, prediction,
-            loop: buildLoopRecord({
-              trace, timings: { ...timings, persist: Date.now() - t, total: Date.now() - t0 },
-              toolRuns, userText: inbound?.message || '', reply: finalReply, stage: stage || 'respond',
-              awaiting: finalAwaiting, intent: completedIntentName, confidence, channel: trace.channel,
-            }) },
+    meta: turnMeta({ traceId, analysis, customerSnapshot, promotion, prediction, record: {
+      trace, timings: { ...timings, persist: Date.now() - t, total: Date.now() - t0 },
+      toolRuns, userText: inbound?.message || '', reply: finalReply, stage: stage || 'respond',
+      awaiting: finalAwaiting, intent: completedIntentName, confidence, channel: trace.channel,
+    } }),
   });
 
   timings.persist = Date.now() - t;

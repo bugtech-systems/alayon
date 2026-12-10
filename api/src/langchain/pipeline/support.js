@@ -1,5 +1,5 @@
 // Constants and helpers shared by the pipeline stages (moved from langchainAgent.js).
-import { buildLoopRecord } from '../loopRecord.js';
+import { turnMeta } from '../../turns/turnRecord.js';
 import { q, nowMs, currentTenant } from '../../db.js';
 import { cached } from '../../runtime/cache.js';
 import { id } from '../../utils/ids.js';
@@ -386,10 +386,10 @@ export async function handleFatal({ err, session, scope, inbound, traceId, timin
           direction: 'out', message: fallbackReply,
           intent: turnBefore?.current_intent || session.current_intent || DEFAULT_INTENT,
           stage: 'fallback', passNo: 2, parentId: inbound?.id || null,
-          meta: { trace_id: traceId, mode: 'langchain', error: String(err?.message || err),
-            loop: { ...buildLoopRecord({ trace, timings: { ...timings, total: Date.now() - t0 },
-              userText: inbound?.message || '', reply: fallbackReply, stage: 'fallback', channel: trace?.channel }),
-            fatal: String(err?.message || err).slice(0, 240) } },
+          meta: turnMeta({ traceId, mode: 'langchain', error: String(err?.message || err), fatal: String(err?.message || err), record: {
+            trace, timings: { ...timings, total: Date.now() - t0 },
+            userText: inbound?.message || '', reply: fallbackReply, stage: 'fallback', channel: trace?.channel,
+          } }),
         });
       }
     } catch (persistErr) {

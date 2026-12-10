@@ -1,0 +1,1937 @@
+{
+  "summary": {
+    "ok": true,
+    "range": {
+      "from": 978307200000,
+      "to": 978566400000,
+      "bucket_ms": 86400000
+    },
+    "totals": {
+      "turns": 6,
+      "sessions": 3,
+      "rated_good": 1,
+      "rated_bad": 1,
+      "corrected": 1,
+      "fatal": 0,
+      "fallback": 1,
+      "handoff": 0,
+      "guarded": 1,
+      "with_tools": 4,
+      "avg_confidence": 0.64,
+      "fallback_rate": 16.7,
+      "fatal_rate": 0,
+      "guarded_rate": 16.7,
+      "turns_without_loop_record": 0
+    },
+    "latency": [
+      {
+        "stage": "total",
+        "p50": 900,
+        "p90": 900,
+        "p95": 900,
+        "max": 900,
+        "avg": 900
+      },
+      {
+        "stage": "customer",
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "max": 10,
+        "avg": 10
+      },
+      {
+        "stage": "retrieve",
+        "p50": 50,
+        "p90": 50,
+        "p95": 50,
+        "max": 50,
+        "avg": 50
+      },
+      {
+        "stage": "classify",
+        "p50": 200,
+        "p90": 200,
+        "p95": 200,
+        "max": 200,
+        "avg": 200
+      },
+      {
+        "stage": "agent",
+        "p50": 300,
+        "p90": 300,
+        "p95": 300,
+        "max": 300,
+        "avg": 300
+      },
+      {
+        "stage": "compose",
+        "p50": 300,
+        "p90": 300,
+        "p95": 300,
+        "max": 300,
+        "avg": 300
+      },
+      {
+        "stage": "persist",
+        "p50": 20,
+        "p90": 20,
+        "p95": 20,
+        "max": 20,
+        "avg": 20
+      }
+    ],
+    "stages": [
+      {
+        "key": "respond",
+        "n": 5
+      },
+      {
+        "key": "fallback",
+        "n": 1
+      }
+    ],
+    "routed_by": [
+      {
+        "key": "classifier",
+        "n": 4
+      },
+      {
+        "key": "pending_decision",
+        "n": 1
+      },
+      {
+        "key": "promoted_override",
+        "n": 1
+      }
+    ],
+    "guards": [
+      {
+        "key": "grounding_blocked",
+        "n": 1
+      }
+    ],
+    "tools": [
+      {
+        "tool": "customer.balance",
+        "write": false,
+        "calls": 1,
+        "ok": 1,
+        "failed": 0,
+        "p50_ms": 80,
+        "p95_ms": 80,
+        "success_rate": 100
+      },
+      {
+        "tool": "order.create",
+        "write": true,
+        "calls": 1,
+        "ok": 1,
+        "failed": 0,
+        "p50_ms": 400,
+        "p95_ms": 400,
+        "success_rate": 100
+      },
+      {
+        "tool": "product.list",
+        "write": false,
+        "calls": 1,
+        "ok": 0,
+        "failed": 1,
+        "p50_ms": 5000,
+        "p95_ms": 5000,
+        "success_rate": 0
+      },
+      {
+        "tool": "product.search",
+        "write": false,
+        "calls": 1,
+        "ok": 1,
+        "failed": 0,
+        "p50_ms": 120,
+        "p95_ms": 120,
+        "success_rate": 100
+      }
+    ],
+    "tool_errors": [
+      {
+        "tool": "product.list",
+        "error": "POS timed out",
+        "n": 1
+      }
+    ],
+    "confirmation": {
+      "asked": 1,
+      "approved": 1,
+      "declined": 0,
+      "preview_refused": 0,
+      "writes_ok": 1,
+      "writes_failed": 0
+    },
+    "language": {
+      "pairs": [
+        {
+          "lang_in": "tl",
+          "lang_out": "tl",
+          "n": 2
+        },
+        {
+          "lang_in": "unknown",
+          "lang_out": "tl",
+          "n": 2
+        },
+        {
+          "lang_in": "en",
+          "lang_out": "en",
+          "n": 1
+        },
+        {
+          "lang_in": "tl",
+          "lang_out": "en",
+          "n": 1
+        }
+      ],
+      "mismatch": 1
+    },
+    "intents": [
+      {
+        "intent": "order_create",
+        "turns": 2,
+        "avg_confidence": 0.8,
+        "p50_ms": 900,
+        "p95_ms": 900,
+        "fallback": 0,
+        "guarded": 0,
+        "tool_failed": 0,
+        "overrides": 0,
+        "lang_mismatch": 0
+      },
+      {
+        "intent": "account_balance",
+        "turns": 1,
+        "avg_confidence": 0.8,
+        "p50_ms": 900,
+        "p95_ms": 900,
+        "fallback": 0,
+        "guarded": 0,
+        "tool_failed": 0,
+        "overrides": 0,
+        "lang_mismatch": 0
+      },
+      {
+        "intent": "fallback",
+        "turns": 1,
+        "avg_confidence": 0.1,
+        "p50_ms": 900,
+        "p95_ms": 900,
+        "fallback": 1,
+        "guarded": 1,
+        "tool_failed": 0,
+        "overrides": 0,
+        "lang_mismatch": 0
+      },
+      {
+        "intent": "greeting",
+        "turns": 1,
+        "avg_confidence": 0.8,
+        "p50_ms": 900,
+        "p95_ms": 900,
+        "fallback": 0,
+        "guarded": 0,
+        "tool_failed": 0,
+        "overrides": 0,
+        "lang_mismatch": 0
+      },
+      {
+        "intent": "price_check",
+        "turns": 1,
+        "avg_confidence": 0.55,
+        "p50_ms": 900,
+        "p95_ms": 900,
+        "fallback": 0,
+        "guarded": 0,
+        "tool_failed": 1,
+        "overrides": 1,
+        "lang_mismatch": 1
+      }
+    ],
+    "series": [
+      {
+        "bucket": 978307200000,
+        "turns": 2,
+        "p50_ms": 900,
+        "failures": 0,
+        "guarded": 0
+      },
+      {
+        "bucket": 978393600000,
+        "turns": 2,
+        "p50_ms": 900,
+        "failures": 1,
+        "guarded": 1
+      },
+      {
+        "bucket": 978480000000,
+        "turns": 2,
+        "p50_ms": 900,
+        "failures": 0,
+        "guarded": 0
+      }
+    ],
+    "transitions": [
+      {
+        "from_intent": "account_balance",
+        "to_intent": "greeting",
+        "turns": 1
+      },
+      {
+        "from_intent": "order_create",
+        "to_intent": "order_create",
+        "turns": 1
+      },
+      {
+        "from_intent": "price_check",
+        "to_intent": "fallback",
+        "turns": 1
+      }
+    ],
+    "models": [
+      {
+        "classify": "qwen",
+        "compose": "qwen",
+        "n": 6
+      }
+    ]
+  },
+  "stages": {
+    "ok": true,
+    "stages": [
+      {
+        "stage": "context",
+        "runs": 4,
+        "p50_ms": 5,
+        "p95_ms": 5,
+        "outcomes": [
+          {
+            "outcome": "open flow, context from session",
+            "n": 4
+          }
+        ]
+      },
+      {
+        "stage": "understand",
+        "runs": 4,
+        "p50_ms": 40,
+        "p95_ms": 40,
+        "outcomes": [
+          {
+            "outcome": "respond",
+            "n": 3
+          },
+          {
+            "outcome": "fallback",
+            "n": 1
+          }
+        ]
+      },
+      {
+        "stage": "plan",
+        "runs": 4,
+        "p50_ms": 3,
+        "p95_ms": 3,
+        "outcomes": [
+          {
+            "outcome": "respond",
+            "n": 3
+          },
+          {
+            "outcome": "fallback",
+            "n": 1
+          }
+        ]
+      },
+      {
+        "stage": "process",
+        "runs": 4,
+        "p50_ms": 20,
+        "p95_ms": 20,
+        "outcomes": [
+          {
+            "outcome": "no tools",
+            "n": 4
+          }
+        ]
+      },
+      {
+        "stage": "respond",
+        "runs": 4,
+        "p50_ms": 300,
+        "p95_ms": 300,
+        "outcomes": [
+          {
+            "outcome": "respond",
+            "n": 4
+          }
+        ]
+      },
+      {
+        "stage": "guard",
+        "runs": 4,
+        "p50_ms": 1,
+        "p95_ms": 1,
+        "outcomes": [
+          {
+            "outcome": "reply kept",
+            "n": 3
+          },
+          {
+            "outcome": "dropped 1 unverified value",
+            "n": 1
+          }
+        ]
+      },
+      {
+        "stage": "next",
+        "runs": 4,
+        "p50_ms": 1,
+        "p95_ms": 1,
+        "outcomes": [
+          {
+            "outcome": "no next intent",
+            "n": 4
+          }
+        ]
+      }
+    ],
+    "routed_by": [
+      {
+        "key": "classifier",
+        "n": 4
+      },
+      {
+        "key": "pending_decision",
+        "n": 1
+      },
+      {
+        "key": "promoted_override",
+        "n": 1
+      }
+    ],
+    "guards": [
+      {
+        "key": "grounding_blocked",
+        "n": 1
+      }
+    ],
+    "tools": [
+      {
+        "tool": "customer.balance",
+        "write": false,
+        "calls": 1,
+        "ok": 1,
+        "p50_ms": 80,
+        "success_rate": 100
+      },
+      {
+        "tool": "order.create",
+        "write": true,
+        "calls": 1,
+        "ok": 1,
+        "p50_ms": 400,
+        "success_rate": 100
+      },
+      {
+        "tool": "product.list",
+        "write": false,
+        "calls": 1,
+        "ok": 0,
+        "p50_ms": 5000,
+        "success_rate": 0
+      },
+      {
+        "tool": "product.search",
+        "write": false,
+        "calls": 1,
+        "ok": 1,
+        "p50_ms": 120,
+        "success_rate": 100
+      }
+    ],
+    "tool_errors": [
+      {
+        "tool": "product.list",
+        "error": "POS timed out",
+        "n": 1,
+        "example_turn": "tp_3"
+      }
+    ],
+    "confidence": [
+      {
+        "bin": 0,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 1,
+        "n": 1,
+        "fallback": 1
+      },
+      {
+        "bin": 2,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 3,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 4,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 5,
+        "n": 1,
+        "fallback": 0
+      },
+      {
+        "bin": 6,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 7,
+        "n": 0,
+        "fallback": 0
+      },
+      {
+        "bin": 8,
+        "n": 4,
+        "fallback": 0
+      },
+      {
+        "bin": 9,
+        "n": 0,
+        "fallback": 0
+      }
+    ]
+  },
+  "flows": {
+    "ok": true,
+    "sessions": 3,
+    "paths": [
+      {
+        "path": [
+          "order_create"
+        ],
+        "more": false,
+        "sessions": 1,
+        "turns": 2,
+        "ended": {
+          "answered": 1,
+          "asked": 0,
+          "fallback": 0
+        },
+        "example_session": "ses_tp_a",
+        "avg_turns": 2
+      },
+      {
+        "path": [
+          "price_check",
+          "fallback"
+        ],
+        "more": false,
+        "sessions": 1,
+        "turns": 2,
+        "ended": {
+          "answered": 0,
+          "asked": 0,
+          "fallback": 1
+        },
+        "example_session": "ses_tp_b",
+        "avg_turns": 2
+      },
+      {
+        "path": [
+          "account_balance",
+          "greeting"
+        ],
+        "more": false,
+        "sessions": 1,
+        "turns": 2,
+        "ended": {
+          "answered": 1,
+          "asked": 0,
+          "fallback": 0
+        },
+        "example_session": "ses_tp_c",
+        "avg_turns": 2
+      }
+    ],
+    "nodes": [
+      {
+        "id": "0:order_create",
+        "step": 0,
+        "intent": "order_create",
+        "sessions": 1,
+        "answered": 1,
+        "asked": 0,
+        "fallback": 0
+      },
+      {
+        "id": "0:price_check",
+        "step": 0,
+        "intent": "price_check",
+        "sessions": 1,
+        "answered": 1,
+        "asked": 0,
+        "fallback": 0
+      },
+      {
+        "id": "0:account_balance",
+        "step": 0,
+        "intent": "account_balance",
+        "sessions": 1,
+        "answered": 0,
+        "asked": 1,
+        "fallback": 0
+      },
+      {
+        "id": "1:fallback",
+        "step": 1,
+        "intent": "fallback",
+        "sessions": 1,
+        "answered": 0,
+        "asked": 0,
+        "fallback": 1
+      },
+      {
+        "id": "1:greeting",
+        "step": 1,
+        "intent": "greeting",
+        "sessions": 1,
+        "answered": 1,
+        "asked": 0,
+        "fallback": 0
+      }
+    ],
+    "links": [
+      {
+        "from": "0:order_create",
+        "to": "end:answered",
+        "sessions": 1
+      },
+      {
+        "from": "0:price_check",
+        "to": "1:fallback",
+        "sessions": 1
+      },
+      {
+        "from": "1:fallback",
+        "to": "end:fallback",
+        "sessions": 1
+      },
+      {
+        "from": "0:account_balance",
+        "to": "1:greeting",
+        "sessions": 1
+      },
+      {
+        "from": "1:greeting",
+        "to": "end:answered",
+        "sessions": 1
+      }
+    ],
+    "entries": [
+      {
+        "intent": "order_create",
+        "sessions": 1
+      },
+      {
+        "intent": "price_check",
+        "sessions": 1
+      },
+      {
+        "intent": "account_balance",
+        "sessions": 1
+      }
+    ],
+    "exits": [
+      {
+        "intent": "order_create",
+        "outcome": "answered",
+        "sessions": 1
+      },
+      {
+        "intent": "fallback",
+        "outcome": "fallback",
+        "sessions": 1
+      },
+      {
+        "intent": "greeting",
+        "outcome": "answered",
+        "sessions": 1
+      }
+    ]
+  },
+  "training_intents": [
+    {
+      "intent": "fallback",
+      "turns": 1,
+      "avg_confidence": 0.1,
+      "fallback": 1,
+      "asked": 0,
+      "good": 0,
+      "bad": 0,
+      "corrected": 1,
+      "tool_failed": 0,
+      "memory": 0,
+      "need": 2.65
+    },
+    {
+      "intent": "order_create",
+      "turns": 2,
+      "avg_confidence": 0.8,
+      "fallback": 0,
+      "asked": 1,
+      "good": 1,
+      "bad": 1,
+      "corrected": 0,
+      "tool_failed": 0,
+      "memory": 0,
+      "need": 0.79
+    },
+    {
+      "intent": "price_check",
+      "turns": 1,
+      "avg_confidence": 0.55,
+      "fallback": 0,
+      "asked": 0,
+      "good": 0,
+      "bad": 0,
+      "corrected": 0,
+      "tool_failed": 1,
+      "memory": 0,
+      "need": 0.7
+    },
+    {
+      "intent": "account_balance",
+      "turns": 1,
+      "avg_confidence": 0.8,
+      "fallback": 0,
+      "asked": 1,
+      "good": 0,
+      "bad": 0,
+      "corrected": 0,
+      "tool_failed": 0,
+      "memory": 0,
+      "need": 0
+    },
+    {
+      "intent": "greeting",
+      "turns": 1,
+      "avg_confidence": 0.8,
+      "fallback": 0,
+      "asked": 0,
+      "good": 0,
+      "bad": 0,
+      "corrected": 0,
+      "tool_failed": 0,
+      "memory": 0,
+      "need": 0
+    }
+  ],
+  "turns": {
+    "ok": true,
+    "total": 6,
+    "limit": 50,
+    "offset": 0,
+    "turns": [
+      {
+        "id": "tp_6",
+        "session_id": "ses_tp_c",
+        "contact_number": null,
+        "intent": "greeting",
+        "stage": "respond",
+        "reply": "Hello po!",
+        "created_at": 978487201000,
+        "loop": {
+          "v": 1,
+          "mode": "open",
+          "plan": null,
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "greeting",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "classifier",
+            "candidates": [
+              {
+                "name": "greeting",
+                "score": 0.8
+              }
+            ],
+            "confidence": 0.8,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "greeting"
+          },
+          "tools": [],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "outcome": {
+            "stage": "respond",
+            "awaiting": null,
+            "reply_length": 9,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "unknown",
+            "out": "tl",
+            "match": null
+          },
+          "pipeline": null,
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": null,
+            "approved": false,
+            "awaiting": false,
+            "decision": null,
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_6",
+        "user_text": "hello"
+      },
+      {
+        "id": "tp_5",
+        "session_id": "ses_tp_c",
+        "contact_number": null,
+        "intent": "account_balance",
+        "stage": "respond",
+        "reply": "Your balance is 250 pesos.",
+        "created_at": 978487200000,
+        "loop": {
+          "v": 1,
+          "mode": "guided",
+          "plan": null,
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "account_balance",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "classifier",
+            "candidates": [
+              {
+                "name": "account_balance",
+                "score": 0.8
+              }
+            ],
+            "confidence": 0.8,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "account_balance"
+          },
+          "tools": [
+            {
+              "ms": 80,
+              "ok": true,
+              "code": null,
+              "tool": "customer.balance",
+              "depth": null,
+              "error": null,
+              "write": false
+            }
+          ],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "studio",
+          "outcome": {
+            "stage": "respond",
+            "awaiting": "slot",
+            "reply_length": 26,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "en",
+            "out": "en",
+            "match": true
+          },
+          "pipeline": null,
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": null,
+            "approved": false,
+            "awaiting": false,
+            "decision": null,
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_5",
+        "user_text": "What is my balance?"
+      },
+      {
+        "id": "tp_4",
+        "session_id": "ses_tp_b",
+        "contact_number": null,
+        "intent": "fallback",
+        "stage": "fallback",
+        "reply": "Pasensya na po, hindi ko po naintindihan.",
+        "created_at": 978397201000,
+        "loop": {
+          "v": 1,
+          "mode": "training",
+          "plan": null,
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "fallback",
+            "forced": false,
+            "intent": "fallback",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "classifier",
+            "candidates": [
+              {
+                "name": "fallback",
+                "score": 0.1
+              }
+            ],
+            "confidence": 0.1,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "fallback"
+          },
+          "tools": [],
+          "guards": [
+            "grounding_blocked"
+          ],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "chat",
+          "outcome": {
+            "stage": "fallback",
+            "awaiting": null,
+            "reply_length": 41,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "unknown",
+            "out": "tl",
+            "match": null
+          },
+          "pipeline": [
+            {
+              "ms": 5,
+              "stage": "context",
+              "outcome": {
+                "flow": "open",
+                "context": "session"
+              }
+            },
+            {
+              "ms": 40,
+              "stage": "understand",
+              "outcome": {
+                "action": "fallback",
+                "confidence": 0.1
+              }
+            },
+            {
+              "ms": 3,
+              "stage": "plan",
+              "outcome": {
+                "action": "fallback"
+              }
+            },
+            {
+              "ms": 20,
+              "stage": "process",
+              "outcome": {
+                "tools": []
+              }
+            },
+            {
+              "ms": 300,
+              "stage": "respond",
+              "outcome": {
+                "stage": "respond"
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "guard",
+              "outcome": {
+                "dropped": 0
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "next",
+              "outcome": {
+                "next_intent": null
+              }
+            }
+          ],
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": null,
+            "approved": false,
+            "awaiting": false,
+            "decision": null,
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_4",
+        "user_text": "asdf qwer"
+      },
+      {
+        "id": "tp_3",
+        "session_id": "ses_tp_b",
+        "contact_number": null,
+        "intent": "price_check",
+        "stage": "respond",
+        "reply": "Refill is 30 pesos.",
+        "created_at": 978397200000,
+        "loop": {
+          "v": 1,
+          "mode": "strict",
+          "plan": null,
+          "route": {
+            "notes": "promoted_override",
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "price_check",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "promoted_override",
+            "candidates": [
+              {
+                "name": "price_check",
+                "score": 0.55
+              }
+            ],
+            "confidence": 0.55,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "price_check"
+          },
+          "tools": [
+            {
+              "ms": 5000,
+              "ok": false,
+              "code": null,
+              "tool": "product.list",
+              "depth": null,
+              "error": "POS timed out",
+              "write": false
+            }
+          ],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "chat",
+          "outcome": {
+            "stage": "respond",
+            "awaiting": null,
+            "reply_length": 19,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "tl",
+            "out": "en",
+            "match": false
+          },
+          "pipeline": [
+            {
+              "ms": 5,
+              "stage": "context",
+              "outcome": {
+                "flow": "open",
+                "context": "session"
+              }
+            },
+            {
+              "ms": 40,
+              "stage": "understand",
+              "outcome": {
+                "action": "respond",
+                "confidence": 0.55
+              }
+            },
+            {
+              "ms": 3,
+              "stage": "plan",
+              "outcome": {
+                "action": "respond"
+              }
+            },
+            {
+              "ms": 20,
+              "stage": "process",
+              "outcome": {
+                "tools": []
+              }
+            },
+            {
+              "ms": 300,
+              "stage": "respond",
+              "outcome": {
+                "stage": "respond"
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "guard",
+              "outcome": {
+                "dropped": 1
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "next",
+              "outcome": {
+                "next_intent": null
+              }
+            }
+          ],
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": null,
+            "approved": false,
+            "awaiting": false,
+            "decision": null,
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_3",
+        "user_text": "Magkano refill?"
+      },
+      {
+        "id": "tp_2",
+        "session_id": "ses_tp_a",
+        "contact_number": null,
+        "intent": "order_create",
+        "stage": "respond",
+        "reply": "Naipasok na po ang order #1042.",
+        "created_at": 978307202000,
+        "loop": {
+          "v": 1,
+          "mode": "open",
+          "plan": {
+            "did": [
+              "Created your order"
+            ],
+            "next": null,
+            "found": [
+              {
+                "label": "Order",
+                "value": "#1042",
+                "source": "tool:order.create"
+              }
+            ],
+            "needs": null,
+            "confirm": null,
+            "dropped": [],
+            "templated": false
+          },
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "order_create",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "pending_decision",
+            "candidates": [
+              {
+                "name": "order_create",
+                "score": 0.8
+              }
+            ],
+            "confidence": 0.8,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "order_create"
+          },
+          "tools": [
+            {
+              "ms": 400,
+              "ok": true,
+              "code": null,
+              "tool": "order.create",
+              "depth": null,
+              "error": null,
+              "write": true
+            }
+          ],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "sms",
+          "outcome": {
+            "stage": "respond",
+            "awaiting": null,
+            "reply_length": 31,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "tl",
+            "out": "tl",
+            "match": true
+          },
+          "pipeline": [
+            {
+              "ms": 5,
+              "stage": "context",
+              "outcome": {
+                "flow": "open",
+                "context": "session"
+              }
+            },
+            {
+              "ms": 40,
+              "stage": "understand",
+              "outcome": {
+                "action": "respond",
+                "confidence": 0.8
+              }
+            },
+            {
+              "ms": 3,
+              "stage": "plan",
+              "outcome": {
+                "action": "respond"
+              }
+            },
+            {
+              "ms": 20,
+              "stage": "process",
+              "outcome": {
+                "tools": []
+              }
+            },
+            {
+              "ms": 300,
+              "stage": "respond",
+              "outcome": {
+                "stage": "respond"
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "guard",
+              "outcome": {
+                "dropped": 0
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "next",
+              "outcome": {
+                "next_intent": null
+              }
+            }
+          ],
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": "order.create",
+            "approved": true,
+            "awaiting": false,
+            "decision": "proceed",
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_2",
+        "user_text": "Oo, tuloy po"
+      },
+      {
+        "id": "tp_1",
+        "session_id": "ses_tp_a",
+        "contact_number": null,
+        "intent": "order_create",
+        "stage": "respond",
+        "reply": "Sige po, 2 galon. Itutuloy ko na po?",
+        "created_at": 978307201000,
+        "loop": {
+          "v": 1,
+          "mode": "open",
+          "plan": null,
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "order_create",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "classifier",
+            "candidates": [
+              {
+                "name": "order_create",
+                "score": 0.8
+              }
+            ],
+            "confidence": 0.8,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "order_create"
+          },
+          "tools": [
+            {
+              "ms": 120,
+              "ok": true,
+              "code": null,
+              "tool": "product.search",
+              "depth": null,
+              "error": null,
+              "write": false
+            }
+          ],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "sms",
+          "outcome": {
+            "stage": "respond",
+            "awaiting": "confirmation",
+            "reply_length": 36,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "tl",
+            "out": "tl",
+            "match": true
+          },
+          "pipeline": [
+            {
+              "ms": 5,
+              "stage": "context",
+              "outcome": {
+                "flow": "open",
+                "context": "session"
+              }
+            },
+            {
+              "ms": 40,
+              "stage": "understand",
+              "outcome": {
+                "action": "respond",
+                "confidence": 0.8
+              }
+            },
+            {
+              "ms": 3,
+              "stage": "plan",
+              "outcome": {
+                "action": "respond"
+              }
+            },
+            {
+              "ms": 20,
+              "stage": "process",
+              "outcome": {
+                "tools": []
+              }
+            },
+            {
+              "ms": 300,
+              "stage": "respond",
+              "outcome": {
+                "stage": "respond"
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "guard",
+              "outcome": {
+                "dropped": 0
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "next",
+              "outcome": {
+                "next_intent": null
+              }
+            }
+          ],
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": "order.create",
+            "approved": false,
+            "awaiting": true,
+            "decision": null,
+            "required": true,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "trace_id": "trc_tp_1",
+        "user_text": "Order po ng 2 galon"
+      }
+    ]
+  },
+  "filtered": {
+    "tool_failed": [
+      "tp_3"
+    ],
+    "strict": [
+      "tp_3"
+    ],
+    "guard": [
+      "tp_4"
+    ],
+    "routed_by": [
+      "tp_2"
+    ],
+    "tool": [
+      "tp_2"
+    ],
+    "text": [
+      "tp_1"
+    ],
+    "sms": [
+      "tp_2",
+      "tp_1"
+    ]
+  },
+  "one": {
+    "ok": true,
+    "turn": {
+      "id": "tp_2",
+      "session_id": "ses_tp_a",
+      "contact_number": null,
+      "intent": "order_create",
+      "stage": "respond",
+      "reply": "Naipasok na po ang order #1042.",
+      "created_at": 978307202000,
+      "loop": {
+        "v": 1,
+        "mode": "open",
+        "plan": {
+          "did": [
+            "Created your order"
+          ],
+          "next": null,
+          "found": [
+            {
+              "label": "Order",
+              "value": "#1042",
+              "source": "tool:order.create"
+            }
+          ],
+          "needs": null,
+          "confirm": null,
+          "dropped": [],
+          "templated": false
+        },
+        "route": {
+          "notes": null,
+          "scope": null,
+          "action": "respond",
+          "forced": false,
+          "intent": "order_create",
+          "ambiguous": null,
+          "flow_mode": "open",
+          "routed_by": "pending_decision",
+          "candidates": [
+            {
+              "name": "order_create",
+              "score": 0.8
+            }
+          ],
+          "confidence": 0.8,
+          "missing_slots": null,
+          "explicit_slots": null,
+          "allowed_intents": 1,
+          "classifier_intent": "order_create"
+        },
+        "tools": [
+          {
+            "ms": 400,
+            "ok": true,
+            "code": null,
+            "tool": "order.create",
+            "depth": null,
+            "error": null,
+            "write": true
+          }
+        ],
+        "guards": [],
+        "memory": null,
+        "models": {
+          "agent": null,
+          "compose": "qwen",
+          "extract": null,
+          "classify": "qwen",
+          "compose_primary": null
+        },
+        "channel": "sms",
+        "outcome": {
+          "stage": "respond",
+          "awaiting": null,
+          "reply_length": 31,
+          "requested_slots": []
+        },
+        "timings": {
+          "agent": 300,
+          "total": 900,
+          "compose": 300,
+          "extract": null,
+          "persist": 20,
+          "classify": 200,
+          "customer": 10,
+          "retrieve": 50
+        },
+        "language": {
+          "in": "tl",
+          "out": "tl",
+          "match": true
+        },
+        "pipeline": [
+          {
+            "ms": 5,
+            "stage": "context",
+            "outcome": {
+              "flow": "open",
+              "context": "session"
+            }
+          },
+          {
+            "ms": 40,
+            "stage": "understand",
+            "outcome": {
+              "action": "respond",
+              "confidence": 0.8
+            }
+          },
+          {
+            "ms": 3,
+            "stage": "plan",
+            "outcome": {
+              "action": "respond"
+            }
+          },
+          {
+            "ms": 20,
+            "stage": "process",
+            "outcome": {
+              "tools": []
+            }
+          },
+          {
+            "ms": 300,
+            "stage": "respond",
+            "outcome": {
+              "stage": "respond"
+            }
+          },
+          {
+            "ms": 1,
+            "stage": "guard",
+            "outcome": {
+              "dropped": 0
+            }
+          },
+          {
+            "ms": 1,
+            "stage": "next",
+            "outcome": {
+              "next_intent": null
+            }
+          }
+        ],
+        "retrieval": {
+          "examples": 3,
+          "promoted": 1,
+          "top_hint": null,
+          "knowledge": 2,
+          "top_promoted_score": 0.9
+        },
+        "price_check": null,
+        "confirmation": {
+          "tool": "order.create",
+          "approved": true,
+          "awaiting": false,
+          "decision": "proceed",
+          "required": false,
+          "preview_refused": false
+        },
+        "agent_iterations": null,
+        "grounding_unverified": []
+      },
+      "trace_id": "trc_tp_2",
+      "user_text": "Oo, tuloy po",
+      "meta": {
+        "loop": {
+          "v": 1,
+          "mode": "open",
+          "plan": {
+            "did": [
+              "Created your order"
+            ],
+            "next": null,
+            "found": [
+              {
+                "label": "Order",
+                "value": "#1042",
+                "source": "tool:order.create"
+              }
+            ],
+            "needs": null,
+            "confirm": null,
+            "dropped": [],
+            "templated": false
+          },
+          "route": {
+            "notes": null,
+            "scope": null,
+            "action": "respond",
+            "forced": false,
+            "intent": "order_create",
+            "ambiguous": null,
+            "flow_mode": "open",
+            "routed_by": "pending_decision",
+            "candidates": [
+              {
+                "name": "order_create",
+                "score": 0.8
+              }
+            ],
+            "confidence": 0.8,
+            "missing_slots": null,
+            "explicit_slots": null,
+            "allowed_intents": 1,
+            "classifier_intent": "order_create"
+          },
+          "tools": [
+            {
+              "ms": 400,
+              "ok": true,
+              "code": null,
+              "tool": "order.create",
+              "depth": null,
+              "error": null,
+              "write": true
+            }
+          ],
+          "guards": [],
+          "memory": null,
+          "models": {
+            "agent": null,
+            "compose": "qwen",
+            "extract": null,
+            "classify": "qwen",
+            "compose_primary": null
+          },
+          "channel": "sms",
+          "outcome": {
+            "stage": "respond",
+            "awaiting": null,
+            "reply_length": 31,
+            "requested_slots": []
+          },
+          "timings": {
+            "agent": 300,
+            "total": 900,
+            "compose": 300,
+            "extract": null,
+            "persist": 20,
+            "classify": 200,
+            "customer": 10,
+            "retrieve": 50
+          },
+          "language": {
+            "in": "tl",
+            "out": "tl",
+            "match": true
+          },
+          "pipeline": [
+            {
+              "ms": 5,
+              "stage": "context",
+              "outcome": {
+                "flow": "open",
+                "context": "session"
+              }
+            },
+            {
+              "ms": 40,
+              "stage": "understand",
+              "outcome": {
+                "action": "respond",
+                "confidence": 0.8
+              }
+            },
+            {
+              "ms": 3,
+              "stage": "plan",
+              "outcome": {
+                "action": "respond"
+              }
+            },
+            {
+              "ms": 20,
+              "stage": "process",
+              "outcome": {
+                "tools": []
+              }
+            },
+            {
+              "ms": 300,
+              "stage": "respond",
+              "outcome": {
+                "stage": "respond"
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "guard",
+              "outcome": {
+                "dropped": 0
+              }
+            },
+            {
+              "ms": 1,
+              "stage": "next",
+              "outcome": {
+                "next_intent": null
+              }
+            }
+          ],
+          "retrieval": {
+            "examples": 3,
+            "promoted": 1,
+            "top_hint": null,
+            "knowledge": 2,
+            "top_promoted_score": 0.9
+          },
+          "price_check": null,
+          "confirmation": {
+            "tool": "order.create",
+            "approved": true,
+            "awaiting": false,
+            "decision": "proceed",
+            "required": false,
+            "preview_refused": false
+          },
+          "agent_iterations": null,
+          "grounding_unverified": []
+        },
+        "mode": "langchain_agent",
+        "feedback": {
+          "feedback": "down"
+        },
+        "trace_id": "trc_tp_2"
+      }
+    },
+    "conversation": [
+      {
+        "id": "tp_1_in",
+        "direction": "in",
+        "message": "Order po ng 2 galon",
+        "intent": null,
+        "stage": null,
+        "created_at": "978307200500"
+      },
+      {
+        "id": "tp_1",
+        "direction": "out",
+        "message": "Sige po, 2 galon. Itutuloy ko na po?",
+        "intent": "order_create",
+        "stage": "respond",
+        "created_at": "978307201000"
+      },
+      {
+        "id": "tp_2_in",
+        "direction": "in",
+        "message": "Oo, tuloy po",
+        "intent": null,
+        "stage": null,
+        "created_at": "978307201500"
+      },
+      {
+        "id": "tp_2",
+        "direction": "out",
+        "message": "Naipasok na po ang order #1042.",
+        "intent": "order_create",
+        "stage": "respond",
+        "created_at": "978307202000"
+      }
+    ]
+  },
+  "csv": "created_at,turn_id,session_id,channel,user_text,reply,intent,classifier_intent,action,confidence,routed_by,flow_mode,stage,awaiting,ms_total,ms_customer,ms_retrieve,ms_classify,ms_agent,ms_compose,ms_persist,tools,tools_failed,guards,confirm_awaiting,confirm_decision,lang_in,lang_out,lang_match,promoted,knowledge,examples,classify_model,compose_model,trace_id\n2001-01-03T02:00:01.000Z,tp_6,ses_tp_c,,hello,Hello po!,greeting,greeting,respond,0.8,classifier,open,respond,,900,10,50,200,300,300,20,,,,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_6\n2001-01-03T02:00:00.000Z,tp_5,ses_tp_c,studio,What is my balance?,Your balance is 250 pesos.,account_balance,account_balance,respond,0.8,classifier,open,respond,slot,900,10,50,200,300,300,20,customer.balance:ok,,,false,,en,en,true,1,2,3,qwen,qwen,trc_tp_5\n2001-01-02T01:00:01.000Z,tp_4,ses_tp_b,chat,asdf qwer,\"Pasensya na po, hindi ko po naintindihan.\",fallback,fallback,fallback,0.1,classifier,open,fallback,,900,10,50,200,300,300,20,,,grounding_blocked,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_4\n2001-01-02T01:00:00.000Z,tp_3,ses_tp_b,chat,Magkano refill?,Refill is 30 pesos.,price_check,price_check,respond,0.55,promoted_override,open,respond,,900,10,50,200,300,300,20,product.list:fail,product.list: POS timed out,,false,,tl,en,false,1,2,3,qwen,qwen,trc_tp_3\n2001-01-01T00:00:02.000Z,tp_2,ses_tp_a,sms,\"Oo, tuloy po\",Naipasok na po ang order #1042.,order_create,order_create,respond,0.8,pending_decision,open,respond,,900,10,50,200,300,300,20,order.create:ok,,,false,proceed,tl,tl,true,1,2,3,qwen,qwen,trc_tp_2\n2001-01-01T00:00:01.000Z,tp_1,ses_tp_a,sms,Order po ng 2 galon,\"Sige po, 2 galon. Itutuloy ko na po?\",order_create,order_create,respond,0.8,classifier,open,respond,confirmation,900,10,50,200,300,300,20,product.search:ok,,,true,,tl,tl,true,1,2,3,qwen,qwen,trc_tp_1"
+}
