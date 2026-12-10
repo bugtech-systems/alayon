@@ -41,6 +41,15 @@ const TAB_OF: Record<string, TabKey> = {
 };
 const humanize = (n: string) => n.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
+// Answer templates take plain placeholders only; the API refuses the rest (responsePlan.js).
+const SECTION_OR_FILTER = /\{\{\s*[#^/]|\{\{[^}]*\|[^}]*\}\}|\{\{\s*\.\s*\}\}/;
+export function replyTemplateError(template: string): string | null {
+  return SECTION_OR_FILTER.test(template)
+    ? 'Use plain placeholders only, such as {{did}}, {{found}} and {{answer}}. Remove sections ({{#…}}, {{^…}}, {{/…}}), filters (| join) and {{.}}.'
+    : null;
+}
+class TemplateError extends Error {}
+
 export function formFromRow(row: IntentRow | null): IntentFormState {
   const m = (row?.metadata ?? {}) as Record<string, unknown>;
   return {
@@ -184,6 +193,8 @@ export function IntentForm({
 
   const save = useMutation({
     mutationFn: async () => {
+      const templateError = replyTemplateError(f.reply_template);
+      if (templateError) { setTab('replies'); throw new TemplateError(`Answer template: ${templateError}`); }
       if (seed) return seed.submit.run(draftFromForm(f));
       const body = rowFromForm(f, row);
       return isNew ? intentsApi.create(body) : intentsApi.update(row.id, body);
@@ -193,7 +204,7 @@ export function IntentForm({
       setMessage({ tone: 'ok', text: seed ? 'Approved. The eval gate checks it against past messages before it stays live.' : isNew ? 'Intent created. The agent can use it within a minute.' : 'Saved as a new version. The agent uses it within a minute.' });
       onSaved(f.name.trim());
     },
-    onError: (e) => setMessage({ tone: 'err', text: e instanceof ApiError ? e.message : 'Could not save the intent' }),
+    onError: (e) => setMessage({ tone: 'err', text: e instanceof ApiError || e instanceof TemplateError ? e.message : 'Could not save the intent' }),
   });
 
   const remove = useMutation({
@@ -357,8 +368,8 @@ export function IntentForm({
               <Field label="Reply guidance for the model (optional)" hint="Describes the shape of the reply to the model. Placeholders: {{slots.x}}, {{tool.x}}, {{customer.name}}">
                 {(p) => <Textarea {...p} rows={3} value={f.response_template} onChange={(e) => set({ response_template: e.target.value })} />}
               </Field>
-              <Field label="Answer template (optional)" hint={"Filled in by the agent after every answer: {{did}} what it did, {{#found}}{{label}}: {{value}}{{/found}} checked tool results, {{answer}} its reply, {{#next}}…{{/next}} follow-ups. Questions and confirmations keep the model's wording."}>
-                {(p) => <Textarea {...p} rows={4} className="font-mono text-xs" value={f.reply_template} placeholder={'{{did | join}}.\n{{#found}}• {{label}}: {{value}}\n{{/found}}{{answer}}'} onChange={(e) => set({ reply_template: e.target.value })} />}
+              <Field label="Answer template (optional)" error={replyTemplateError(f.reply_template)} hint={"Filled in by the agent after every answer: {{did}} what it did, {{found}} the checked tool results (one line each), {{answer}} its reply, {{next}} follow-ups, {{customer.name}} and {{slots.x}}. Plain placeholders only. Questions and confirmations keep the model's wording."}>
+                {(p) => <Textarea {...p} rows={4} className="font-mono text-xs" value={f.reply_template} placeholder={'{{did}}.\n{{found}}\n{{answer}}'} onChange={(e) => set({ reply_template: e.target.value })} />}
               </Field>
               <Field label="When the agent cannot help (fallback message)">
                 {(p) => <Textarea {...p} rows={2} value={f.fallback_message} onChange={(e) => set({ fallback_message: e.target.value })} />}

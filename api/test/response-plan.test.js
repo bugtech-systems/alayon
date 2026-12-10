@@ -1,7 +1,27 @@
 // The final response contract: plan, source guard and reply templates (Studio v2 §10).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResponsePlan, checkPlanSources, describeRun, factsOf, renderTemplate, replyTemplateOf } from '../src/langchain/responsePlan.js';
+import { buildResponsePlan, checkPlanSources, describeRun, factsOf, renderTemplate, replyTemplateOf, templateSyntaxError } from '../src/langchain/responsePlan.js';
+
+test('plain templates render lists in a fixed shape and drop empty lines', () => {
+  const view = { did: ['Checked stock', 'Checked price'], found: [{ label: 'Slim', value: '14' }, { label: 'Round', value: '3' }],
+    answer: 'Meron po.', next: [], customer: { name: 'Ana' } };
+  // Facts get lines of their own, whether the template puts them on one line or several.
+  assert.equal(renderTemplate('{{did}}. {{found}} {{answer}}', view), 'Checked stock, Checked price.\n• Slim: 14\n• Round: 3\nMeron po.');
+  assert.equal(renderTemplate('{{did}}.\n{{found}}\n{{answer}}', view), 'Checked stock, Checked price.\n• Slim: 14\n• Round: 3\nMeron po.');
+  // A line whose placeholders are all empty disappears; text-only lines stay.
+  assert.equal(renderTemplate('Hi {{customer.name}}!\n{{found}}\n{{next}}\n\n{{answer}}', { ...view, found: [] }), 'Hi Ana!\n\nMeron po.');
+});
+
+test('only plain placeholders can be saved', () => {
+  assert.equal(templateSyntaxError(''), null);
+  assert.equal(templateSyntaxError(null), null);
+  assert.equal(templateSyntaxError('{{did}}. {{found}} {{customer.name}} {{ answer }}'), null);
+  for (const bad of ['{{#found}}x{{/found}}', '{{^needs}}ok{{/needs}}', '{{did | join}}', '{{did | join:" · "}}', '{{.}}']) {
+    assert.match(templateSyntaxError(bad), /plain placeholders/, bad);
+  }
+  assert.match(templateSyntaxError(42), /must be text/);
+});
 
 const stockRun = { tool: 'stock.check', ok: true, data: { item: 'slim', in_stock: 14, product_id: 'p_1', warehouse: { name: 'Main', open: true }, batches: [{}, {}] } };
 const specs = { 'stock.check': { description: 'Check stock of an item. Reads inventory.' } };

@@ -92,7 +92,7 @@ before(async () => {
   await intent('int_pipe_help', { name: 'help_menu', description: 'Greeting and what the store can do' });
   await intent('int_pipe_fallback', { name: 'fallback', description: 'Not understood' });
   await intent('int_pipe_stock', { name: 'stock_check', description: 'Is an item in stock', tool: 'fixture.stock',
-    metadata: { reply_template: '{{did | join}}.\n{{#found}}• {{label}}: {{value}}\n{{/found}}{{answer}}' },
+    metadata: { reply_template: '{{did}}.\n{{found}}\n{{answer}}' },
     slots: [{ name: 'item', type: 'string', required: true }] });
   await intent('int_pipe_order', { name: 'order_create', description: 'Place an order', tool: 'fixture.order', confirm: true,
     slots: [{ name: 'quantity', type: 'number', required: true }, { name: 'item', type: 'string', required: true }] });

@@ -111,12 +111,28 @@ export function checkPlanSources(plan, { toolRuns = [], knowledge = [] } = {}) {
   return { plan: { ...plan, found: kept }, dropped };
 }
 
-/* ── Templates: a small Mustache subset ──
- *   {{name}} {{a.b}} {{.}}           values (lists join with ", ")
- *   {{name | join}} {{name | join:" · "}}
- *   {{#name}}…{{/name}}              repeat for a list, once for a truthy value
- *   {{^name}}…{{/name}}              only when empty or false
+/* ── Templates: plain placeholders ──
+ * Authors write only {{name}} and {{a.b}}. A list renders in one fixed shape: facts
+ * ({label, value}) as one "• label: value" line each, anything else joined with ", ".
+ * Empty values render as nothing.
+ *
+ * Legacy only (rendered, never accepted on save; see templateSyntaxError):
+ *   {{.}}  {{name | join}}  {{name | join:" · "}}  {{#name}}…{{/name}}  {{^name}}…{{/name}}
  */
+const SECTION_OR_FILTER = /\{\{\s*[#^/]|\{\{[^}]*\|[^}]*\}\}|\{\{\s*\.\s*\}\}/;
+
+/** Why a reply template can't be saved, or null when it uses plain placeholders only. */
+export function templateSyntaxError(template) {
+  if (template == null || template === '') return null;
+  if (typeof template !== 'string') return 'The answer template must be text.';
+  if (SECTION_OR_FILTER.test(template)) {
+    return 'The answer template can only use plain placeholders such as {{did}}, {{found}} and {{answer}}. Remove sections ({{#…}}, {{^…}}, {{/…}}), filters (| join) and {{.}}.';
+  }
+  return null;
+}
+
+const isFact = (v) => v && typeof v === 'object' && 'label' in v && 'value' in v;
+const factLine = (f) => `• ${f.label}: ${f.value}`;
 const lookup = (stack, path) => {
   if (path === '.') return stack[stack.length - 1];
   for (let i = stack.length - 1; i >= 0; i -= 1) {
@@ -139,18 +155,36 @@ function renderSection(tpl, stack) {
     if (Array.isArray(value)) return value.map((item) => renderSection(inner, [...stack, item])).join('');
     return renderSection(inner, typeof value === 'object' ? [...stack, value] : stack);
   });
-  out = out.replace(/\{\{\s*([\w.]+|\.)\s*(?:\|\s*join(?::\s*"([^"]*)")?\s*)?\}\}/g, (_, name, sep) => {
+  out = out.replace(/\{\{\s*([\w.]+|\.)\s*(?:\|\s*join(?::\s*"([^"]*)")?\s*)?\}\}/g, (_, name, sep, at, whole) => {
     const value = lookup(stack, name);
     if (value == null) return '';
-    if (Array.isArray(value)) return value.map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(sep ?? ', ');
+    if (Array.isArray(value)) {
+      if (!value.length) return '';
+      if (sep == null && value.every(isFact)) {
+        // The fact lines sit on lines of their own, without adding blank lines.
+        const before = /(^|\n)[ \t]*$/.test(whole.slice(0, at)) ? '' : '\n';
+        const after = /^[ \t]*(\n|$)/.test(whole.slice(at + _.length)) ? '' : '\n';
+        return `${before}${value.map(factLine).join('\n')}${after}`;
+      }
+      return value.map((v) => (isFact(v) ? `${v.label}: ${v.value}` : typeof v === 'object' ? '' : String(v))).filter(Boolean).join(sep ?? ', ');
+    }
     return typeof value === 'object' ? '' : String(value);
   });
   return out;
 }
 
 export function renderTemplate(template, view = {}) {
-  return renderSection(String(template || ''), [view])
-    .split('\n').map((line) => line.replace(/[ \t]+$/, '')).join('\n')
+  const text = String(template || '');
+  // Plain templates render line by line, so a line whose placeholders were all empty goes
+  // away instead of leaving a blank line. Legacy sections may span lines: render them whole.
+  const rendered = SECTION_OR_FILTER.test(text)
+    ? renderSection(text, [view])
+    : text.split('\n').map((line) => {
+      const out = renderSection(line, [view]);
+      return /\{\{/.test(line) && !out.trim() ? null : out;
+    }).filter((line) => line !== null).join('\n');
+  return rendered
+    .split('\n').map((line) => line.trim()).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

@@ -2,6 +2,7 @@
 
 Status: proposal (2026-12-10). Phases 1 (Scenarios removed, Review › Simulate), 2 (session context in Redis, TurnContext, Playground › Context) 3 (pipeline stages, Extract role, ResponsePlan and answer templates) 4 (agent profile, Agent model role, Models page as role pickers) and 5 (typed procedures, Training proposals, Review inbox and sessions) are implemented. Scope: the Studio (`web/studio`) and the agent loop (`api/src/langchain`).
 This spec extends what exists; it doesn't replace it. Each section ends with **Changes from today**.
+Terms follow [`CONTEXT.md`](../CONTEXT.md). The design review of 2026-12-11 answered the open questions; its decisions are in §14 and in [`docs/adr/`](adr/).
 
 > A self-improving, multi-tenant AI agent studio: businesses train an agent from their own
 > conversations, review what it proposes, and publish procedures, knowledge and examples
@@ -21,7 +22,8 @@ This spec extends what exists; it doesn't replace it. Each section ends with **C
    and the Studio shows that mapping.
 5. **Replies show their work.** Every final reply is built from the process it ran, the tool
    results it used and a template, never free-written facts.
-6. **Tenant first.** Every key, row, tool and model choice is scoped to a tenant (`pos_<slug>`).
+6. **Store first.** Every key, row, tool and model choice is scoped to one Store. In code a Store
+   is a tenant (`pos_<slug>`). "Tenant" is an implementation word only and never appears in the UI.
 
 ---
 
@@ -45,7 +47,7 @@ Settings    Agent · Stores · AI server
 | Tools | SQL, API and MCP tools: create, generate, test, bind | Models and tools › Tools |
 | Models | Default model per pipeline role | Models and tools › Models (registry editing removed) |
 | Reports | Live agent analytics | Reports minus Simulation/Scenarios tabs |
-| Settings | Agent profile (§9), Train Mode, stores, AI server | same, simplified |
+| Settings | Agent profile (§9), Learning mode, stores, AI server | same, simplified |
 
 ### Removing Scenarios
 
@@ -59,7 +61,8 @@ against a regression set built from approved examples.
 | `components/reports/ScenarioRuns.tsx`, Reports › Scenarios tab | |
 | `api/src/routes/scenarios.js`, `api/src/evals/scenarios.js`, `api/src/scripts/scenarios.js` | keep `evals/simulate.js`; Review › Simulate uses it |
 | `scenarios.run` capability | fold into `review.work` |
-| `m011_scenarios` tables | new migration drops them after one release; export first |
+| `m011_scenarios` tables | export each scenario's customer lines into the Regression set of its Store's Template (§7.4), then a new migration drops the tables one release later |
+| Sandbox Studio (`web/server.js`, `web/public`, `web/test`, `web/Dockerfile`, the `web` compose service, the :3100 smoke check, `STUDIO_SANDBOX_URL`) | deleted now ([ADR 0001](adr/0001-delete-the-sandbox-studio.md)); its iteration chips, per-stage timings and retrieved-memory panel move into Playground › Context |
 | `channel: 'scenario'` in `turn.js` | becomes `channel: 'simulation'` |
 
 ---
@@ -81,7 +84,7 @@ or none.
 | Stage | Reads | Writes | Model role | Short-circuits when |
 |---|---|---|---|---|
 | **Understand** | message, history, slots, recent intents | `intent`, `candidates[]`, `extracted_slots`, `language` | `classify`, `extract` | ambiguous (gap < threshold) → "Which did you mean?" |
-| **Plan** | intent, procedure, memory | `plan` (procedure steps resolved to this turn), `memory_used` | — (retrieval) | no procedure + Training Mode → draft proposal (§6) |
+| **Plan** | intent, procedure, memory | `plan` (procedure steps resolved to this turn), `memory_used` | — (retrieval) | no procedure + Learning mode → draft proposal (§6) |
 | **Clarify** | intent slot requirements, slot ledger | `missing[]`, `awaiting` | — | required slots missing, or a write tool needs a yes |
 | **Process** | plan, slots, tool results | `tool_runs[]`, updated slots | `agent` | step limit, a write without confirmation, error budget |
 | **Guard** | draft facts, tool results, knowledge | `guards[]` (pass/fail) | — | ungrounded fact → strip or fall back |
@@ -143,6 +146,10 @@ turns), and Postgres keeps a copy in `flow_state.context` instead of Redis being
 copy of anything. `state`, `msgs` and the summary stay in `ai_sessions` for now; the
 write-behind session store and the rolling summary are left for the pipeline split (phase 3).
 
+Redis is optional ([ADR 0004](adr/0004-redis-optional-until-scale-out.md)). Compose runs it by
+default as the hot cache, but the API must work without `REDIS_URL`, because Postgres keeps the
+durable copy. Redis becomes required only when a deployment runs more than one API process.
+
 Tool freshness comes from the tool definition (`cache_ttl`): a balance lookup may be fresh
 for 60 s, a product list for 10 min. Stale results stay in context marked `stale: true` so
 the agent re-reads instead of quoting them.
@@ -189,9 +196,9 @@ accumulator (today `buildToolContext` only sees the current turn's runs).
 
 ---
 
-## 5. Training Mode: intent proposals
+## 5. Learning mode: intent proposals
 
-In Training Mode, when Understand finds no intent above threshold — or a cluster of unplaced
+In Learning mode, when Understand finds no intent above threshold — or a cluster of unplaced
 messages forms (`learning/cluster.js`) — the agent drafts an **IntentProposal** and keeps the
 conversation going with its best safe answer (or the fallback).
 
@@ -217,13 +224,13 @@ The draft also checks the catalog: if a close intent exists, it proposes an **im
 
 **Changes from today:** `intents/draft.js` and Review › Proposals › Draft intent already fill
 the intent form. v2 makes the procedure and response template first-class parts of the draft
-and lets Training Mode draft during the turn, not only from clusters afterward.
+and lets Learning mode draft during the turn, not only from clusters afterward.
 
 As built (phase 5): `api/src/learning/propose.js` builds the proposal. `draftTrainingProposal` drafts the
 intent form with the model, picks **new_intent** or **improvement** (`closeIntent`: the best catalog
 candidate above 0.2, never fallback or help_menu) and builds a typed procedure from the draft
 (`procedureFromDraft`: ask per required slot, confirm before the first write, tool steps, respond).
-It is stored in `suggested.proposal` next to `suggested.intent_draft`. In Training Mode (guided, free)
+It is stored in `suggested.proposal` next to `suggested.intent_draft`. In Learning mode (guided, free)
 the plan stage drafts it in the background after the reply (`trace.recovery.proposal_drafting`);
 Chat records the message but does not draft. `recordProposal` skips a message rejected in the last
 30 days and any turn removed from learning.
@@ -284,7 +291,7 @@ edited in Memory › Procedures and in the Review proposal.
  Sessions  (pick / remove turns) ─┐
  Unplaced messages (clusters)    ─┤→  Propose → Customize → Simulate → Approve → Procedure
  Ratings & corrections           ─┤                                    │         Knowledge
- Training Mode proposals         ─┘                                    └ Reject   Example
+ Learning mode proposals         ─┘                                    └ Reject   Example
 ```
 
 ### 7.1 Sessions
@@ -312,8 +319,11 @@ Replaces Scenarios. Runs on fresh `simulation` sessions (never writes to the POS
 the confirmation card):
 
 - **Evidence replay**: the turns the proposal came from, with and without the change.
-- **Regression set**: up to 30 approved examples of nearby intents (by embedding), to catch
-  the change stealing their traffic.
+- **Regression set**: each Template has one, its Stores inherit it and may add their own lines.
+  A run picks up to 30 lines of nearby intents (by embedding), to catch the change stealing
+  their traffic. Approving a Proposal that changes an intent or a procedure replays it
+  first. If a line that used to pass now fails, the approval is blocked unless the **Owner**
+  (not a Manager) overrides it and gives a reason.
 - **What-if**: type a message and see both versions side by side.
 
 Result: pass/fail per message, the intent picked, slots extracted, tools called and reply,
@@ -327,7 +337,19 @@ number and the new date, check the slot with `delivery_slots`, then confirm…")
 sees this **Learned as** text before publishing and can edit it. Rejected proposals keep the
 note and suppress the same cluster for 30 days.
 
-Roles: trainers propose and customize; owners and managers approve (unchanged).
+Roles:
+- Trainers propose and customize. A Trainer's direct edit to an intent or memory item also
+  becomes a Proposal (origin *person*).
+- Owners and Managers approve. Their own direct edits apply at once as a new version.
+- Only an Owner grants the Trainer role, per person, per Store, in Studio
+  ([ADR 0002](adr/0002-trainer-role-lives-in-studio.md)).
+
+Every Proposal has an **origin** (*person*, *agent* or *template*) and a **kind**. "Suggestion"
+is no longer a separate concept. When an Operator updates a Template, its existing Stores get the
+changes as Proposals with origin *template*, approved Store by Store. A **Held reply** shows in
+the inbox as a filter but is not a Proposal: it gates one customer message. Anyone who can chat
+(Staff included) may release it. If nobody does within the Store's timeout (default 10 minutes),
+it expires unsent and the customer is told someone will get back to them.
 
 **Changes from today:** four tabs (Proposals, Held replies, Suggestions, Rated replies) become
 one list with filters by source and status; Held replies stays as a filter. Suggestions and
@@ -389,7 +411,7 @@ Seven settings, each with a visible effect.
 | **Understanding** | Strict · Balanced · Exploratory | confidence 0.55/0.35/0.25, ambiguity gap 0.08/0.04/0.02, `rag_min_score` |
 | **When unsure** | Ask · Hand off · Fallback text | fallback branch + text |
 
-Plus Train Mode (Off · Guided · Free) and the agent on/off switch. A **Preview** pane under
+Plus Learning mode (Off · Guided · Free) and the agent on/off switch. A **Preview** pane under
 the form re-renders one stored reply with the new settings so the effect is visible before
 saving. Advanced numbers stay readable (owners) but aren't the primary controls.
 
@@ -433,6 +455,18 @@ Darating po ito ngayong hapon. Gusto n'yo po bang i-track ang rider?"*
 Guard checks every `found.value` against `ctx.tool_results` or knowledge; anything without
 a source is dropped.
 
+Decided 2026-12-11: only intents with tools must carry `did` and `found`; chit-chat may skip
+them. Templates use **plain placeholders only** (`{{name}}`, `{{a.b}}`), so Trainers can edit
+them without learning a template language. A list placeholder renders in one fixed shape:
+`{{did}}` joins its items, and `{{found}}` renders one "• label: value" line per item. An
+empty value renders as nothing.
+
+**As built (2026-12-11):** `templateSyntaxError` in `responsePlan.js` refuses sections
+(`{{#…}}`, `{{^…}}`, `{{/…}}`), filters (`| join`) and `{{.}}`. The intents API (create, bulk,
+update) and the intent editor both enforce it. A line whose placeholders all render empty is
+dropped. Stored templates that still use sections keep rendering until they are rewritten.
+Example: `{{did}}.` / `{{found}}` / `{{answer}}` on three lines.
+
 ---
 
 ## 11. Tools: SQL, API, MCP
@@ -457,7 +491,7 @@ type ToolDefinition = {
 ```
 
 **Connections** (DSN, base URL, MCP server, credential env name) stay operator-defined, as in
-`CUSTOM_TOOL_CONNECTORS` today. Tenants define tools *on* a connection; they never enter
+`CUSTOM_TOOL_CONNECTORS` today. Stores define tools *on* a connection; they never enter
 secrets or arbitrary hosts. This keeps the SSRF and credential boundary where it is.
 
 ### 11.1 Text-to-SQL builder
@@ -474,7 +508,7 @@ secrets or arbitrary hosts. This keeps the SSRF and credential boundary where it
 5. **Test** with sample args → rows, summary preview.
 6. Bind to an intent or procedure step; map each input to a slot.
 
-The agent may also *propose* a SQL tool in Training Mode when a procedure step needs data no
+The agent may also *propose* a SQL tool in Learning mode when a procedure step needs data no
 tool returns; it goes through Review like any proposal.
 
 **Changes from today:** connectors are env-only and tools are bound to fixed queries. v2 keeps
@@ -542,7 +576,7 @@ Check each new hue for 3:1 against `--surface` and `--surface-2` before shipping
 ### 12.3 Patterns
 
 - **Inspector layout**: chat left, inspector right with tabs Pipeline · Flow · Context · Logs.
-  Context is new and default when Training Mode is on.
+  Context is new and default when Learning mode is on.
 - **Review workspace**: inbox list left; right pane steps through Evidence → Customize →
   Simulate → Learned as, with Approve/Reject fixed at the bottom.
 - **Editor + diff**: any editor opened from a proposal shows the diff in a collapsible strip
@@ -556,22 +590,32 @@ Check each new hue for 3:1 against `--surface` and `--surface-2` before shipping
 
 | Phase | Ships | Depends on |
 |---|---|---|
+| 0 | Hardening: delete the sandbox; CI gates on API tests, Studio typecheck, lint and production build; Business type read from the POS on every sign-in with a Template-mismatch warning; block reply alternatives with unverified numbers; guard against internal words in replies; leave `simulation` out of Store stats; fix the docs | — (added 2026-12-11; runs before the next phase) |
 | 1 | Remove Scenarios; Review › Simulate on `evals/simulate.js`; nav update | — |
 | 2 | Redis session store + `TurnContext` builder; Context inspector | — |
 | 3 | Pipeline split into stages; Extract role; ResponsePlan + templates | 2 |
 | 4 | Agent profile; Models page reduced to role pickers | 3 |
-| 5 | Typed procedures; Training Mode in-turn proposals; unified Review | 3 |
+| 5 | Typed procedures; Learning mode in-turn proposals; unified Review | 3 |
 | 6 | `ai_tools` table, Tool builder, Text-to-SQL | 3 |
 
 Phases 1 and 2 can run in parallel; 4, 5 and 6 can run in parallel after 3.
 
-## 14. Open questions
+## 14. Decisions (2026-12-11)
 
-1. Should removed Scenario data be exported as Review regression sets, or dropped?
-2. Is Redis required in production (it isn't today)? The write-behind design assumes it for
-   multiple API processes.
-3. Should tenants be able to add their own connections (URLs, DSNs), or only operators? This
-   spec keeps operators-only.
-4. Does every reply really carry `did` + `found`, or can short chit-chat skip them? Proposed:
-   only intents with tools must.
-5. Template language: Mustache-style as above, or plain placeholders only?
+The design review answered the former open questions:
+
+1. **Scenario data:** export it into each Template's first Regression set, then drop the tables one release later.
+2. **Redis:** optional until the API scales out to more than one process ([ADR 0004](adr/0004-redis-optional-until-scale-out.md)).
+3. **Connections:** only Operators add them. Owners define tools on existing connections.
+4. **`did` + `found`:** required only for intents with tools.
+5. **Template language:** plain placeholders only (§10, built).
+
+Further decisions:
+
+- A hardening phase 0 runs before the next phase (§13).
+- The sandbox Studio is deleted now ([ADR 0001](adr/0001-delete-the-sandbox-studio.md)).
+- **Answer mode** (Strict, Open) is set per turn. Each Store has a default per Channel, and Playground and Simulate may override it.
+- **Learning mode** (Off, Guided, Free; was "Train Mode" / "Training Mode") is set per Store.
+- The POS owns the Business type ([ADR 0003](adr/0003-pos-owns-business-type.md)). Studio re-reads it on every sign-in, warns on a Template mismatch, and lets the Owner decide whether to re-seed. Re-seeding archives what the Store learned on its own and offers it back as Proposals.
+- Only Operators save Templates.
+- Proposals, Held replies, Regression gating and the Trainer grant follow §7.4 and §7.5.

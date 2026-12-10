@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { q, one, nowMs, newId, tx, currentTenant } from '../db.js';
 import { invalidateTenant } from '../runtime/cache.js';
 import * as loggerModule from '../logger.js';
+import { templateSyntaxError } from '../langchain/responsePlan.js';
 
 export const intentsRouter = Router();
 
@@ -261,7 +262,16 @@ function validatePayload(body) {
   if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
     return 'Field "name" is required and must be a non-empty string';
   }
-  return null;
+  return replyTemplateError(body);
+}
+
+/** Answer templates take plain placeholders only (CONTEXT.md, docs/studio-v2-design.md §10). */
+function replyTemplateError(body) {
+  let meta = body?.metadata;
+  if (typeof meta === 'string') {
+    try { meta = JSON.parse(meta); } catch { return null; }
+  }
+  return meta && typeof meta === 'object' ? templateSyntaxError(meta.reply_template) : null;
 }
 
 /* ── GET /intents ────────────────────────────────────────── */
@@ -499,6 +509,11 @@ async function updateIntent(req, res) {
   try {
     const { id } = req.params;
     const body = req.body || {};
+
+    const templateError = replyTemplateError(body);
+    if (templateError) {
+      return sendError(res, 400, templateError, { code: 'VALIDATION' });
+    }
 
     const updates = buildUpdateFields(body);
     if (Object.keys(updates).length === 1) { // only updated_at
