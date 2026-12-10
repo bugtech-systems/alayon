@@ -19,7 +19,8 @@ import { emptyRange, useReport } from '@/components/reports/useReport';
 import { TurnFlow as FlowChart } from '@/components/playground/TurnFlow';
 import { PipelinePanel } from '@/components/playground/PipelinePanel';
 import { viewTurn } from '@/lib/pipeline';
-import type { LoopRecord, PlaygroundTurn } from '@/lib/api/turns';
+import type { LoopRecord, PlaygroundTurn, StoredTurnView } from '@/lib/api/turns';
+import { Badge, type BadgeTone } from '@/components/ui/Badge';
 
 type Summary = {
   totals: { turns: number; sessions: number; fallback_rate: number | null; guarded_rate?: number | null; avg_confidence?: number | null; rated_good: number; rated_bad: number; corrected: number };
@@ -75,13 +76,46 @@ function reportView(turn: Turn) {
   return viewTurn(result);
 }
 
+/** Channels whose Turns are customer conversations (api turns/turnRecord.js CUSTOMER_CHANNELS). */
+const CHANNEL_LABEL: Record<string, string> = { sms: 'SMS', chat: 'Web chat (Studio Chat)', studio: 'Web chat', playground: 'Playground', simulation: 'Simulate', eval: 'Approval check replay' };
+const RATING: Record<NonNullable<StoredTurnView['rating']>, { label: string; tone: BadgeTone }> = {
+  good: { label: 'Rated good', tone: 'green' }, bad: { label: 'Rated bad', tone: 'red' }, correction: { label: 'Corrected', tone: 'yellow' },
+};
+
+/** What the Turn record says about one Turn: where it came from, whether reports count it, and what it did. */
+function TurnFacts({ view }: { view: StoredTurnView }) {
+  const status = STATUS[view.outcome];
+  return <div className="space-y-2 text-sm">
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge tone="slate">{view.channel ? CHANNEL_LABEL[view.channel] ?? words(view.channel) : 'No Channel recorded'}</Badge>
+      {view.answer_mode && <Badge tone="brand">{words(view.answer_mode)} answer mode</Badge>}
+      <Badge tone={view.outcome === 'fallback' ? 'red' : view.outcome === 'asked' ? 'yellow' : 'green'}>{status.label}{view.awaiting ? `: ${words(view.awaiting)}` : ''}</Badge>
+      {view.rating && <Badge tone={RATING[view.rating].tone}>{RATING[view.rating].label}</Badge>}
+      {view.total_ms != null && <Badge tone="slate">{duration(view.total_ms)}</Badge>}
+      {!view.counted && <Badge tone="purple" title="Reports count only customer Channels and the newest reply of a rerun.">
+        {view.superseded_by ? 'Replaced by a rerun, not counted' : 'Test Channel, not counted'}</Badge>}
+    </div>
+    {(view.tools.length > 0 || view.guards.length > 0) && <ul className="flex flex-wrap gap-1.5">
+      {view.tools.map((t, i) => <li key={`${t.tool}-${i}`}><Badge tone={t.ok ? (t.write ? 'blue' : 'slate') : 'red'} title={t.error ?? undefined}>
+        {t.tool}{t.write ? ', changes POS data' : ''}{t.ok ? '' : ', failed'}</Badge></li>)}
+      {view.guards.map((g) => <li key={g}><Badge tone="yellow">Check: {words(g)}</Badge></li>)}
+    </ul>}
+  </div>;
+}
+
 function TurnFlow({ turn, onClose }: { turn: Turn; onClose: () => void }) {
   const view = reportView(turn);
-  return <Card data-anchor="reports/turn"><CardTitle title="Turn input and output" sub={`${turn.intent ? words(turn.intent) : 'No intent'}, ${turn.stage ?? 'unknown outcome'}${turn.loop?.mode ? `, ${turn.loop.mode} mode` : ''}, ${dateTime(turn.created_at)}`} actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>} />
+  const stored = useQuery({
+    queryKey: ['loop-reports', 'turn-view', turn.id],
+    queryFn: ({ signal }) => api<{ turn: StoredTurnView }>(`${endpoint}/turns/${encodeURIComponent(turn.id)}/view`, { signal }),
+  });
+  const facts = stored.data?.turn;
+  return <Card data-anchor="reports/turn"><CardTitle title="Turn input and output" sub={`${turn.intent ? words(turn.intent) : 'No intent'}, ${dateTime(turn.created_at)}`} actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>} />
     <CardBody className="space-y-4">
+    {facts ? <TurnFacts view={facts} /> : stored.isError ? <p className="text-sm text-muted">The Turn record could not be loaded.</p> : <Loading rows={1} />}
     <div className="grid gap-3 md:grid-cols-2 text-sm">
-      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Customer said</h3><p className="whitespace-pre-wrap">{turn.user_text || 'No input recorded.'}</p></div>
-      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Agent replied</h3><p className="whitespace-pre-wrap">{turn.reply || 'No reply recorded.'}</p></div>
+      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Customer said</h3><p className="whitespace-pre-wrap">{facts?.user_text ?? turn.user_text ?? 'No input recorded.'}</p></div>
+      <div className="rounded-lg border border-border bg-surface-2 p-3"><h3 className="mb-1 text-xs text-muted">Agent replied</h3><p className="whitespace-pre-wrap">{facts?.reply ?? (turn.reply || 'No reply recorded.')}</p></div>
     </div>
     <div className="grid gap-4 lg:grid-cols-[minmax(0,440px)_1fr]">
       <div><h3 className="mb-2 text-xs text-muted">Path through the agent loop</h3><FlowChart view={view} /></div>

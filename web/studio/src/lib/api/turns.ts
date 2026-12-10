@@ -112,6 +112,33 @@ export type LoopRecord = {
   plan?: ResponsePlanRecord | null;
 };
 
+/**
+ * One Turn as Studio shows it (api GET /analytics/loop/turns/:id/view, src/turns/turnRecord.js turnView).
+ * `counted` is false for a test Channel's Turn or a reply a rerun replaced.
+ */
+export type StoredTurnView = {
+  id: string;
+  session_id: string;
+  created_at: number;
+  channel: string | null;
+  counted: boolean;
+  superseded_by: string | null;
+  answer_mode: string | null;
+  user_text: string | null;
+  reply: string | null;
+  intent: string | null;
+  confidence: number | null;
+  routed_by: string | null;
+  outcome: 'answered' | 'asked' | 'fallback';
+  awaiting: string | null;
+  stages: Array<{ stage: string; ms: number | null; label: string }>;
+  tools: Array<{ tool: string; ok: boolean; write: boolean; error: string | null; ms: number | null }>;
+  guards: string[];
+  total_ms: number | null;
+  rating: 'good' | 'bad' | 'correction' | null;
+  trace_id: string | null;
+};
+
 export type PipelineStageName = 'context' | 'understand' | 'plan' | 'clarify' | 'process' | 'respond' | 'guard' | 'next';
 export type PipelineRun = { stage: PipelineStageName | string; ms: number | null; outcome: Record<string, unknown> | null };
 export type PlanFact = { label: string; value: string; source?: string };
