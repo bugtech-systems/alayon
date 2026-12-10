@@ -44,10 +44,10 @@ export function tenantIdForSlug(slug) {
 /** Load every tenant ↔ POS store link into the POS client. Safe to call repeatedly. */
 export async function loadTenantStores() {
   const { rows } = await pool.query(
-    `SELECT id, settings->>'pos_store_id' AS store_id
+    `SELECT id, settings->>'pos_store_id' AS store_id, settings->>'pos_business_type' AS business_type
        FROM tenants
       WHERE deleted_at IS NULL AND status = 'active' AND settings ? 'pos_store_id'`);
-  setTenantStores(rows.map((r) => [r.id, r.store_id]));
+  setTenantStores(rows.map((r) => [r.id, r.store_id, r.business_type]));
   return rows;
 }
 
@@ -166,7 +166,7 @@ export async function provisionTenantForStore(store, { actor = null, template = 
     }
     if (taken.rows[0]?.store_id === store.id) {
       await client.query('COMMIT');
-      setTenantStore(tenantId, store.id);
+      setTenantStore(tenantId, store.id, store.type || store.businessType);
       return { tenant_id: tenantId, created: false };
     }
     const settings = {
@@ -188,7 +188,7 @@ export async function provisionTenantForStore(store, { actor = null, template = 
     const counts = await cloneAgentSetup(client, template, tenantId);
     counts.ai_intents = await insertIntents(client, [GENERAL_ASSISTANT], { provenance: { source: 'starter', by: actor } });
     await client.query('COMMIT');
-    setTenantStore(tenantId, store.id);
+    setTenantStore(tenantId, store.id, store.type || store.businessType);
     log.info('[pos] provisioned tenant', tenantId, 'for store', store.slug, counts);
     return { tenant_id: tenantId, created: true, cloned: counts };
   } catch (e) {

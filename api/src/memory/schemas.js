@@ -52,7 +52,7 @@ export const ProcedureStep = z.preprocess((raw) => {
   action: z.enum(STEP_ACTIONS).nullish().transform((v) => v || null),
   // ask: the slot this step collects.
   slot: z.string().trim().regex(SLOT_NAME, 'a slot name is lower_snake_case').nullish().transform((v) => v || null),
-  // branch: a condition over slots and tool results, e.g. "slots.quantity > 5", "tool.water.inventory.ok".
+  // branch: a condition over slots and tool results, e.g. "slots.quantity > 5", "tool.inventory_levels.ok".
   when: z.string().trim().max(200).nullish().transform((v) => v || null),
   // branch: the step to go to when the condition holds.
   goto: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
@@ -131,14 +131,14 @@ export function liveNumberIn(fact) {
   const s = String(fact || '');
   const money = /(?:₱|\bphp\b|\bp(?=\s?\d))\s?\d|\d[\d,]*(?:\.\d{1,2})?\s*(?:pesos?|piso|php)\b/i;
   if (/\b(?:balance|utang|balanse|outstanding|babayaran)\b/i.test(s) && /\d/.test(s)) {
-    return { kind: 'balance', tool: 'account.summary', message: 'A customer balance changes with every order and payment: the agent reads it with account.summary.' };
+    return { kind: 'balance', tool: 'customer_account', message: 'A customer balance changes with every order and payment: the agent reads it with customer_account.' };
   }
   if (money.test(s)) {
-    return { kind: 'price', tool: 'water.products.list', message: 'Prices change in the POS catalog: the agent reads them with water.products.list (or product.inquiry). State the policy without the amount.' };
+    return { kind: 'price', tool: 'product_informations', message: 'Prices change in the POS catalog: the agent reads them with product_informations. State the policy without the amount.' };
   }
   if (/\b\d+\b[^.]{0,40}\b(?:in stock|natitira|remaining)\b/i.test(s)
     || /\bstock\b[^.]*\d/i.test(s)) {
-    return { kind: 'stock', tool: 'water.inventory', message: 'Stock counts change all day: the agent reads them with water.inventory.' };
+    return { kind: 'stock', tool: 'inventory_levels', message: 'Stock counts change all day: the agent reads them with product_informations or inventory_levels.' };
   }
   return null;
 }
@@ -165,7 +165,7 @@ export const Knowledge = z.object({
 
 /* ── Examples ─────────────────────────────────────────────── */
 
-// {{slots.quantity}}, {{tool.water.products.list.price_display}}, {{customer.name}}
+// {{slots.quantity}}, {{tool.product_informations.price_display}}, {{customer.name}}
 export const PLACEHOLDER = /\{\{\s*(slots|tool|customer)\.([a-z0-9_.]+)\s*\}\}/gi;
 const ANY_BRACES = /\{\{([^}]*)\}\}/g;
 

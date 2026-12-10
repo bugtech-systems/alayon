@@ -45,11 +45,17 @@ export function posEnabled() {
 /* Tenants mapped to POS stores in the AI database (tenants.settings.pos_store_id),
  * loaded by src/pos/tenants.js at startup and after a store is provisioned. */
 const dbTenantStores = new Map();
+const dbTenantTypes = new Map(); // tenant id -> POS business type (WATER_REFILLING, RESTAURANT, ...)
 export function setTenantStores(entries) {
   dbTenantStores.clear();
-  for (const [tenantId, storeId] of entries) if (tenantId && storeId) dbTenantStores.set(tenantId, storeId);
+  dbTenantTypes.clear();
+  for (const [tenantId, storeId, businessType] of entries) setTenantStore(tenantId, storeId, businessType);
 }
-export function setTenantStore(tenantId, storeId) { if (tenantId && storeId) dbTenantStores.set(tenantId, storeId); }
+export function setTenantStore(tenantId, storeId, businessType = null) {
+  if (!tenantId || !storeId) return;
+  dbTenantStores.set(tenantId, storeId);
+  if (businessType) dbTenantTypes.set(tenantId, String(businessType).toUpperCase());
+}
 
 /**
  * The POS store a tenant's agent works in: POS_TENANT_STORES, then the mapping in the AI
@@ -61,6 +67,17 @@ export function storeIdForTenant(tenantId = currentTenant()) {
     || dbTenantStores.get(tenantId)
     || (tenantId === config.defaultTenantId ? posConfig.defaultStoreId : null)
     || null;
+}
+
+/**
+ * The POS business type of a tenant's store, as the POS reports it (ADR 0003): the type saved
+ * on the tenant, else the type of the store the agent is signed into. Null until either is known.
+ */
+export function businessTypeForTenant(tenantId = currentTenant()) {
+  if (dbTenantTypes.has(tenantId)) return dbTenantTypes.get(tenantId);
+  const storeId = storeIdForTenant(tenantId);
+  const type = storeId ? sessions.get(storeId)?.merchant?.businessType : null;
+  return type ? String(type).toUpperCase() : null;
 }
 
 export function tenantForStore(storeId) {

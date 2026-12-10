@@ -25,46 +25,59 @@ Run the API tests, database tests included, with `docker compose --profile test 
 
 | Variable | Meaning |
 |---|---|
-| `POS_API_URL` | e.g. `http://localhost:4000/api/v1`. Empty means POS integration is off, and the legacy local tools are used. |
+| `POS_API_URL` | e.g. `http://localhost:4000/api/v1`. Empty means POS integration is off; the default tools then answer that the store system is not connected. |
 | `POS_EMAIL` / `POS_PASSWORD` | POS user the agent signs in as. Use a dedicated staff account with only the permissions the agent needs; locally it is the demo owner. |
 | `POS_STORE_ID` | Default POS store for the agent. |
 | `POS_TENANT_STORES` | Optional `tenantId:storeId,…` map when one AI deployment serves several stores. |
+| `POS_DATABASE_URL` | Read-only connection to the POS database, used by SQL custom tools. |
 | `POS_TEMPLATE_TENANT_ID` | Tenant whose agent setup a newly connected store starts from (default `DEFAULT_TENANT_ID`). |
 
 The client (`src/pos/client.js`) keeps one signed-in session per store and renews it on 401. It caches catalog and customer reads for 30 s; any write clears that cache. `/api/health` reports `pos`, and `ok` is false when the POS is configured but unreachable.
 
-## Tools (`src/tools/pos.js`)
+## Default tools (`src/tools/defaults.js`)
 
-Read-only tools:
-- `pos.store.info`
-- `water.products.list`, `product.inquiry`
-- `customer.search`, `customer.profile`
-- `account.summary`, `water.profile.get`
-- `container.status`
-- `payment.history`
-- `water.orders.list`, `water.order.status`, `water.next_delivery`
-- `water.order.quote`
-- `water.inventory`
-- `report.dashboard.summary`
+Every store gets the **Alayon Studio default tools**: thin wrappers over the Alayon POS API, listed with their endpoints in [pos-api-endpoints.md](pos-api-endpoints.md). Each tool declares the business types it serves (`business_types`); a store only sees the tools for its type. The type comes from the tenant setting `pos_business_type` (written when the store connects) or from the signed-in POS merchant. When the type is unknown, every default tool is offered. The Studio **Models → Tools** tab lists them with their type badges and POS endpoints.
+
+| Tool | Business types | POS call |
+|---|---|---|
+| `store_information` | all | `GET /merchant/me`, `GET /payment-methods` |
+| `product_informations` | all | `GET /catalog` (price tiers included) |
+| `bulk_pricing` | WHOLESALE, RETAIL | `GET /catalog` |
+| `laundry_price_list` | LAUNDRY | `GET /catalog` |
+| `inventory_levels` | all (staff) | `GET /inventory`, `GET /water/containers` for refilling |
+| `customers_lists`, `customer_profile` | all | `GET /customers` |
+| `customer_account`, `customer_statement` | all | `GET /customers/:id/statement`, … |
+| `order_history`, `order_status` | all | `GET /service-orders`, `GET /online-orders`, `GET /sales` |
+| `order_quote` | all but LAUNDRY | `POST /sales` (quote handshake) |
+| `order_cancel_check` | all | `GET /service-orders` |
+| `next_delivery` | WATER_REFILLING, LPG_REFILLING, LAUNDRY | `GET /service-orders` |
+| `recurring_deliveries`, `container_balance` | WATER_REFILLING, LPG_REFILLING | `GET /water/subscriptions`, `GET /water/containers` |
+| `staff_lists` | all | `GET /users` (no contact details or pay) |
+| `sales_summary` | all (staff) | `GET /dashboard/summary` |
 
 Write tools. Each one needs the customer's confirmation first.
 
 | Tool | POS call | Notes |
 |---|---|---|
-| `water.order.create` | `POST /sales` | A COD refill sale with `serviceOrder` REFILL/DELIVERY (or PICKUP). `source: ONLINE`: no cashier rings up a chat order, so the POS does not ask for an open drawer, the same as storefront orders. The price always comes from the POS. |
-| `water.order.cancel` | `PATCH /service-orders/:id/status` | Only while the job is QUEUED. |
-| `customer.create` | `POST /customers` | |
-| `payment.record` | `POST /customers/:id/payments` | |
+| `order_create` | `POST /sales` | COD sale, `source: ONLINE`. Refilling stores get a `serviceOrder` REFILL/DELIVERY (or PICKUP); other stores get a `delivery` line; restaurants send to the kitchen. The price always comes from the POS. |
+| `order_cancel` | `PATCH /service-orders/:id/status` | Only while the job is QUEUED. |
+| `laundry_pickup_schedule` | `POST /service-orders/pickups` | LAUNDRY only. |
+| `customer_create` | `POST /customers` | |
+| `payment_record` | `POST /customers/:id/payments` | |
 
-**Quote handshake.** `water.order.quote` posts the sale with zero totals. The POS refuses it with 422 and returns its own `details.expected` totals, so nothing is written. Create quotes again right before it posts, so the totals always match what the POS computes.
+**Quote handshake.** `order_quote` posts the sale with zero totals. The POS refuses it with 422 and returns its own `details.expected` totals, so nothing is written. Create quotes again right before it posts, so the totals always match what the POS computes.
 
 **Confirmation preview.** A write tool can name a read-only `preview` tool:
-- `water.order.create` → `water.order.quote`
-- `water.order.cancel` → `water.order.status`
+- `order_create` → `order_quote`
+- `order_cancel` → `order_cancel_check`
 
 While the agent waits for "yes", it runs the preview, so the question includes the real total or order reference. After "yes", the agent runs exactly the tool and arguments that were confirmed. It does not hand them back to the LLM tool loop.
 
-**Retired tools.** With the POS on, the legacy tools that read the old local business tables are unregistered (`RETIRED_WITH_POS`): `order.create`, `customer.update`, `inventory.adjust`, `report.*`, and so on.
+**Platform tools.** `knowledge.search`, `handoff.human` and `learn.*` are not POS tools and stay registered for every store.
+
+**Renamed and removed tools.** The old dotted tools (`water.*`, `account.*`, `subscription.*`, `galoan.*`, `referral.*`, `report.*`, …) are gone. Migration `m015_default_tools.sql` rewrites saved intents, procedure steps and training replies to the new names (`RENAMED_TOOLS` in `defaults.js`); intents whose tool has no replacement lose their tool.
+
+**SQL custom tools** query the Alayon POS database, not the AI database. Set `POS_DATABASE_URL` to a read-only POS database user. Every POS table in a query is replaced by a store-scoped view (`src/pos/sqlSchema.js`), so a query only sees the current store's rows; secrets (`RefreshToken`, password hashes, …) read as empty, and schema-qualified names are refused. Table and column names are Prisma's quoted CamelCase (`"Sale"."totalCents"`); money is in centavos.
 
 ## Agent safeguards added
 

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { checkIntent, draftIntentFromProposal } from '../src/intents/draft.js';
 
 const tools = new Map([
-  ['water.order.create', { name: 'water.order.create', mutating: true, args: { contact_number: 'string', quantity: 'number', schedule: 'string' }, required_args: ['contact_number', 'quantity'] }],
-  ['water.next_delivery', { name: 'water.next_delivery', mutating: false, args: { contact_number: 'string' }, required_args: [] }],
+  ['order_create', { name: 'order_create', mutating: true, args: { contact_number: 'string', quantity: 'number', schedule: 'string' }, required_args: ['contact_number', 'quantity'] }],
+  ['next_delivery', { name: 'next_delivery', mutating: false, args: { contact_number: 'string' }, required_args: [] }],
 ]);
 const intents = [
   { name: 'order_create', scope: 'orders', description: 'Place an order' },
@@ -24,7 +24,7 @@ const modelDraft = {
     { name: 'quantity', type: 'integer', label: 'Quantity', prompt: 'Ilang galon po?', example: 3, required: true },
     { name: 'schedule', type: 'date', label: 'Day', prompt: 'Kailan po?', required: 'true' },
   ],
-  tool_name: 'water.order.create',
+  tool_name: 'order_create',
   tool_payload_map: { quantity: 'quantity', colour: 'quantity' },
   confirmation_required: false,
   confirmation_template: 'Itutuloy ko po ba ang {{slots.quantity}} galon sa {{slots.schedule}}?',
@@ -95,7 +95,7 @@ test('form errors: duplicate slots, too few examples, live prices in a template'
   assert.equal(ok, false);
   assert.ok(checks.some((c) => c.level === 'error' && c.path === 'examples'));
   assert.ok(checks.some((c) => c.level === 'error' && c.path === 'slot_schema.1.name'));
-  assert.ok(checks.some((c) => c.level === 'warning' && c.path === 'response_template' && /water.products.list/.test(c.message)));
+  assert.ok(checks.some((c) => c.level === 'warning' && c.path === 'response_template' && /product_informations/.test(c.message)));
 });
 
 test('editing an intent does not warn that its own name exists; a new one with that name does', () => {

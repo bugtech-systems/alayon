@@ -123,7 +123,7 @@
         "success_rate": 100
       },
       {
-        "tool": "order.create",
+        "tool": "order_create",
         "write": true,
         "calls": 1,
         "ok": 1,
@@ -433,7 +433,7 @@
         "success_rate": 100
       },
       {
-        "tool": "order.create",
+        "tool": "order_create",
         "write": true,
         "calls": 1,
         "ok": 1,
@@ -1246,7 +1246,7 @@
               {
                 "label": "Order",
                 "value": "#1042",
-                "source": "tool:order.create"
+                "source": "tool:order_create"
               }
             ],
             "needs": null,
@@ -1280,7 +1280,7 @@
               "ms": 400,
               "ok": true,
               "code": null,
-              "tool": "order.create",
+              "tool": "order_create",
               "depth": null,
               "error": null,
               "write": true
@@ -1379,7 +1379,7 @@
           },
           "price_check": null,
           "confirmation": {
-            "tool": "order.create",
+            "tool": "order_create",
             "approved": true,
             "awaiting": false,
             "decision": "proceed",
@@ -1529,7 +1529,7 @@
           },
           "price_check": null,
           "confirmation": {
-            "tool": "order.create",
+            "tool": "order_create",
             "approved": false,
             "awaiting": true,
             "decision": null,
@@ -1590,7 +1590,7 @@
             {
               "label": "Order",
               "value": "#1042",
-              "source": "tool:order.create"
+              "source": "tool:order_create"
             }
           ],
           "needs": null,
@@ -1624,7 +1624,7 @@
             "ms": 400,
             "ok": true,
             "code": null,
-            "tool": "order.create",
+            "tool": "order_create",
             "depth": null,
             "error": null,
             "write": true
@@ -1723,7 +1723,7 @@
         },
         "price_check": null,
         "confirmation": {
-          "tool": "order.create",
+          "tool": "order_create",
           "approved": true,
           "awaiting": false,
           "decision": "proceed",
@@ -1748,7 +1748,7 @@
               {
                 "label": "Order",
                 "value": "#1042",
-                "source": "tool:order.create"
+                "source": "tool:order_create"
               }
             ],
             "needs": null,
@@ -1782,7 +1782,7 @@
               "ms": 400,
               "ok": true,
               "code": null,
-              "tool": "order.create",
+              "tool": "order_create",
               "depth": null,
               "error": null,
               "write": true
@@ -1881,7 +1881,7 @@
           },
           "price_check": null,
           "confirmation": {
-            "tool": "order.create",
+            "tool": "order_create",
             "approved": true,
             "awaiting": false,
             "decision": "proceed",
@@ -1933,5 +1933,5 @@
       }
     ]
   },
-  "csv": "created_at,turn_id,session_id,channel,user_text,reply,intent,classifier_intent,action,confidence,routed_by,flow_mode,stage,awaiting,ms_total,ms_customer,ms_retrieve,ms_classify,ms_agent,ms_compose,ms_persist,tools,tools_failed,guards,confirm_awaiting,confirm_decision,lang_in,lang_out,lang_match,promoted,knowledge,examples,classify_model,compose_model,trace_id\n2001-01-03T02:00:01.000Z,tp_6,ses_tp_c,,hello,Hello po!,greeting,greeting,respond,0.8,classifier,open,respond,,900,10,50,200,300,300,20,,,,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_6\n2001-01-03T02:00:00.000Z,tp_5,ses_tp_c,studio,What is my balance?,Your balance is 250 pesos.,account_balance,account_balance,respond,0.8,classifier,open,respond,slot,900,10,50,200,300,300,20,customer.balance:ok,,,false,,en,en,true,1,2,3,qwen,qwen,trc_tp_5\n2001-01-02T01:00:01.000Z,tp_4,ses_tp_b,chat,asdf qwer,\"Pasensya na po, hindi ko po naintindihan.\",fallback,fallback,fallback,0.1,classifier,open,fallback,,900,10,50,200,300,300,20,,,grounding_blocked,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_4\n2001-01-02T01:00:00.000Z,tp_3,ses_tp_b,chat,Magkano refill?,Refill is 30 pesos.,price_check,price_check,respond,0.55,promoted_override,open,respond,,900,10,50,200,300,300,20,product.list:fail,product.list: POS timed out,,false,,tl,en,false,1,2,3,qwen,qwen,trc_tp_3\n2001-01-01T00:00:02.000Z,tp_2,ses_tp_a,sms,\"Oo, tuloy po\",Naipasok na po ang order #1042.,order_create,order_create,respond,0.8,pending_decision,open,respond,,900,10,50,200,300,300,20,order.create:ok,,,false,proceed,tl,tl,true,1,2,3,qwen,qwen,trc_tp_2\n2001-01-01T00:00:01.000Z,tp_1,ses_tp_a,sms,Order po ng 2 galon,\"Sige po, 2 galon. Itutuloy ko na po?\",order_create,order_create,respond,0.8,classifier,open,respond,confirmation,900,10,50,200,300,300,20,product.search:ok,,,true,,tl,tl,true,1,2,3,qwen,qwen,trc_tp_1"
+  "csv": "created_at,turn_id,session_id,channel,user_text,reply,intent,classifier_intent,action,confidence,routed_by,flow_mode,stage,awaiting,ms_total,ms_customer,ms_retrieve,ms_classify,ms_agent,ms_compose,ms_persist,tools,tools_failed,guards,confirm_awaiting,confirm_decision,lang_in,lang_out,lang_match,promoted,knowledge,examples,classify_model,compose_model,trace_id\n2001-01-03T02:00:01.000Z,tp_6,ses_tp_c,,hello,Hello po!,greeting,greeting,respond,0.8,classifier,open,respond,,900,10,50,200,300,300,20,,,,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_6\n2001-01-03T02:00:00.000Z,tp_5,ses_tp_c,studio,What is my balance?,Your balance is 250 pesos.,account_balance,account_balance,respond,0.8,classifier,open,respond,slot,900,10,50,200,300,300,20,customer.balance:ok,,,false,,en,en,true,1,2,3,qwen,qwen,trc_tp_5\n2001-01-02T01:00:01.000Z,tp_4,ses_tp_b,chat,asdf qwer,\"Pasensya na po, hindi ko po naintindihan.\",fallback,fallback,fallback,0.1,classifier,open,fallback,,900,10,50,200,300,300,20,,,grounding_blocked,false,,unknown,tl,,1,2,3,qwen,qwen,trc_tp_4\n2001-01-02T01:00:00.000Z,tp_3,ses_tp_b,chat,Magkano refill?,Refill is 30 pesos.,price_check,price_check,respond,0.55,promoted_override,open,respond,,900,10,50,200,300,300,20,product.list:fail,product.list: POS timed out,,false,,tl,en,false,1,2,3,qwen,qwen,trc_tp_3\n2001-01-01T00:00:02.000Z,tp_2,ses_tp_a,sms,\"Oo, tuloy po\",Naipasok na po ang order #1042.,order_create,order_create,respond,0.8,pending_decision,open,respond,,900,10,50,200,300,300,20,order_create:ok,,,false,proceed,tl,tl,true,1,2,3,qwen,qwen,trc_tp_2\n2001-01-01T00:00:01.000Z,tp_1,ses_tp_a,sms,Order po ng 2 galon,\"Sige po, 2 galon. Itutuloy ko na po?\",order_create,order_create,respond,0.8,classifier,open,respond,confirmation,900,10,50,200,300,300,20,product.search:ok,,,true,,tl,tl,true,1,2,3,qwen,qwen,trc_tp_1"
 }

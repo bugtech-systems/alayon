@@ -1,7 +1,8 @@
 'use client';
 // Custom tools: calls the owner writes for the agent.
 //   API call:  GET or POST to a URL with {{argument}} placeholders, an optional secret header.
-//   SQL query: one read-only SELECT over this store's data; {{argument}} values are bound safely.
+//   SQL query: one read-only SELECT over this store's Alayon POS tables (its own rows only);
+//              {{argument}} values are bound safely.
 //   Connector: bound to one the server admin configured (CUSTOM_TOOL_CONNECTORS), when there are any.
 // Generate drafts the whole tool from a plain request (the model writes the SQL or API call and
 // sample values); the form is filled in to check, test and save.
@@ -30,7 +31,7 @@ type ToolConfig = {
 };
 type Tool = { name: string; kind: Kind; connector: string | null; description: string; config: ToolConfig; has_secret: boolean };
 type Connector = { id: string; type: 'api' | 'mcp' | 'sql'; mutating: boolean; args: Record<string, string> };
-type Catalog = { tools: Tool[]; connectors: Connector[]; sql_tables: { table: string; columns: string[] }[] };
+type Catalog = { tools: Tool[]; connectors: Connector[]; sql_tables: { table: string; columns: string[]; note?: string }[] };
 type Arg = { name: string; type: ArgType; required: boolean };
 type TestResult = { ok: boolean; message: string; data: unknown; error?: string; ms: number };
 type Generated = {
@@ -41,11 +42,11 @@ type Generated = {
 const PREFIX = 'custom.';
 const KINDS: { key: Kind; label: string; icon: typeof Globe; help: string }[] = [
   { key: 'api', label: 'API call', icon: Globe, help: 'Call a web service: loyalty points, delivery tracking, a booking system.' },
-  { key: 'sql', label: 'SQL query', icon: Database, help: "Read this store's data with one SELECT: orders, customers, sessions." },
+  { key: 'sql', label: 'SQL query', icon: Database, help: "Read this store's Alayon POS data with one SELECT: sales, customers, products, jobs, staff." },
   { key: 'connector', label: 'Connector', icon: Plug, help: 'Use a connection the server admin set up.' },
 ];
 const BUILTINS = ['customer_phone', 'customer_id', 'customer_name'];
-const EXAMPLE_SQL = 'SELECT current_intent, turn_count, last_active_at\n  FROM ai_sessions\n WHERE contact_number = {{customer_phone}}\n ORDER BY last_active_at DESC';
+const EXAMPLE_SQL = 'SELECT "receiptNo", "totalCents" / 100.0 AS total_php, "createdAt"\n  FROM "Sale"\n WHERE "customerId" = {{customer_id}}\n ORDER BY "createdAt" DESC\n LIMIT 10';
 
 type Draft = {
   kind: Kind; name: string; description: string; connector: string;
@@ -277,17 +278,18 @@ function ToolEditor({ draft: d, setDraft, isNew, saved, connectors, tables, savi
 
       {d.kind === 'sql' && (
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
-          <Field label="Query" hint="One SELECT. Put {{argument}} where a value goes; it is passed safely, never pasted into the SQL. Read only, this store's rows only, up to 50 rows.">
+          <Field label="Query" hint='One SELECT over the Alayon POS tables. Quote table and column names ("Sale"."totalCents"); money is in centavos. Put {{argument}} where a value goes; it is passed safely, never pasted into the SQL. {{customer_id}} is the POS customer. Read only, this store&apos;s rows only, up to 50 rows.'>
             {(p) => <Textarea {...p} required rows={7} spellCheck={false} className="font-mono text-xs" placeholder={EXAMPLE_SQL} value={d.query} onChange={(e) => set({ query: e.target.value })} />}
           </Field>
           <div className="text-xs">
-            <div className="text-muted mb-1">Tables you can read</div>
+            <div className="text-muted mb-1">Alayon POS tables you can read</div>
             <ul className="max-h-48 overflow-y-auto rounded-lg border border-border divide-y divide-border">
               {tables.map((t) => (
                 <li key={t.table} className="px-2 py-1">
                   <details>
                     <summary className="font-mono cursor-pointer">{t.table}</summary>
                     <p className="font-mono text-[11px] text-muted-2 break-words">{t.columns.join(', ')}</p>
+                    {t.note && <p className="text-[11px] text-muted mt-0.5">{t.note}</p>}
                   </details>
                 </li>
               ))}

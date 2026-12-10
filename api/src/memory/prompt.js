@@ -92,7 +92,7 @@ export function memoryUsed({ procedure = null, knowledge = [], examples = [], pr
 
 /* ── Price guard ──────────────────────────────────────────── */
 
-export const CATALOG_TOOLS = new Set(['water.products.list', 'product.inquiry']);
+export const CATALOG_TOOLS = new Set(['product_informations']);
 
 /** Products the catalog tools returned this turn: [{ name, category, price }]. */
 export function catalogProducts({ toolRuns = [], toolResult = null } = {}) {

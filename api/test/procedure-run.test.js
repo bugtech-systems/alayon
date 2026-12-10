@@ -11,9 +11,9 @@ const order = Procedure.parse({
   steps: [
     { action: 'ask', slot: 'quantity', instruction: 'Ask how many gallons' },
     { action: 'ask', slot: 'delivery_date', instruction: 'Ask when to deliver' },
-    { action: 'tool', tool: 'water.inventory', instruction: 'Check stock', on_failure: 6 },
+    { action: 'tool', tool: 'inventory_levels', instruction: 'Check stock', on_failure: 6 },
     { action: 'confirm', instruction: 'Confirm the total' },
-    { action: 'tool', tool: 'water.order.create', args_from: { quantity: '{{slots.quantity}}', note: 'Deliver {{slots.delivery_date}}' }, instruction: 'Place the order' },
+    { action: 'tool', tool: 'order_create', args_from: { quantity: '{{slots.quantity}}', note: 'Deliver {{slots.delivery_date}}' }, instruction: 'Place the order' },
     { action: 'respond', instruction: 'Say the order is placed, or that stock ran out' },
   ],
 });
@@ -21,7 +21,7 @@ const order = Procedure.parse({
 test('a step type says what it does, and the schema checks each type', () => {
   assert.equal(isTypedProcedure(order), true);
   assert.equal(isTypedProcedure({ steps: [{ instruction: 'x', tool: null }] }), false);
-  assert.deepEqual(procedureTools(order), ['water.inventory', 'water.order.create']);
+  assert.deepEqual(procedureTools(order), ['inventory_levels', 'order_create']);
   assert.deepEqual(order.steps[4].args_map, { quantity: '{{slots.quantity}}', note: 'Deliver {{slots.delivery_date}}' });
   const bad = Procedure.safeParse({ intent: 'x_y', goal: 'g', steps: [
     { action: 'ask', instruction: 'Ask' },
@@ -38,13 +38,13 @@ test('a step type says what it does, and the schema checks each type', () => {
 });
 
 test('conditions read slots, customer fields and tool results', () => {
-  const ctx = { slots: { quantity: '6', kind: 'Refill' }, customer: { vip: true }, tools: { 'water.inventory': { ok: true, data: { available: 4 } } } };
+  const ctx = { slots: { quantity: '6', kind: 'Refill' }, customer: { vip: true }, tools: { 'inventory_levels': { ok: true, data: { available: 4 } } } };
   assert.equal(evalCondition('slots.quantity > 5', ctx), true);
   assert.equal(evalCondition('slots.kind == "refill" and customer.vip', ctx), true);
-  assert.equal(evalCondition('tool.water.inventory.ok and tool.water.inventory.available < slots.quantity', ctx), false, 'compares with a number only');
-  assert.equal(evalCondition('tool.water.inventory.available < 5', ctx), true);
+  assert.equal(evalCondition('tool.inventory_levels.ok and tool.inventory_levels.available < slots.quantity', ctx), false, 'compares with a number only');
+  assert.equal(evalCondition('tool.inventory_levels.available < 5', ctx), true);
   assert.equal(evalCondition('!slots.address or slots.quantity == 1', ctx), true);
-  assert.equal(evalCondition('tool.water.order.create.ok', ctx), false, 'a tool that did not run is not ok');
+  assert.equal(evalCondition('tool.order_create.ok', ctx), false, 'a tool that did not run is not ok');
   assert.equal(evalCondition('nonsense here', ctx), false);
 });
 
@@ -52,11 +52,11 @@ test('the walk stops at the first step the turn cannot pass', () => {
   assert.deepEqual(walkProcedure(order, { slots: {} }).stop, { kind: 'ask', step: 1, slot: 'quantity' });
   assert.deepEqual(walkProcedure(order, { slots: { quantity: 3 } }).stop, { kind: 'ask', step: 2, slot: 'delivery_date' });
   const full = { quantity: 3, delivery_date: 'bukas' };
-  assert.deepEqual(walkProcedure(order, { slots: full }).stop, { kind: 'tool', step: 3, tool: 'water.inventory' });
-  const tools = { 'water.inventory': { ok: true } };
+  assert.deepEqual(walkProcedure(order, { slots: full }).stop, { kind: 'tool', step: 3, tool: 'inventory_levels' });
+  const tools = { 'inventory_levels': { ok: true } };
   assert.deepEqual(walkProcedure(order, { slots: full, tools }).stop, { kind: 'confirm', step: 4 });
-  assert.deepEqual(walkProcedure(order, { slots: full, tools, confirmed: true }).stop, { kind: 'tool', step: 5, tool: 'water.order.create' });
-  const failed = walkProcedure(order, { slots: full, tools: { 'water.inventory': { ok: false } } });
+  assert.deepEqual(walkProcedure(order, { slots: full, tools, confirmed: true }).stop, { kind: 'tool', step: 5, tool: 'order_create' });
+  const failed = walkProcedure(order, { slots: full, tools: { 'inventory_levels': { ok: false } } });
   assert.deepEqual(failed.path, [1, 2, 3, 6], 'on_failure jumps to the respond step');
   assert.deepEqual(failed.notes, ['Say the order is placed, or that stock ran out']);
 });
@@ -64,11 +64,11 @@ test('the walk stops at the first step the turn cannot pass', () => {
 test('a branch jumps when its condition holds', () => {
   const p = Procedure.parse({ intent: 'refill', goal: 'g', steps: [
     { action: 'branch', when: 'slots.quantity >= 10', goto: 3, instruction: 'Bulk orders skip the stock check' },
-    { action: 'tool', tool: 'water.inventory', instruction: 'Check stock' },
+    { action: 'tool', tool: 'inventory_levels', instruction: 'Check stock' },
     { action: 'respond', instruction: 'Answer' },
   ] });
   assert.deepEqual(walkProcedure(p, { slots: { quantity: 12 } }).path, [1, 3]);
-  assert.equal(walkProcedure(p, { slots: { quantity: 2 } }).stop.tool, 'water.inventory');
+  assert.equal(walkProcedure(p, { slots: { quantity: 2 } }).stop.tool, 'inventory_levels');
   const loop = Procedure.parse({ intent: 'loop_x', goal: 'g', steps: [{ action: 'branch', when: 'slots.a', goto: 1, instruction: 'forever' }] });
   assert.equal(walkProcedure(loop, { slots: { a: 1 } }).stop.kind, 'loop');
 });
@@ -79,22 +79,22 @@ test('arguments come from slots, keeping a whole value\'s type', () => {
 });
 
 test('running the steps calls reads, stops before a write until confirmed, then writes', async () => {
-  const specs = { 'water.inventory': { requires: [] }, 'water.order.create': { write: true, requires: ['quantity', 'delivery_date'] } };
+  const specs = { 'inventory_levels': { requires: [] }, 'order_create': { write: true, requires: ['quantity', 'delivery_date'] } };
   const calls = [];
   const callTool = async (name, args) => { calls.push([name, args]); return { ok: true, data: { name } }; };
   const slots = { quantity: 3, delivery_date: 'bukas' };
   const first = await runProcedure({ procedure: order, slots, toolSpec: (n) => specs[n], callTool });
-  assert.deepEqual(first.toolRuns.map((r) => r.tool), ['water.inventory']);
+  assert.deepEqual(first.toolRuns.map((r) => r.tool), ['inventory_levels']);
   assert.equal(first.walk.stop.kind, 'confirm');
   calls.length = 0;
   const yes = await runProcedure({ procedure: order, slots, confirmed: true, toolSpec: (n) => specs[n], callTool });
-  assert.deepEqual(calls.map((c) => c[0]), ['water.inventory', 'water.order.create']);
+  assert.deepEqual(calls.map((c) => c[0]), ['inventory_levels', 'order_create']);
   assert.deepEqual(calls[1][1], { quantity: 3, note: 'Deliver bukas', delivery_date: 'bukas' }, 'required args fall back to slots of the same name');
   assert.equal(yes.walk.stop.kind, 'done');
   assert.deepEqual(yes.toolRuns.map((r) => r.step), [3, 5]);
 
   // No confirm step: a write still waits for a yes.
-  const bare = Procedure.parse({ intent: 'bare', goal: 'g', steps: [{ action: 'tool', tool: 'water.order.create', instruction: 'Place it' }] });
+  const bare = Procedure.parse({ intent: 'bare', goal: 'g', steps: [{ action: 'tool', tool: 'order_create', instruction: 'Place it' }] });
   calls.length = 0;
   const held = await runProcedure({ procedure: bare, slots, toolSpec: (n) => specs[n], callTool });
   assert.equal(calls.length, 0);

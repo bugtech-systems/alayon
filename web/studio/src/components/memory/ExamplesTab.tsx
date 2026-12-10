@@ -23,8 +23,8 @@ const TONES = ['warm', 'brief', 'formal', 'playful', 'apologetic', 'reassuring',
 // Sample values for the template preview.
 const SAMPLE: Record<string, string> = {
   'customer.name': 'Ana', 'customer.first_name': 'Ana', 'slots.quantity': '3', 'slots.delivery_date': 'bukas',
-  'slots.contact_number': '0917XXXXXXX', 'tool.water.products.list.price_display': 'PHP 45.00',
-  'tool.water.order.status.reference': 'RF-20261208-0001', 'tool.water.order.status.status': 'out for delivery',
+  'slots.contact_number': '0917XXXXXXX', 'tool.product_informations.price_display': 'PHP 45.00',
+  'tool.order_status.reference': 'RF-20261208-0001', 'tool.order_status.status': 'out for delivery',
 };
 
 export function ExamplesTab({ canEdit }: { canEdit: boolean }) {
@@ -134,7 +134,7 @@ function ExampleEditor({ record, canEdit, onClose, defaultIntent }: {
           {(p) => <Textarea {...p} rows={4} value={form.reply} maxLength={1200} onChange={(e) => set('reply', e.target.value)} />}
         </Field>
         <Field label="Template (optional)"
-          hint="The reply with its live parts as placeholders: {{slots.quantity}}, {{tool.water.order.status.reference}}, {{customer.name}}."
+          hint="The reply with its live parts as placeholders: {{slots.quantity}}, {{tool.order_status.reference}}, {{customer.name}}."
           error={errs.byPath.template ?? (parts.unknown.length ? `Unknown placeholder {{${parts.unknown[0]}}}` : null)}>
           {(p) => <Textarea {...p} rows={3} className="font-mono text-xs" value={form.template ?? ''} maxLength={1200} onChange={(e) => set('template', e.target.value || null)} />}
         </Field>

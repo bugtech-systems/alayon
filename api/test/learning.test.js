@@ -275,7 +275,7 @@ test('Training mode saves ordered procedure steps as versioned drafts', { skip }
   const { runTool } = await import('../src/tools/index.js');
   const args = { intent_name: 'bulk_discount', steps: [
     'Ask for the order quantity',
-    { description: 'Check the catalog', tool: 'water.products.list' },
+    { description: 'Check the catalog', tool: 'product_informations' },
   ] };
   for (const version of [1, 2]) {
     const result = await inT(() => runTool('learn.procedure_draft', { args, session: { id: 'ses_f1' } }));
@@ -287,15 +287,15 @@ test('Training mode saves ordered procedure steps as versioned drafts', { skip }
       'SELECT instruction, tool_name FROM ai_procedure_steps WHERE procedure_id = $1 ORDER BY step_no', [result.data.procedure_id]);
     assert.deepEqual(steps, [
       { instruction: 'Ask for the order quantity', tool_name: null },
-      { instruction: 'Check the catalog', tool_name: 'water.products.list' },
+      { instruction: 'Check the catalog', tool_name: 'product_informations' },
     ]);
   }
 });
 
 test('procedure: create draft, edit, activate; only one active per intent', { skip }, async () => {
   const body = { intent_name: 'weekend_delivery', steps: [
-    { description: 'Check the address', tool_name: 'customer.profile', prerequisites: ['customer.id'] },
-    { description: 'Book the slot', tool_name: 'order.create', prerequisites: ['slots.date', 'slots.quantity'], next_intent: 'order_confirm' },
+    { description: 'Check the address', tool_name: 'customer_profile', prerequisites: ['customer.id'] },
+    { description: 'Book the slot', tool_name: 'order_create', prerequisites: ['slots.date', 'slots.quantity'], next_intent: 'order_confirm' },
   ] };
   const c1 = await (await api('/learning/procedures', { role: 'trainer', method: 'POST', body })).json();
   const c2 = await (await api('/learning/procedures', { role: 'trainer', method: 'POST', body })).json();

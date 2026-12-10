@@ -1,6 +1,7 @@
 'use client';
 // Models and tools. Models tab: one model picker per pipeline role (docs/studio-v2-design.md §8).
-// Tools tab: custom tools and the POS tool registry. Tool log: recent tool calls.
+// Tools tab: custom tools, the Alayon Studio default tools (Alayon POS API) and the platform tools.
+// Tool log: recent tool calls.
 // Server tab: the store's AI server, installing models on it, and the stores (was Settings).
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +14,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { Empty } from '@/components/ui/Empty';
 import { Loading, LoadError } from '@/components/ui/State';
-import { intentsApi, modelRolesApi, modelsApi, toolArgs } from '@/lib/api/studio';
+import { intentsApi, modelRolesApi, modelsApi, toolArgs, type ToolSpec } from '@/lib/api/studio';
 import { dateTime, duration } from '@/lib/format';
 import { CustomTools } from '@/components/models/CustomTools';
 import { RolePickers } from '@/components/models/RolePickers';
@@ -42,31 +43,52 @@ function ToolsTab() {
     }
     return map;
   }, [intents.data]);
-  const list = tools.data?.tools ?? [];
+  const all = tools.data?.tools ?? [];
+  const storeType = tools.data?.business_type ?? null;
+  const defaults = all.filter((t) => t.source === 'default');
+  const others = all.filter((t) => t.source !== 'default');
+  const typeLabel = (t: string) => t.toLowerCase().replace(/_/g, ' ');
+  const row = (t: ToolSpec) => (
+    <li key={t.name} className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-mono text-sm">{t.name}</span>
+        {t.mutating ? <Badge tone="yellow"><PencilLine size={11} /> writes POS data</Badge> : <Badge tone="green">read only</Badge>}
+        {t.business_types?.length ? <Badge>{t.business_types.map(typeLabel).join(', ')}</Badge> : t.source === 'default' ? <Badge>every store</Badge> : null}
+        {(usedBy.get(t.name) ?? []).map((n) => <Badge key={n} tone="brand" className="font-mono">{n}</Badge>)}
+      </div>
+      <p className="text-xs text-muted mt-1">{t.description}</p>
+      {!!t.endpoints?.length && (
+        <p className="text-xs mt-1"><span className="text-muted">Alayon POS API: </span>
+          {t.endpoints.map((e) => <span key={e} className="font-mono mr-2">{e}</span>)}
+        </p>
+      )}
+      {toolArgs(t).length > 0 && (
+        <p className="text-xs mt-1"><span className="text-muted">Arguments: </span>
+          {toolArgs(t).map((a) => <span key={a} className="font-mono mr-2">{a}{t.requires.includes(a) ? '*' : ''}</span>)}
+        </p>
+      )}
+    </li>
+  );
+  if (tools.isLoading) return <Card><CardBody><Loading rows={4} /></CardBody></Card>;
+  if (tools.isError) return <Card><LoadError what="the tools" error={tools.error} onRetry={() => tools.refetch()} /></Card>;
   return (
-    <Card>
-      <CardTitle title="All tools" sub="What the agent can call, with the intents that use each tool." />
-      {tools.isLoading ? <CardBody><Loading rows={4} /></CardBody> : tools.isError ? <LoadError what="the tools" error={tools.error} onRetry={() => tools.refetch()} /> :
-        !list.length ? <Empty title="No tools" description="The API has no tools registered." /> : (
-          <ul className="divide-y divide-border border-t border-border">
-            {list.map((t) => (
-              <li key={t.name} className="px-4 py-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-sm">{t.name}</span>
-                  {t.mutating ? <Badge tone="yellow"><PencilLine size={11} /> writes POS data</Badge> : <Badge tone="green">read only</Badge>}
-                  {(usedBy.get(t.name) ?? []).map((n) => <Badge key={n} tone="brand" className="font-mono">{n}</Badge>)}
-                </div>
-                <p className="text-xs text-muted mt-1">{t.description}</p>
-                {toolArgs(t).length > 0 && (
-                  <p className="text-xs mt-1"><span className="text-muted">Arguments: </span>
-                    {toolArgs(t).map((a) => <span key={a} className="font-mono mr-2">{a}{t.requires.includes(a) ? '*' : ''}</span>)}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-    </Card>
+    <>
+      <Card>
+        <CardTitle
+          title="Alayon Studio default tools"
+          sub={`Read and act on this store's data through the Alayon POS API, with the POS's own permissions and rules${storeType ? `. Shown for a ${typeLabel(storeType)} store` : ''}. An intent must list a tool before the agent calls it.`}
+        />
+        {!defaults.length
+          ? <Empty title="No default tools" description="The POS connection is off (POS_API_URL), so the agent has no store data tools." />
+          : <ul className="divide-y divide-border border-t border-border">{defaults.map(row)}</ul>}
+      </Card>
+      <Card>
+        <CardTitle title="Other tools" sub="Store knowledge, staff hand-off, Training mode, and your custom tools, with the intents that use each tool." />
+        {!others.length
+          ? <Empty title="No other tools" description="The API has no other tools registered." />
+          : <ul className="divide-y divide-border border-t border-border">{others.map(row)}</ul>}
+      </Card>
+    </>
   );
 }
 

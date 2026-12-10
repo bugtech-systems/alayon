@@ -1,14 +1,18 @@
 // Custom tools. Two sources join the tool registry for the open store:
 //   1. Connector tools: a name and description bound to a connector the server admin set in
 //      CUSTOM_TOOL_CONNECTORS (an HTTP API, an MCP server or a fixed SQL query).
-//   2. Owner-written tools (migrations/m013): an HTTP request or a read-only SELECT the owner
-//      writes in the Studio, with {{arg}} placeholders the agent fills from the intent's slots.
+//   2. Owner-written tools (migrations/m013): an HTTP request, or a read-only SELECT over the
+//      store's Alayon POS tables (pos/sqlSchema.js), with {{arg}} placeholders the agent fills
+//      from the intent's slots.
 // An intent must list a tool before the agent can call it.
 import pg from 'pg';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { currentTenant, q, tx } from '../db.js';
+import { currentTenant, q } from '../db.js';
 import { withToolSpecs } from './index.js';
+import { storeIdForTenant, posEnabled } from '../pos/client.js';
+import { findCustomerByPhone, posPhone } from '../pos/data.js';
+import { posScopeCtes, posSqlCatalog } from '../pos/sqlSchema.js';
 
 const LIMIT = 64 * 1024;
 const TIMEOUT = 8000;
@@ -194,14 +198,12 @@ export const BUILTINS = {
 };
 const MAX_ROWS = 50;
 const PLACEHOLDER = /\{\{\s*([a-z][a-z0-9_]{0,40})\s*\}\}/g;
-// Functions a SQL tool may not call: changing the session (and so the store it reads),
-// running other SQL text, or reaching the server's files and catalogs.
+// Functions a SQL tool may not call: changing the session, running other SQL text, or reaching
+// the server's files and catalogs.
 const SQL_BLOCKED = /\b(set_config|current_setting|pg_\w+|lo_\w+|dblink\w*|query_to_\w+|table_to_\w+|cursor_to_\w+|schema_to_\w+|database_to_\w+|txid_\w+|nextval|setval)\s*\(/i;
-const SQL_TABLES = [
-  'customers', 'customer_water_profiles', 'addresses', 'products', 'inventory', 'orders',
-  'order_items', 'payments', 'jug_movements', 'stores',
-  'ai_sessions', 'ai_messages', 'ai_intents', 'ai_training', 'ai_procedures', 'ai_procedure_steps',
-];
+// A schema-qualified name (public."Customer") would read past the store's own rows, and the
+// system catalogs describe the whole database: a SQL tool names POS tables only, unqualified.
+const SQL_OUTSIDE_STORE = /(?:\b(?:public|pg_catalog|pg_toast|information_schema)|"(?:public|pg_catalog|pg_toast|information_schema)")\s*\.|\bpg_[a-z_]+|\binformation_schema\b|\b_prisma_migrations\b/i;
 
 const placeholders = (text) => [...String(text || '').matchAll(PLACEHOLDER)].map((m) => m[1]);
 
@@ -250,6 +252,7 @@ export function validateDefinition(kind, raw = {}) {
     if (/\$\d/.test(query)) bad('Use {{name}} placeholders for arguments, not $1.');
     if (/--|\/\*/.test(query)) bad('Remove the comments from the query.');
     if (SQL_BLOCKED.test(query)) bad('The query calls a function tools may not use.');
+    if (SQL_OUTSIDE_STORE.test(query.replace(/'[^']*'/g, "''"))) bad('Name POS tables without a schema, e.g. "Customer", and leave out the system catalogs.');
     if (/\b(insert|update|delete|merge|truncate|alter|drop|create|grant|revoke|copy|call|do|lock|vacuum|refresh)\b/i.test(query.replace(/'[^']*'/g, "''"))) {
       bad('A query tool only reads data; it cannot change it.');
     }
@@ -366,18 +369,59 @@ async function runApi(def, values, secret) {
   return pick(body, def.result_path);
 }
 
+/* ── SQL tools: the store's rows of the Alayon POS database ─────────── */
+
+let posPool = null;
+let posTables = null; // every table in the POS database, so unknown ones read as empty
+
+function posDb() {
+  if (posPool) return posPool;
+  const connectionString = process.env.POS_DATABASE_URL;
+  if (!connectionString) throw new Error('SQL tools need the POS database: the server admin sets POS_DATABASE_URL (a read-only user).');
+  posPool ||= new pg.Pool({ connectionString, max: Number(process.env.POS_DATABASE_POOL || 3), connectionTimeoutMillis: TIMEOUT, idleTimeoutMillis: 30_000 });
+  return posPool;
+}
+
+/** Test hook: use another pool (or none). */
+export function setPosSqlPool(pool) { posPool = pool; posTables = null; }
+
+/** The statement a SQL tool runs: the owner's query inside the store's table scope, row-capped. */
+export function scopedSql(query, existingTables = null) {
+  const { text, order } = compileSql(query);
+  const store = `$${order.length + 1}::text`;
+  return { text: `WITH ${posScopeCtes(store, existingTables)}\nSELECT * FROM (${text}) AS tool_result LIMIT ${MAX_ROWS + 1}`, order };
+}
+
 async function runSql(def, values) {
-  const { text, order } = compileSql(def.query);
-  return tx(async (client) => {
-    await client.query('SET LOCAL transaction_read_only = on');
+  const storeId = storeIdForTenant();
+  if (!storeId) throw new Error('This store is not linked to a POS store.');
+  const client = await posDb().connect();
+  try {
+    await client.query('BEGIN READ ONLY');
     await client.query("SET LOCAL statement_timeout = '5s'");
-    await client.query('SET LOCAL ROLE alayon_tool_reader');
-    const { rows } = await client.query({
-      text: `SELECT * FROM (${text}) AS tool_result LIMIT ${MAX_ROWS + 1}`,
-      values: order.map((name) => values[name] ?? null),
-    });
+    posTables ||= (await client.query(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")).rows.map((r) => r.table_name);
+    const { text, order } = scopedSql(def.query, posTables);
+    const { rows } = await client.query({ text, values: [...order.map((name) => values[name] ?? null), storeId] });
+    await client.query('COMMIT');
     return rows;
-  });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** SQL tools compare against POS rows: the phone as the POS keeps it, and the POS customer id. */
+async function posBuiltins(def, values) {
+  const out = { ...values };
+  if (values.customer_phone) out.customer_phone = posPhone(values.customer_phone);
+  out.customer_id = null;
+  if (placeholders(def.query).includes('customer_id') && values.customer_phone && posEnabled()) {
+    out.customer_id = (await findCustomerByPhone(values.customer_phone).catch(() => null))?.id ?? null;
+  }
+  return out;
 }
 
 /** Runs an owner-written tool. Returns { ok, message, data, error? }; never throws. */
@@ -387,7 +431,7 @@ export async function runOwnTool(kind, def, { args = {}, secret = null, ctx = {}
   if (invalid) return { ok: false, message: `The ${invalid.replaceAll('_', ' ')} given is not valid.`, data: null, error: `invalid argument ${invalid}` };
   try {
     if (kind === 'sql') {
-      const rows = await runSql(def, values);
+      const rows = await runSql(def, await posBuiltins(def, values));
       const more = rows.length > MAX_ROWS;
       const data = rows.slice(0, MAX_ROWS);
       return { ok: true, message: data.length ? `Found ${data.length}${more ? '+' : ''} record${data.length === 1 ? '' : 's'}.` : 'No matching records.', data };
@@ -418,14 +462,9 @@ function ownToolSpec(tool) {
   };
 }
 
-/** Tables (and their columns) a SQL tool can read, for the Studio editor. */
+/** POS tables (and their columns) a SQL tool can read, for the Studio editor and the generator. */
 export async function sqlCatalog() {
-  const rows = await q(
-    `SELECT table_name, column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = ANY($1) ORDER BY table_name, ordinal_position`, [SQL_TABLES]);
-  const out = new Map();
-  for (const r of rows) out.set(r.table_name, [...(out.get(r.table_name) || []), r.column_name]);
-  return [...out].map(([table, columns]) => ({ table, columns: columns.filter((c) => c !== 'tenant_id') }));
+  return posSqlCatalog();
 }
 
 export { ToolDefinitionError };

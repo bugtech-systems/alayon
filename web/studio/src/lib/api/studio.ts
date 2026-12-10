@@ -64,6 +64,13 @@ export type ToolSpec = {
   mutating: boolean;
   args: Record<string, unknown> | string[] | null;
   requires: string[];
+  /** default: an Alayon Studio default tool (Alayon POS API); platform: knowledge, hand-off, training; custom: the owner's. */
+  source?: 'default' | 'platform' | 'custom';
+  /** POS business types the tool is offered to; null for every store. */
+  business_types?: string[] | null;
+  /** The Alayon POS API routes the tool calls, e.g. "GET /catalog". */
+  endpoints?: string[];
+  preview?: string | null;
 };
 
 /** Slot list from the stored column, which older rows keep as strings or a JSON string. */
@@ -110,7 +117,7 @@ export const intentsApi = {
   versions: (name: string) => api<{ rows: IntentVersion[] }>(`/learning/intents/${encodeURIComponent(name)}/versions`),
   restore: (name: string, versionId: string) =>
     api(`/learning/intents/${encodeURIComponent(name)}/versions/${encodeURIComponent(versionId)}/restore`, { method: 'POST', body: {} }),
-  tools: () => api<{ tools: ToolSpec[] }>('/tools'),
+  tools: () => api<{ tools: ToolSpec[]; business_type?: string | null }>('/tools'),
 };
 
 /* ── Agent settings (one row per store) ──────────────────────────────── */

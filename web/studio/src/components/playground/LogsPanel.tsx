@@ -48,7 +48,7 @@ export function LogsPanel({ turn }: { turn: PlaygroundTurn }) {
     <div className="p-4 space-y-3">
       <div className="flex gap-2">
         <label htmlFor="log-filter" className="sr-only">Filter logs</label>
-        <Input id="log-filter" className="h-8 text-xs" placeholder="Filter, for example grounding or water.order" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <Input id="log-filter" className="h-8 text-xs" placeholder="Filter, for example grounding or order_create" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <Button size="sm" variant="secondary" onClick={download}><Download size={13} /> JSON</Button>
       </div>
       {turn.trace_id && <p className="text-[11px] text-muted-2 font-mono">trace {turn.trace_id}</p>}

@@ -66,10 +66,10 @@ const MODEL_DRAFT = {
     { name: 'quantity', type: 'integer', label: 'Quantity', prompt: 'Ilang galon po?', required: true },
     { name: 'schedule', type: 'date', label: 'Day', prompt: 'Kailan po ang delivery?', required: true },
   ],
-  tool_name: 'water.order.create', tool_payload_map: {},
+  tool_name: 'order_create', tool_payload_map: {},
   confirmation_template: 'Itutuloy ko po ba ang {{slots.quantity}} galon sa {{slots.schedule}}?',
   next_intents: ['order_status', 'not_real'],
-  procedure_steps: [{ instruction: 'Ask for quantity and day', tool: null }, { instruction: 'Create the order after the customer confirms', tool: 'water.order.create' }],
+  procedure_steps: [{ instruction: 'Ask for quantity and day', tool: null }, { instruction: 'Create the order after the customer confirms', tool: 'order_create' }],
 };
 
 let draft;

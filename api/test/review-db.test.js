@@ -22,10 +22,10 @@ const MODEL_DRAFT = {
     { name: 'quantity', type: 'integer', label: 'Quantity', prompt: 'Ilang galon po?', required: true },
     { name: 'schedule', type: 'date', label: 'Day', prompt: 'Kailan po ang delivery?', required: true },
   ],
-  tool_name: 'water.order.create', tool_payload_map: {},
+  tool_name: 'order_create', tool_payload_map: {},
   confirmation_template: 'Itutuloy ko po ba ang {{slots.quantity}} galon sa {{slots.schedule}}?',
   response_template: '{{did | join}}. {{answer}}',
-  procedure_steps: [{ instruction: 'Check what is in stock', tool: 'water.inventory' }, { instruction: 'Create the order after the customer confirms', tool: 'water.order.create' }],
+  procedure_steps: [{ instruction: 'Check what is in stock', tool: 'inventory_levels' }, { instruction: 'Create the order after the customer confirms', tool: 'order_create' }],
 };
 
 let admin; let db; let server; let base; let signJwt; let draftModel; let activate;
@@ -155,7 +155,7 @@ test('proposing from chosen turns drafts an intent with a typed procedure and ci
   assert.deepEqual(p.evidence.message_ids, ['m_rv_in1', 'm_rv_in2']);
   assert.equal(p.goal, 'Customer wants a refill delivered on a chosen day.');
   assert.deepEqual(p.procedure.steps.map((s) => [s.action, s.slot || s.tool || null]), [
-    ['ask', 'quantity'], ['ask', 'schedule'], ['tool', 'water.inventory'], ['confirm', null], ['tool', 'water.order.create'], ['respond', null],
+    ['ask', 'quantity'], ['ask', 'schedule'], ['tool', 'inventory_levels'], ['confirm', null], ['tool', 'order_create'], ['respond', null],
   ]);
   assert.deepEqual(p.procedure.steps[4].args_map, { quantity: '{{slots.quantity}}', schedule: '{{slots.schedule}}' });
   assert.equal(p.response_template, '{{did | join}}. {{answer}}');
@@ -183,7 +183,7 @@ test('"Learned as" is the model\'s own words, or a plain restatement without it'
   const plain = await (await api(`/review/proposals/${proposalId}/learned-as`, { role: 'trainer', method: 'POST', body: {} })).json();
   assert.equal(plain.drafted_by, 'baseline');
   assert.match(plain.text, /I ask for the quantity, then the schedule\./);
-  assert.match(plain.text, /confirm before water\.order\.create, after checking with water\.inventory/);
+  assert.match(plain.text, /confirm before order_create, after checking with inventory_levels/);
   const bad = await api(`/review/proposals/${proposalId}/learned-as`, { role: 'trainer', method: 'POST', body: { procedure: { goal: 'g', steps: [{ action: 'ask', instruction: 'Ask' }] } } });
   assert.equal(bad.status, 400);
 });

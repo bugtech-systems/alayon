@@ -2,9 +2,9 @@
 //   GENERAL_ASSISTANT   the only intent a new store starts with; the store trains the rest
 //                       (Training Mode proposals, Review) from its own conversations.
 //   businessIntents()   a full set that fits one business type, for the demo stores
-//                       (scripts/demo-intents.js). Every tool named here exists in tools/pos.js
-//                       or tools/handoff.js; the POS "water.*" order tools price and place an
-//                       order from the store's own POS catalog, whatever it sells.
+//                       (scripts/demo-intents.js). Every tool named here is an Alayon Studio
+//                       default tool (tools/defaults.js) offered to that business type, or a
+//                       platform tool (knowledge.search, handoff.human).
 // Each intent: the ai_intents columns plus `phrasings` (saved as Memory › Phrasings rows).
 
 const slot = (name, type, label, prompt, extra = {}) => ({ name, type, label, prompt, required: false, ...extra });
@@ -22,7 +22,7 @@ export const GENERAL_ASSISTANT = {
   next_intents: [],
   metadata: {
     compose_prompt: 'Answer briefly in the customer\'s language. Use only facts you were given; if something is not known, say a staff member can confirm it.',
-    tool_names: ['knowledge.search', 'pos.store.info'],
+    tool_names: ['knowledge.search', 'store_information'],
   },
   phrasings: ['Hello po', 'Hi, good morning', 'Magandang araw po', 'Ano pong serbisyo ninyo?', 'May tanong lang po ako', 'Can you help me?'],
 };
@@ -36,11 +36,11 @@ const orderStatus = (refExample) => ({
   priority: 80,
   flow_mode: 'guided',
   slot_schema: [slot('order_id', 'string', 'Order reference', 'Ano po ang order reference? (kung wala, titingnan ko ang huling order ninyo)', { example: refExample, description: 'Order reference; leave empty for the latest open order.' })],
-  tool_name: 'water.order.status',
+  tool_name: 'order_status',
   tool_payload_map: { order_id: 'order_id' },
   requires_tool: true,
   next_intents: ['order_cancel', 'talk_to_staff'],
-  metadata: { compose_prompt: 'Give the status exactly as the POS returned it, with the reference. If no order was found, say so.', tool_names: ['water.orders.list'] },
+  metadata: { compose_prompt: 'Give the status exactly as the POS returned it, with the reference. If no order was found, say so.', tool_names: ['order_history'] },
   phrasings: ['Nasaan na po ang order ko?', 'Ano na po status ng order ko?', 'Where is my order?', 'Paparating na po ba?', `Status ng ${refExample}`],
 });
 
@@ -51,12 +51,12 @@ const orderCancel = {
   priority: 85,
   flow_mode: 'guided',
   slot_schema: [slot('order_id', 'string', 'Order reference', 'Aling order po ang ika-cancel?', { description: 'Order reference; leave empty for the latest open order.' })],
-  tool_name: 'water.order.cancel',
+  tool_name: 'order_cancel',
   tool_payload_map: { order_id: 'order_id' },
   requires_tool: true,
   confirmation_required: true,
   next_intents: ['talk_to_staff'],
-  metadata: { compose_prompt: 'Say whether the cancel went through. If the POS refused (already prepared or out for delivery), explain and offer staff.', tool_names: ['water.order.cancel.check'] },
+  metadata: { compose_prompt: 'Say whether the cancel went through. If the POS refused (already prepared or out for delivery), explain and offer staff.', tool_names: ['order_cancel_check'] },
   phrasings: ['Pa-cancel po ng order ko', 'Cancel my order please', 'Hindi na po tuloy yung order', 'Wag na lang po yung order ko'],
 };
 
@@ -66,10 +66,10 @@ const accountBalance = {
   description: 'Customer asks how much they owe, their balance or their account statement.',
   priority: 70,
   flow_mode: 'guided',
-  tool_name: 'account.summary',
+  tool_name: 'customer_account',
   requires_tool: true,
   next_intents: ['payment_methods', 'talk_to_staff'],
-  metadata: { compose_prompt: 'State the balance and open orders exactly as the POS returned them.', tool_names: ['payment.history'] },
+  metadata: { compose_prompt: 'State the balance and open orders exactly as the POS returned them.', tool_names: ['customer_statement'] },
   phrasings: ['Magkano pa po ang utang ko?', 'May balance pa po ba ako?', 'What is my balance?', 'Pa-check po ng account ko'],
 };
 
@@ -79,7 +79,7 @@ const paymentMethods = {
   description: 'Customer asks how they can pay (cash, GCash, Maya, card) or for the store\'s payment details.',
   priority: 60,
   flow_mode: 'open',
-  tool_name: 'pos.store.info',
+  tool_name: 'store_information',
   requires_tool: true,
   next_intents: ['account_balance'],
   metadata: { compose_prompt: 'List the payment methods the POS returned, with account names and numbers when given.' },
@@ -109,11 +109,11 @@ const catalog = (name, description, phrasings, compose) => ({
   priority: 75,
   flow_mode: 'open',
   slot_schema: [slot('item', 'string', 'Item', 'Alin pong item ang hinahanap ninyo?', { description: 'Words naming the product; empty lists everything.' })],
-  tool_name: 'water.products.list',
+  tool_name: 'product_informations',
   tool_payload_map: { query: 'item' },
   requires_tool: true,
   next_intents: [],
-  metadata: { compose_prompt: compose || 'List the matching items with their POS prices. Never quote a price the POS did not return.', tool_names: ['product.inquiry'] },
+  metadata: { compose_prompt: compose || 'List the matching items with their POS prices. Never quote a price the POS did not return.' },
   phrasings,
 });
 
@@ -128,7 +128,7 @@ const order = ({ name, description, item, quantity, address = true, schedule = t
     slot('name', 'string', 'Customer name', 'Ano po ang pangalan para sa order?', { description: 'Only needed for a new customer.' }),
   ].filter(Boolean);
   // Tool argument → slot, only for the slots this order collects.
-  const map = { quantity: 'quantity', size: 'item', address: 'address', schedule: 'schedule', notes: 'notes', name: 'name' };
+  const map = { quantity: 'quantity', item: 'item', address: 'address', schedule: 'schedule', notes: 'notes', name: 'name' };
   const has = new Set(slots.map((x) => x.name));
   return {
   name,
@@ -138,14 +138,14 @@ const order = ({ name, description, item, quantity, address = true, schedule = t
   flow_mode: 'guided',
   confidence_threshold: 0.6,
   slot_schema: slots,
-  tool_name: 'water.order.create',
+  tool_name: 'order_create',
   tool_payload_map: Object.fromEntries(Object.entries(map).filter(([, v]) => has.has(v))),
   requires_tool: true,
   confirmation_required: true,
   next_intents: ['order_status', 'order_cancel', 'payment_methods'],
   metadata: {
     compose_prompt: compose || 'Use only the POS order result: reference, items, total, cash on delivery. Never say an order was placed unless the tool returned ok.',
-    tool_names: ['water.order.quote'],
+    tool_names: ['order_quote'],
   },
   phrasings,
   };
@@ -165,7 +165,7 @@ const SETS = {
       ['Magkano po ang refill?', 'Magkano po ang bagong galon?', 'How much is alkaline?', 'Presyo po ng slim'], null),
     {
       name: 'next_delivery', scope: 'orders', description: 'Customer asks when their next delivery or recurring refill arrives.', priority: 78, flow_mode: 'guided',
-      tool_name: 'water.next_delivery', requires_tool: true, next_intents: ['order_status', 'refill_order'],
+      tool_name: 'next_delivery', requires_tool: true, next_intents: ['order_status', 'refill_order'],
       metadata: { compose_prompt: 'Give the next delivery exactly as the POS returned it, or say none is scheduled.' },
       phrasings: ['Kailan po ang next delivery ko?', 'When is my next refill?', 'May delivery po ba ako bukas?'],
     },
@@ -254,7 +254,7 @@ const SETS = {
     {
       name: 'stock_check', scope: 'products', description: 'Customer asks whether an item is in stock and how many are available.', priority: 72, flow_mode: 'open',
       slot_schema: [req(slot('item', 'string', 'Item', 'Anong item po ang titingnan ko?', { description: 'Words naming the product.' }))],
-      tool_name: 'product.inquiry', tool_payload_map: { query: 'item' }, requires_tool: true, next_intents: ['bulk_order'],
+      tool_name: 'product_informations', tool_payload_map: { query: 'item' }, requires_tool: true, next_intents: ['bulk_order'],
       metadata: { compose_prompt: 'Give the availability the POS returned. Never guess stock.' },
       phrasings: ['May stock pa po ba ng Lucky Me?', 'Ilan pa po ang available na softdrinks?', 'Is cooking oil in stock?'],
     },
@@ -269,11 +269,72 @@ const SETS = {
       ...accountBalance,
       name: 'account_statement',
       description: 'Customer asks their balance, credit, due amount, or account statement.',
-      tool_name: 'payment.history',
-      metadata: { compose_prompt: 'State the balance and recent charges and payments exactly as the POS returned them.', tool_names: ['account.summary'] },
+      tool_name: 'customer_statement',
+      metadata: { compose_prompt: 'State the balance and recent charges and payments exactly as the POS returned them.', tool_names: ['customer_account'] },
       phrasings: ['Magkano pa po ang balance ko?', 'Pa-send po ng statement', 'How much do I still owe?', 'Kailan po due ng utang ko?'],
     },
     orderStatus('WS-20261205-0007'), orderCancel, paymentMethods, talkToStaff(),
+  ],
+
+  RETAIL: () => [
+    catalog('product_prices', 'Customer asks whether the store carries an item, its price or if it is in stock.',
+      ['Magkano po ang shampoo?', 'May stock pa po ba ng Milo?', 'How much is this?', 'Ano pong available na sabon?', 'Price list po']),
+    order({
+      name: 'item_order', description: 'Customer orders items for delivery: which item, how many, where and when.',
+      item: { label: 'Item', prompt: 'Anong item po ang oorderin?', example: 'Milo 1kg', description: 'Words naming the product, with size.' },
+      quantity: { label: 'Quantity', prompt: 'Ilan po?', example: '2', max: 100 },
+      notes: { label: 'Notes', prompt: 'May iba pa po bang bilin?', description: 'Delivery notes or other items to add.' },
+      phrasings: ['Order po ng 2 Milo 1kg', 'Pa-deliver po ng bigas', 'Can I order 3 packs of diapers?', 'Bibili po ako ng 1 case Coke'],
+    }),
+    orderStatus('RT-20261205-0005'), orderCancel, accountBalance, paymentMethods, talkToStaff(),
+  ],
+
+  LAUNDRY: () => [
+    {
+      name: 'laundry_prices', scope: 'products', description: 'Customer asks laundry rates: wash, dry, fold, iron or dry clean, per load or per piece, and express.', priority: 75, flow_mode: 'open',
+      slot_schema: [slot('item', 'string', 'Item', 'Anong damit o serbisyo po? (hal. comforter, wash-dry-fold)', { description: 'Cloth type or service words; empty lists everything.' })],
+      tool_name: 'laundry_price_list', tool_payload_map: { item: 'item' }, requires_tool: true, next_intents: ['laundry_pickup'],
+      metadata: { compose_prompt: 'List the matching rates exactly as the POS returned them, normal and express. Never quote a price the POS did not return.' },
+      phrasings: ['Magkano po per kilo?', 'Magkano po ang comforter?', 'How much is wash dry fold?', 'May express po ba?', 'Rates po ng laundry'],
+    },
+    {
+      name: 'laundry_pickup', scope: 'orders', description: 'Customer books a laundry pickup: the day, address, services and express.', priority: 90, flow_mode: 'guided', confidence_threshold: 0.6,
+      slot_schema: [
+        req(slot('schedule', 'string', 'Pickup day', 'Kailan po namin kukunin? (ngayon / bukas / petsa)', { example: 'bukas', description: 'today, tomorrow or a date (YYYY-MM-DD).' })),
+        slot('window', 'string', 'Time', 'Anong oras po mas maganda? (hal. 9-12am)', { description: 'Optional time window.' }),
+        slot('address', 'string', 'Pickup address', 'Saan po namin kukunin? (house no., street, barangay)', { example: '12 Mabini St., Brgy. Concepcion', description: 'Leave empty to use the address on the customer account.' }),
+        slot('services', 'string', 'Services', 'Anong serbisyo po? (wash, dry, fold, iron, dry clean)', { example: 'wash dry fold', description: 'Service words.' }),
+        slot('name', 'string', 'Customer name', 'Ano po ang pangalan para sa pickup?', { description: 'Only needed for a new customer.' }),
+      ],
+      tool_name: 'laundry_pickup_schedule',
+      tool_payload_map: { schedule: 'schedule', window: 'window', address: 'address', services: 'services', name: 'name' },
+      requires_tool: true, confirmation_required: true, next_intents: ['next_delivery', 'order_status'],
+      metadata: { compose_prompt: 'Use only the POS result: reference and pickup day. Never say a pickup is booked unless the tool returned ok.' },
+      phrasings: ['Pa-pickup po ng labada bukas', 'Can you pick up my laundry?', 'Pakuha po ng damit dito sa bahay', 'Book pickup po, wash dry fold'],
+    },
+    {
+      name: 'next_delivery', scope: 'orders', description: 'Customer asks when their laundry will be picked up or delivered.', priority: 78, flow_mode: 'guided',
+      tool_name: 'next_delivery', requires_tool: true, next_intents: ['order_status'],
+      metadata: { compose_prompt: 'Give the next pickup or delivery exactly as the POS returned it, or say none is scheduled.' },
+      phrasings: ['Kailan po ide-deliver ang labada ko?', 'When is my pickup?', 'Kukunin po ba bukas?'],
+    },
+    orderStatus('LD-20261205-0008'), accountBalance, paymentMethods,
+    talkToStaff(['May nawawala po akong damit', 'May mantsa pa rin po']),
+  ],
+
+  SERVICES: () => [
+    catalog('service_prices', 'Customer asks what services the store offers and their prices.',
+      ['Magkano po ang service?', 'Ano pong mga serbisyo ninyo?', 'How much for a repair?', 'Rates po'],
+      'List the matching services with their POS prices. Never quote a price the POS did not return.'),
+    {
+      name: 'booking', scope: 'bookings', description: 'Customer wants to book a service appointment: what, which day and time. Staff confirm it.', priority: 85, flow_mode: 'guided',
+      slot_schema: [req(slot('request', 'string', 'Booking', 'Anong serbisyo po, at anong araw at oras?', { example: 'aircon cleaning, Sabado 10am', description: 'One line: the service, day and time.' }))],
+      tool_name: 'handoff.human', tool_payload_map: { reason: 'request' }, requires_tool: true, confirmation_required: true,
+      next_intents: ['service_prices'],
+      metadata: { compose_prompt: 'Say the request was passed to staff, who will confirm the schedule here. Never say it is booked.' },
+      phrasings: ['Pa-book po ng appointment', 'Can I schedule a service?', 'Available po ba kayo bukas?', 'Pa-schedule po sa Sabado'],
+    },
+    orderStatus('SV-20261205-0002'), accountBalance, paymentMethods, talkToStaff(),
   ],
 };
 
@@ -281,7 +342,8 @@ export const BUSINESS_TYPES = Object.keys(SETS);
 
 /**
  * The intent set for a POS business type (WATER_REFILLING, LPG_REFILLING, RESTAURANT, PHARMACY,
- * WHOLESALE), always starting with the general assistant; null for an unknown type.
+ * WHOLESALE, RETAIL, LAUNDRY, SERVICES), always starting with the general assistant; null for an
+ * unknown type.
  */
 export function businessIntents(type) {
   const make = SETS[String(type || '').toUpperCase()];

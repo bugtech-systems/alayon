@@ -1122,16 +1122,11 @@ function parseSlotSchema(schema) {
 }
 
 const PROBE_TOOL_ALIASES = Object.freeze({
-  check_existing_subscriber: 'subscription.status',
-  find_subscriber_by_phone: 'subscription.status',
-  create_subscriber: 'subscription.create',
-  record_optout: 'subscription.stop',
-  create_order: 'water.order.create',
-  get_order: 'water.order.status',
-  cancel_order: 'water.order.cancel',
-  get_account_details: 'account.summary',
-  get_account_balance: 'account.outstanding',
-  get_referral_code: 'referral.list',
+  create_order: 'order_create',
+  get_order: 'order_status',
+  cancel_order: 'order_cancel',
+  get_account_details: 'customer_account',
+  get_account_balance: 'customer_account',
   handoff_to_human: 'handoff.human',
 });
 

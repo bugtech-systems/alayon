@@ -346,7 +346,7 @@ export function IntentForm({
                 </div>
               )}
               <Field label="Other tools the agent may call here" hint="Read tools for context, such as the product list before a quote">
-                {(p) => <ChipInput {...p} value={f.tool_names} onChange={(tool_names) => set({ tool_names })} suggestions={tools.map((t) => t.name)} placeholder="water.products.list" />}
+                {(p) => <ChipInput {...p} value={f.tool_names} onChange={(tool_names) => set({ tool_names })} suggestions={tools.map((t) => t.name)} placeholder="product_informations" />}
               </Field>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={f.confirmation_required || writes} disabled={writes} onChange={(e) => set({ confirmation_required: e.target.checked })} />

@@ -5,6 +5,7 @@ import { listToolSpecs, getTool, runTool, isWriteTool } from '../tools/index.js'
 import { log } from '../logger.js';
 import { guardedCall, GuardError } from '../tools/guard.js';
 import { ADMIN_ROLES } from '../auth/middleware.js';
+import { businessTypeForTenant } from '../pos/client.js';
 
 export const toolsRouter = Router();
 
@@ -18,9 +19,15 @@ toolsRouter.get('/tools', (_req, res) => {
       args: t.args || null,
       slots: t.slots || null,
       requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
+      // default: an Alayon Studio default tool over the POS API; platform: store knowledge,
+      // hand-off and Training mode; custom: written by the owner.
+      source: t.source,
+      business_types: t.business_types,
+      endpoints: t.endpoints,
+      preview: t.preview,
     }));
 
-    res.json({ ok: true, count: tools.length, tools });
+    res.json({ ok: true, count: tools.length, business_type: businessTypeForTenant(), tools });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }

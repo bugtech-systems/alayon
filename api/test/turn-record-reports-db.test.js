@@ -52,13 +52,13 @@ const trace = ({ intent, confidence = 0.8, action = 'respond', notes = '', mode 
 const TURNS = [
   { id: 'tp_1', session: 'ses_tp_a', at: PIN_FROM + 1_000, channel: 'sms', intent: 'order_create', stage: 'respond', in: 'Order po ng 2 galon',
     reply: 'Sige po, 2 galon. Itutuloy ko na po?', awaiting: 'confirmation', feedback: 'up',
-    t: trace({ intent: 'order_create', confirm: { required: true, awaiting: true, tool: 'order.create' } }),
+    t: trace({ intent: 'order_create', confirm: { required: true, awaiting: true, tool: 'order_create' } }),
     tools: [{ tool: 'product.search', ok: true, ms: 120 }] },
   { id: 'tp_2', session: 'ses_tp_a', at: PIN_FROM + 2_000, channel: 'sms', intent: 'order_create', stage: 'respond', in: 'Oo, tuloy po',
     reply: 'Naipasok na po ang order #1042.', feedback: { feedback: 'down' },
-    t: trace({ intent: 'order_create', pending: { action: 'proceed' }, confirm: { approved: true, tool: 'order.create' },
-      plan: { did: ['Created your order'], found: [{ label: 'Order', value: '#1042', source: 'tool:order.create' }] } }),
-    tools: [{ tool: 'order.create', ok: true, write: true, ms: 400, result: { order: 1042 } }] },
+    t: trace({ intent: 'order_create', pending: { action: 'proceed' }, confirm: { approved: true, tool: 'order_create' },
+      plan: { did: ['Created your order'], found: [{ label: 'Order', value: '#1042', source: 'tool:order_create' }] } }),
+    tools: [{ tool: 'order_create', ok: true, write: true, ms: 400, result: { order: 1042 } }] },
   { id: 'tp_3', session: 'ses_tp_b', at: PIN_FROM + 90_000_000, channel: 'chat', intent: 'price_check', stage: 'respond', in: 'Magkano refill?',
     reply: 'Refill is 30 pesos.', t: trace({ intent: 'price_check', confidence: 0.55, notes: 'promoted_override', strict: true, guard: { dropped: true } }),
     tools: [{ tool: 'product.list', ok: false, error: { code: 'TIMEOUT', message: 'POS timed out' }, ms: 5000 }] },
@@ -160,7 +160,7 @@ test('agent-loop reports answer the same for a fixed set of customer Turns', { s
       strict: (await get(`/analytics/loop/turns?${pin}&mode=strict`)).turns.map((t) => t.id),
       guard: (await get(`/analytics/loop/turns?${pin}&guard=grounding_blocked`)).turns.map((t) => t.id),
       routed_by: (await get(`/analytics/loop/turns?${pin}&routed_by=pending_decision`)).turns.map((t) => t.id),
-      tool: (await get(`/analytics/loop/turns?${pin}&tool=order.create`)).turns.map((t) => t.id),
+      tool: (await get(`/analytics/loop/turns?${pin}&tool=order_create`)).turns.map((t) => t.id),
       text: (await get(`/analytics/loop/turns?${pin}&q=galon`)).turns.map((t) => t.id),
       sms: (await get(`/analytics/loop/turns?${pin}&channel=sms`)).turns.map((t) => t.id),
     },
@@ -195,7 +195,7 @@ test('a Turn is served as Studio shows it', { skip }, async () => {
   assert.equal(turn.outcome, 'answered');
   assert.equal(turn.rating, 'bad');
   assert.equal(turn.user_text, 'Oo, tuloy po');
-  assert.deepEqual(turn.tools, [{ tool: 'order.create', ok: true, write: true, error: null, ms: 400 }]);
+  assert.deepEqual(turn.tools, [{ tool: 'order_create', ok: true, write: true, error: null, ms: 400 }]);
   assert.deepEqual(turn.stages.map((s) => s.stage), ['context', 'understand', 'plan', 'process', 'respond', 'guard', 'next']);
   assert.equal(turn.stages.find((s) => s.stage === 'guard').label, 'reply kept');
   // A rerun's earlier reply and a test Channel's Turn say they don't count.

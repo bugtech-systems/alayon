@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { phoneKey, posPhone, matchProducts, php, pesos } from '../src/pos/data.js';
-import { parseSchedule, RETIRED_WITH_POS } from '../src/tools/pos.js';
+import { parseSchedule, RENAMED_TOOLS, defaultToolsFor } from '../src/tools/defaults.js';
 import { groundCheck } from '../src/ai/guards/grounding.js';
 
 test('phones match by their last 10 digits in every PH form', () => {
@@ -39,9 +39,27 @@ test('delivery schedule words become Manila dates', () => {
   assert.ok(parseSchedule('bukas') > parseSchedule('ngayon'));
 });
 
-test('legacy business-table tools are retired when POS is on', () => {
-  assert.ok(RETIRED_WITH_POS.includes('order.create'));
-  assert.ok(!RETIRED_WITH_POS.includes('water.order.create'));
+test('old tool names map to the default tools; Alayon Water tools are gone', () => {
+  assert.equal(RENAMED_TOOLS['water.order.create'], 'order_create');
+  assert.equal(RENAMED_TOOLS['water.products.list'], 'product_informations');
+  assert.equal(RENAMED_TOOLS['subscription.create'], null);
+  const all = defaultToolsFor(null).map((t) => t.name);
+  for (const name of Object.values(RENAMED_TOOLS).filter(Boolean)) assert.ok(all.includes(name), `${name} is a default tool`);
+  assert.ok(!all.some((n) => /\.|water|galoan|referral|subscription/.test(n)), 'snake_case names, no Alayon Water tools');
+});
+
+test('every store gets the generic tools; the rest follow the POS business type', () => {
+  const names = (type) => defaultToolsFor(type).map((t) => t.name);
+  for (const type of ['RETAIL', 'RESTAURANT', 'LAUNDRY', 'WATER_REFILLING']) {
+    for (const generic of ['product_informations', 'order_history', 'customers_lists', 'staff_lists', 'store_information']) {
+      assert.ok(names(type).includes(generic), `${type} has ${generic}`);
+    }
+  }
+  assert.ok(names('WATER_REFILLING').includes('container_balance') && names('LPG_REFILLING').includes('recurring_deliveries'));
+  assert.ok(!names('RESTAURANT').includes('container_balance'));
+  assert.ok(names('LAUNDRY').includes('laundry_pickup_schedule') && !names('LAUNDRY').includes('order_create'));
+  assert.ok(!names('RETAIL').includes('laundry_price_list'));
+  assert.ok(names('WHOLESALE').includes('bulk_pricing'));
 });
 
 test('grounding: numbers inside ids and timestamps do not verify a claim', () => {

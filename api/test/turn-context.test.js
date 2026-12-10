@@ -22,7 +22,7 @@ function twoTurns() {
     turn: 2, intent: 'order_create', at: T0 + 5_000,
     slotsBefore: { phone: '9171234567' }, slotsAfter: { phone: '9171234567', quantity: 2 },
     extracted: { quantity: 2 }, missing: [{ name: 'size' }], outcome: 'awaiting slot',
-    toolRuns: [{ tool: 'water.order.create', ok: true, write: true, result: { data: { order_id: 'RF-1' } } }],
+    toolRuns: [{ tool: 'order_create', ok: true, write: true, result: { data: { order_id: 'RF-1' } } }],
   });
   return a;
 }
@@ -82,7 +82,7 @@ test('the turn context shows required, filled and missing slots, newest frames f
   assert.deepEqual(ctx.intents.current.filled, ['quantity']);
   assert.deepEqual(ctx.intents.current.missing, ['size'], 'an optional slot is never missing');
   assert.deepEqual(ctx.intents.recent.map((f) => f.turn), [2, 1]);
-  assert.deepEqual(ctx.tool_results.map((r) => [r.tool, r.stale]), [['water.order.create', false], ['account.balance', true]]);
+  assert.deepEqual(ctx.tool_results.map((r) => [r.tool, r.stale]), [['order_create', false], ['account.balance', true]]);
   assert.deepEqual(ctx.slots.values.find((v) => v.name === 'quantity'), { name: 'quantity', value: 2, source: 'customer', turn: 2, intent: 'order_create', at: T0 + 5_000 });
   assert.deepEqual(ctx.awaiting, { kind: 'slot', detail: null });
   assert.equal(ctx.history.recent.length, 1);

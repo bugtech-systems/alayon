@@ -46,6 +46,9 @@ export const STATUS_LABEL = {
   ACCEPTED: 'accepted by the store',
   PREPARING: 'being prepared',
   COMPLETED: 'completed',
+  // Sale statuses.
+  VOIDED: 'voided',
+  REFUNDED: 'refunded',
 };
 export const OPEN_STATUSES = new Set(['QUEUED', 'IN_PROGRESS', 'FILLED', 'PICKUP_SCHEDULED', 'PICKED_UP', 'RECEIVED', 'WASHING', 'DRYING', 'IRONING', 'READY', 'OUT_FOR_DELIVERY',
   'PENDING', 'ACCEPTED', 'PREPARING']);
@@ -120,6 +123,7 @@ export async function getCatalog() {
         stock: p.trackStock ? Number(p.stock) : null,
         available_online: p.availableOnline !== false,
         description: p.description || null,
+        price_tiers: (p.priceTiers || []).map((t) => ({ min_qty: t.minQty, unit_price_php: pesos(t.unitPriceCents), unit_price_cents: t.unitPriceCents })),
       }));
     return { products, categories: [...categories.values()] };
   });
@@ -221,17 +225,19 @@ export function onlineOrderAsJob(o) {
  * matched by customer id or phone. `phone` alone finds storefront orders of someone who is
  * not a POS customer yet (guest checkout).
  */
-export async function customerServiceOrders(customer, { open, phone } = {}) {
+export async function customerServiceOrders(customer, { open, phone, sales = false } = {}) {
   const key = phoneKey(customer?.phone || phone);
   if (!customer && !key) return [];
-  const [jobs, online] = await Promise.all([
+  const [jobs, online, sold] = await Promise.all([
     customer ? listServiceOrders({ open }) : Promise.resolve([]),
     listOnlineOrders(),
+    // Sales are never open: a delivery sale with no job is already paid or charged.
+    sales && customer && open !== true ? customerSales(customer) : Promise.resolve([]),
   ]);
   const mine = jobs.filter((o) => (customer && o.customerId === customer.id) || (key && phoneKey(o.customerPhone) === key));
   const web = online.filter((o) => key && phoneKey(o.customerPhone) === key).map(onlineOrderAsJob)
     .filter((o) => open === undefined || OPEN_STATUSES.has(o.status) === Boolean(open));
-  return [...mine, ...web].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return [...mine, ...web, ...sold].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
 export function serviceOrderView(o) {
@@ -274,4 +280,42 @@ export async function customerRecurring(customer) {
     address: s.address || null,
     active: !!s.isActive,
   }));
+}
+
+/* ── Sales (counter and agent orders with no job) ────────────── */
+
+/** A sale with no refill or laundry job, in the job shape so order lookups treat all orders alike. */
+export function saleAsJob(s) {
+  return {
+    id: s.id,
+    reference: s.receiptNo,
+    kind: 'SALE',
+    source: 'sale',
+    status: s.status,
+    fulfillment: s.orderType === 'DELIVERY' ? 'DELIVERY' : s.orderType === 'TAKEOUT' ? 'PICKUP' : s.orderType,
+    qty: (s.lines || []).reduce((n, l) => n + (Number(l.qty) || 0), 0),
+    items: (s.lines || []).map((l) => ({ name: l.name, qty: l.qty })),
+    address: s.delivery?.line || null,
+    scheduledFor: null,
+    amountDueCents: s.totalCents,
+    paymentMethod: s.paymentMethod,
+    customerId: s.customerId || null,
+    customerName: s.customerName,
+    customerPhone: s.delivery?.contactPhone || null,
+    createdAt: s.createdAt,
+  };
+}
+
+/** The customer's sales that carry no job (a job is listed on its own), newest first. */
+export async function customerSales(customer) {
+  if (!customer?.name) return [];
+  try {
+    const rows = (await posGet(`/sales?pageSize=100&q=${encodeURIComponent(customer.name)}`)) || [];
+    return (Array.isArray(rows) ? rows : rows.sales || [])
+      .filter((s) => s.customerId === customer.id && !s.job && !s.deletedAt)
+      .map(saleAsJob);
+  } catch (e) {
+    if (e?.status === 403) return [];
+    throw e;
+  }
 }

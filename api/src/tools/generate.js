@@ -1,5 +1,5 @@
 // Draft a custom tool from a plain request ("how many orders did this customer make this month"):
-// the model writes a SQL query over the store's readable tables, or an API call when the request
+// the model writes a SQL query over the store's Alayon POS tables, or an API call when the request
 // names a URL. The draft is checked with validateDefinition; a draft that fails the check is still
 // returned with the reason, so the editor can show it and the owner can fix it.
 import { draftModel } from '../learning/draftModel.js';
@@ -13,8 +13,8 @@ const SYSTEM = `You write tools for a store's AI agent. Answer with one JSON obj
  "query":"for sql: one read-only SELECT","method":"GET"|"POST","url":"for api: https URL","result_path":"optional, e.g. data.items",
  "args":[{"name":"lower_snake_case","type":"string"|"number"|"boolean","required":true}],
  "sample_args":{"name":"a realistic test value"}}
-Rules: put {{argument}} where a value goes, never literal customer data. {{customer_phone}}, {{customer_id}} and {{customer_name}} are filled in automatically; do not list them in args.
-SQL: PostgreSQL syntax (dates: now() - interval '30 days'; every selected column not in an aggregate goes in GROUP BY, or use a subquery). Only the tables and columns listed; one SELECT or WITH…SELECT, no semicolons, no comments, add ORDER BY and LIMIT 50 when it returns many rows.
+Rules: put {{argument}} where a value goes, never literal customer data. {{customer_phone}} (as the POS stores it, e.g. "0917 555 0548"), {{customer_id}} (the customer's POS id) and {{customer_name}} are filled in automatically; do not list them in args.
+SQL: PostgreSQL over the Alayon POS tables listed. Table and column names are case-sensitive CamelCase and must be double-quoted: SELECT "name", "priceCents" FROM "Product". Never write a schema (no public.). Money columns end in Cents and hold centavos: show pesos as ("totalCents" / 100.0). Every table already holds only this store's rows; do not filter by store. Dates: now() - interval '30 days'; every selected column not in an aggregate goes in GROUP BY. One SELECT or WITH…SELECT, no semicolons, no comments, add ORDER BY and LIMIT 50 when it returns many rows.
 API: only when the request gives the URL or service; GET reads, POST changes data.`;
 
 /** Turn a model answer into an editor draft: { kind, name, description, config, sample_args }. */
@@ -49,7 +49,7 @@ export async function generateTool(request, { kind = null, llm = draftModel } = 
   const prompt = [
     `Request: ${String(request).trim()}`,
     kind ? `Kind: ${kind}` : null,
-    tables.length ? `Readable tables (store rows only):\n${tables.map((t) => `- ${t.table}(${t.columns.join(', ')})`).join('\n')}` : null,
+    tables.length ? `Alayon POS tables (this store's rows only):\n${tables.map((t) => `- "${t.table}"(${t.columns.map((c) => `"${c}"`).join(', ')})${t.note ? ` -- ${t.note}` : ''}`).join('\n')}` : null,
   ].filter(Boolean).join('\n\n');
   const out = await llm({ system: SYSTEM, prompt });
   let parsed = null;

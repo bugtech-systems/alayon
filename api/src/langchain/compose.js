@@ -831,7 +831,7 @@ export function claimsCompletedWrite(reply) {
   return COMPLETED_WRITE_CLAIM.test(String(reply || ''));
 }
 
-const ORDER_TOOLS_WITH_REF = new Set(['water.order.create', 'water.order.cancel', 'water.order.status', 'water.next_delivery']);
+const ORDER_TOOLS_WITH_REF = new Set(['order_create', 'order_cancel', 'order_status', 'next_delivery', 'laundry_pickup_schedule']);
 
 /** The order reference a successful order tool result names, if any. */
 export function orderReference(toolResult) {
@@ -846,15 +846,15 @@ const SCHEDULE_WORDS = { bukas: 'bukas', buwas: 'bukas', tomorrow: 'bukas', toda
 export function confirmationQuestion(toolResult, slots = {}) {
   if (!toolResult || toolResult.ok === false) return null;
   const d = toolResult.data || {};
-  if (toolResult.tool === 'water.order.quote' && d.total_display) {
+  if (toolResult.tool === 'order_quote' && d.total_display) {
     const when = slots?.schedule ? (SCHEDULE_WORDS[String(slots.schedule).toLowerCase()] || String(slots.schedule)) : null;
     const how = d.fulfillment === 'PICKUP' ? 'pickup' : 'delivery, cash on delivery';
-    const unit = d.unit_price_php != null ? `₱${d.unit_price_php} bawat isa` : 'refill';
-    return `Para po kumpirmahin: ${d.quantity} × ${d.product} (${unit}), total ${d.total_display}, ${how}${when ? `, ${when}` : ''}. `
+    const unit = d.unit_price_php != null ? `₱${d.unit_price_php} bawat isa` : null;
+    return `Para po kumpirmahin: ${d.quantity} × ${d.product}${unit ? ` (${unit})` : ''}, total ${d.total_display}, ${how}${when ? `, ${when}` : ''}. `
       + 'Itutuloy ko na po ba ang order? Paki-reply ng OO para ituloy, o HINDI kung hindi na.';
   }
-  if (toolResult.tool === 'water.order.cancel.check' && d.reference) {
-    const parts = [d.qty ? `${d.qty} galon` : null, d.scheduled_for ? `naka-schedule ${d.scheduled_for}` : null, d.status_label || null].filter(Boolean);
+  if (toolResult.tool === 'order_cancel_check' && d.reference) {
+    const parts = [d.qty ? `${d.qty} item${d.qty === 1 ? '' : 's'}` : null, d.scheduled_for ? `naka-schedule ${d.scheduled_for}` : null, d.status_label || null].filter(Boolean);
     return `I-cancel ko po ba ang ${d.source === 'online' ? 'online order' : 'order'} ${d.reference}${parts.length ? ` (${parts.join(', ')})` : ''}? `
       + 'Paki-reply ng OO para i-cancel, o HINDI para ituloy pa rin.';
   }

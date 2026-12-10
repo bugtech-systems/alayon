@@ -152,7 +152,7 @@ test('another store never sees or approves these suggestions', { skip }, async (
 });
 
 test('re-run is refused for a turn that wrote to the POS, an old turn, or an unknown intent', { skip }, async () => {
-  await turn('msg_sug_w', { metaJson: meta({ tools: [{ tool: 'order.create', write: true, ok: true }] }), at: Date.now() + 10_000 });
+  await turn('msg_sug_w', { metaJson: meta({ tools: [{ tool: 'order_create', write: true, ok: true }] }), at: Date.now() + 10_000 });
   const w = await api('/playground/turns/msg_sug_w/rerun', { method: 'POST', as: 'trainer', body: { intent: 'order_create' } });
   assert.equal(w.status, 409);
   assert.match((await w.json()).error, /POS data/);

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { log } from '../logger.js';
 import { emitProgress } from '../runtime/progress.js';
+import { businessTypeForTenant } from '../pos/client.js';
 
 const require = createRequire(import.meta.url);
 
@@ -15,8 +16,19 @@ const require = createRequire(import.meta.url);
 const REGISTRY = new Map();
 const scopedTools = new AsyncLocalStorage();
 export const withToolSpecs = (specs, fn) => scopedTools.run(new Map(specs.map((spec) => [spec.name, spec])), fn);
-const lookup = (name) => REGISTRY.get(name) ?? scopedTools.getStore()?.get(name);
-const available = () => [...REGISTRY.values(), ...(scopedTools.getStore()?.values() ?? [])];
+/** A default tool lists the POS business types it serves; it is offered only to those stores.
+ *  A store whose type is not known yet sees every tool. */
+const servesStore = (spec, type = businessTypeForTenant()) =>
+  !spec.business_types || !type || spec.business_types.includes(type);
+const lookup = (name) => {
+  const spec = REGISTRY.get(name);
+  if (spec) return servesStore(spec) ? spec : undefined;
+  return scopedTools.getStore()?.get(name);
+};
+const available = () => {
+  const type = businessTypeForTenant();
+  return [...[...REGISTRY.values()].filter((spec) => servesStore(spec, type)), ...(scopedTools.getStore()?.values() ?? [])];
+};
 
 export function register(spec) {
   if (!spec?.name || typeof spec.handler !== 'function') {
@@ -29,7 +41,6 @@ export function register(spec) {
   REGISTRY.set(spec.name, Object.freeze({ mutating: false, ...spec }));
 }
 
-/** Removes a tool (the POS module retires legacy tools that read the old business tables). */
 export function unregister(name) { return REGISTRY.delete(name); }
 
 export function list() {
@@ -63,6 +74,9 @@ export function listToolSpecs() {
     required_args: t.required_args || null,
     learning: !!t.learning,
     preview: t.preview || null,
+    source: t.source || (t.custom ? 'custom' : 'platform'),
+    business_types: t.business_types || null,
+    endpoints: t.endpoints || [],
     handler: t.handler
   }));
 }
@@ -326,21 +340,13 @@ export function isWriteTool(name) {
 
 
 // ── Add / remove tool modules here ──
+// Platform tools (store knowledge, staff hand-off, Training mode) and the Alayon Studio
+// default tools, which read and write the store's data through the Alayon POS API.
 const TOOL_MODULES = [
-  'subscription',
-  'water',
-  'account',
-  'galoan',
-  'referral',
-  'payment',
-  'container',
   'knowledge',
   'handoff',
-  'reports',
-  'operations',
   'learning',
-  // Last: when POS_API_URL is set, POS-backed tools replace the legacy ones of the same name.
-  'pos',
+  'defaults',
 ];
 
 for (const name of TOOL_MODULES) {

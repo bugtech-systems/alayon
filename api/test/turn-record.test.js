@@ -24,7 +24,7 @@ test('records from before a field existed read in the current shape', () => {
 test('turnFacts gives callers the record without its JSON layout', () => {
   const facts = turnFacts({
     trace_id: 'tr1',
-    loop: { channel: 'sms', mode: 'strict', route: { intent: 'order', scope: 'sales' }, tools: [{ tool: 'order.create', ok: true, write: true }] },
+    loop: { channel: 'sms', mode: 'strict', route: { intent: 'order', scope: 'sales' }, tools: [{ tool: 'order_create', ok: true, write: true }] },
     analysis: { session: { before: { current_intent: 'greet' } }, compose: { trace: { system: 's' }, awaiting: 'confirmation' } },
     superseded_by: 'm2',
   });

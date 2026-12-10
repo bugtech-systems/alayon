@@ -178,13 +178,13 @@ export const catalog = {
 export function liveNumberIn(fact: string): { kind: string; tool: string; message: string } | null {
   const s = String(fact || '');
   if (/\b(?:balance|utang|balanse|outstanding|babayaran)\b/i.test(s) && /\d/.test(s)) {
-    return { kind: 'balance', tool: 'account.summary', message: 'Balances change with every order and payment. The agent reads them with account.summary.' };
+    return { kind: 'balance', tool: 'customer_account', message: 'Balances change with every order and payment. The agent reads them with customer_account.' };
   }
   if (/(?:₱|\bphp\b|\bp(?=\s?\d))\s?\d|\d[\d,]*(?:\.\d{1,2})?\s*(?:pesos?|piso|php)\b/i.test(s)) {
-    return { kind: 'price', tool: 'water.products.list', message: 'Prices change in the POS catalog. The agent reads them with water.products.list. State the policy without the amount.' };
+    return { kind: 'price', tool: 'product_informations', message: 'Prices change in the POS catalog. The agent reads them with product_informations. State the policy without the amount.' };
   }
   if (/\b\d+\b[^.]{0,40}\b(?:in stock|natitira|remaining)\b/i.test(s) || /\bstock\b[^.]*\d/i.test(s)) {
-    return { kind: 'stock', tool: 'water.inventory', message: 'Stock counts change all day. The agent reads them with water.inventory.' };
+    return { kind: 'stock', tool: 'inventory_levels', message: 'Stock counts change all day. The agent reads them with product_informations or inventory_levels.' };
   }
   return null;
 }

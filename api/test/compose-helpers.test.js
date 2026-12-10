@@ -6,7 +6,7 @@ import { resolveConfirmationDecision } from '../src/langchain/langchainAgent.js'
 
 test('confirm question for a quote states quantity, product, unit price, total, fulfilment and day', () => {
   const q = confirmationQuestion({
-    tool: 'water.order.quote', ok: true,
+    tool: 'order_quote', ok: true,
     data: { quantity: 2, product: 'Refill · 5-gal slim', unit_price_php: 30, total_display: '₱60.00', fulfillment: 'DELIVERY' },
   }, { schedule: 'tomorrow' });
   assert.match(q, /2 × Refill · 5-gal slim/);
@@ -20,26 +20,26 @@ test('confirm question for a quote states quantity, product, unit price, total, 
 
 test('confirm question for a cancel names the order and asks before cancelling', () => {
   const q = confirmationQuestion({
-    tool: 'water.order.cancel.check', ok: true,
+    tool: 'order_cancel_check', ok: true,
     data: { reference: 'RF-20261205-0010', qty: 3, status_label: 'Queued', source: 'service' },
   });
   assert.match(q, /^I-cancel ko po ba ang order RF-20261205-0010/);
-  assert.match(q, /3 galon/);
-  const online = confirmationQuestion({ tool: 'water.order.cancel.check', ok: true, data: { reference: 'ON-1234', source: 'online' } });
+  assert.match(q, /3 items/);
+  const online = confirmationQuestion({ tool: 'order_cancel_check', ok: true, data: { reference: 'ON-1234', source: 'online' } });
   assert.match(online, /online order ON-1234/);
 });
 
 test('no confirm question without a usable preview', () => {
   assert.equal(confirmationQuestion(null), null);
-  assert.equal(confirmationQuestion({ tool: 'water.order.quote', ok: false, data: {} }), null);
-  assert.equal(confirmationQuestion({ tool: 'water.order.quote', ok: true, data: {} }), null);
-  assert.equal(confirmationQuestion({ tool: 'water.products.list', ok: true, data: { total_display: '₱1' } }), null);
+  assert.equal(confirmationQuestion({ tool: 'order_quote', ok: false, data: {} }), null);
+  assert.equal(confirmationQuestion({ tool: 'order_quote', ok: true, data: {} }), null);
+  assert.equal(confirmationQuestion({ tool: 'product_informations', ok: true, data: { total_display: '₱1' } }), null);
 });
 
 test('order reference comes only from successful order tools', () => {
-  assert.equal(orderReference({ tool: 'water.order.create', ok: true, data: { reference: 'RF-20261205-0010' } }), 'RF-20261205-0010');
-  assert.equal(orderReference({ tool: 'water.order.create', ok: false, data: { reference: 'RF-20261205-0010' } }), null);
-  assert.equal(orderReference({ tool: 'water.products.list', ok: true, data: { reference: 'X-12345' } }), null);
+  assert.equal(orderReference({ tool: 'order_create', ok: true, data: { reference: 'RF-20261205-0010' } }), 'RF-20261205-0010');
+  assert.equal(orderReference({ tool: 'order_create', ok: false, data: { reference: 'RF-20261205-0010' } }), null);
+  assert.equal(orderReference({ tool: 'product_informations', ok: true, data: { reference: 'X-12345' } }), null);
   assert.equal(orderReference(null), null);
 });
 
@@ -51,7 +51,7 @@ test('placeholders become the customer name, or disappear cleanly', () => {
 });
 
 test('yes/no parser reads Filipino and English answers, including changes of mind', () => {
-  const pending = { tool: 'water.order.create' };
+  const pending = { tool: 'order_create' };
   const cases = {
     'oo': 'proceed', 'Opo, sige': 'proceed', 'yes please': 'proceed', 'ok': 'proceed', 'Ituloy mo na': 'proceed',
     'hindi': 'cancel', 'No': 'cancel', 'wag na': 'cancel', 'Ay hindi na po pala': 'cancel',

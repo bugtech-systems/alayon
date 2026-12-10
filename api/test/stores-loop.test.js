@@ -24,11 +24,11 @@ test('loop record keeps timings, routing source, tools and every guard', () => {
         flow: { mode: 'open', allowed: ['a', 'b'], rag_intent_hints: ['order_create'] },
         retrieval: { promoted_count: 2, knowledge_count: 1, example_count: 3 },
         compose: { model: 'qwen', grounding: { checked: true, ok: false, unverified: ['₱45'], unbacked_write_claim: true } },
-        confirmation: { required: true, awaiting: true, tool: 'water.order.create' },
+        confirmation: { required: true, awaiting: true, tool: 'order_create' },
       },
     },
     timings: { total: 1200, classify: 400, compose: 500 },
-    toolRuns: [{ tool: 'water.order.quote', ok: true, ms: 80 }, { tool: 'water.order.create', ok: false, error: 'DRAWER', write: true }],
+    toolRuns: [{ tool: 'order_quote', ok: true, ms: 80 }, { tool: 'order_create', ok: false, error: 'DRAWER', write: true }],
     userText: 'Order po ng 3 galon bukas', reply: 'Your order has been placed', stage: 'confirm', awaiting: 'confirmation', intent: 'order_create',
   });
   assert.equal(rec.route.routed_by, 'promoted_override');

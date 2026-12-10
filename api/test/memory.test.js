@@ -22,7 +22,7 @@ test('procedure: steps with tools, requirements and branches validate; a branch 
     preconditions: ['customer is known'],
     steps: [
       { instruction: 'Get the quantity and the day', requires: ['slots.quantity', 'slots.delivery_date'] },
-      { instruction: 'Quote the order', tool: 'water.order.quote', args_map: { quantity: '{{slots.quantity}}' }, on_failure: 3 },
+      { instruction: 'Quote the order', tool: 'order_quote', args_map: { quantity: '{{slots.quantity}}' }, on_failure: 3 },
       { instruction: 'Ask a person to call back', next_intent: 'human_handoff' },
     ],
   });
@@ -40,12 +40,12 @@ test('knowledge: one statement, no live numbers; the error names the POS tool', 
   assert.equal(Knowledge.safeParse({ subject: 'Delivery hours', fact: 'We deliver from 7 AM to 6 PM, Monday to Saturday.' }).success, true);
   const price = Knowledge.safeParse({ subject: 'Refill price', fact: 'A 5-gallon refill costs PHP 45.' });
   assert.equal(price.success, false);
-  assert.equal(issues(price.error)[0].tool, 'water.products.list');
+  assert.equal(issues(price.error)[0].tool, 'product_informations');
   for (const fact of ['Refill is ₱45 per gallon', 'Slim is 30 pesos', 'Round gallon P25 only']) {
     assert.equal(liveNumberIn(fact)?.kind, 'price', fact);
   }
-  assert.equal(liveNumberIn('Ang balance ni Juan ay 350')?.tool, 'account.summary');
-  assert.equal(liveNumberIn('We have 12 slim containers in stock')?.tool, 'water.inventory');
+  assert.equal(liveNumberIn('Ang balance ni Juan ay 350')?.tool, 'customer_account');
+  assert.equal(liveNumberIn('We have 12 slim containers in stock')?.tool, 'inventory_levels');
   assert.equal(liveNumberIn('We accept GCash and cash on delivery'), null);
   assert.equal(liveNumberIn('Deliveries within 5 km of the store are free'), null);
   const two = Knowledge.safeParse({ subject: 'Hours', fact: 'We open at 7. We close at 6.' });
@@ -59,7 +59,7 @@ test('example: template placeholders are slots, tool fields or customer fields o
   const ok = Example.safeParse({
     intent: 'order_status', stage: 'respond', language: 'taglish', tone: ['warm'],
     customer: 'Nasaan na po order ko?', reply: 'Papunta na po ang inyong order.',
-    template: 'Papunta na po ang order {{tool.water.order.status.reference}}, {{customer.name}}.',
+    template: 'Papunta na po ang order {{tool.order_status.reference}}, {{customer.name}}.',
   });
   assert.equal(ok.success, true, JSON.stringify(ok.error?.issues));
   assert.deepEqual(placeholdersIn(ok.data.template).map((p) => p.source), ['tool', 'customer']);
@@ -119,7 +119,7 @@ const proc = procedureRecord(
   { id: 'proc_1', intent_name: 'order_create', version: 2, status: 'active', goal: 'Place a confirmed order', preconditions: ['customer is known'], created_at: 1, updated_at: 1 },
   [
     { step_no: 1, instruction: 'Ask for quantity', prerequisites: [], args_map: {} },
-    { step_no: 2, description: 'Quote it', tool_name: 'water.order.quote', args_map: { quantity: '{{slots.quantity}}' }, prerequisites: ['slots.quantity'], next_on_failure: 1 },
+    { step_no: 2, description: 'Quote it', tool_name: 'order_quote', args_map: { quantity: '{{slots.quantity}}' }, prerequisites: ['slots.quantity'], next_on_failure: 1 },
   ],
 );
 
@@ -127,11 +127,11 @@ test('prompt: procedure, facts and examples carry their ids', () => {
   const p = renderProcedure(proc);
   assert.match(p, /id=proc_1 · intent=order_create · v2/);
   assert.match(p, /Goal: Place a confirmed order/);
-  assert.match(p, /2\. Quote it · tool water\.order\.quote \{"quantity":"\{\{slots\.quantity\}\}"\} · needs slots\.quantity · if it fails go to step 1/);
+  assert.match(p, /2\. Quote it · tool order_quote \{"quantity":"\{\{slots\.quantity\}\}"\} · needs slots\.quantity · if it fails go to step 1/);
   assert.equal(renderProcedure(null), '');
   const facts = renderFacts([{ id: 'kn_1', content: { subject: 'Hours', fact: 'Open 7 to 6' } }, { id: 'trn_2', user_text: 'GCash accepted' }]);
   assert.equal(facts, '[kn_1] Hours: Open 7 to 6\n[trn_2] GCash accepted');
-  const style = renderStyleExamples([{ id: 'ex_1', content: { customer: 'Magkano?', reply: 'Ito po ang presyo', stage: 'respond', tone: ['warm'], template: 'Ang {{tool.water.products.list.name}} ay …' } }]);
+  const style = renderStyleExamples([{ id: 'ex_1', content: { customer: 'Magkano?', reply: 'Ito po ang presyo', stage: 'respond', tone: ['warm'], template: 'Ang {{tool.product_informations.name}} ay …' } }]);
   assert.match(style, /^\[ex_1\] \(stage respond · tone warm\)/);
   assert.match(style, /TEMPLATE: Ang \{\{tool/);
   assert.deepEqual(memoryUsed({ procedure: proc, knowledge: [{ id: 'kn_1' }], examples: [{ id: 'ex_1' }], promoted: [{ id: 'ph_1' }] }), {
@@ -142,7 +142,7 @@ test('prompt: procedure, facts and examples carry their ids', () => {
 /* ── Price guard ──────────────────────────────────────────── */
 
 const catalogRun = {
-  tool: 'water.products.list', ok: true,
+  tool: 'product_informations', ok: true,
   result: { ok: true, data: { products: [
     { name: '5 Gallon Round Refill', category: 'Refill', price_php: 45, price_display: 'PHP 45.00' },
     { name: 'Slim Container Refill', category: 'Refill', price_php: 40, price_display: 'PHP 40.00' },
@@ -154,7 +154,7 @@ const products = catalogProducts({ toolRuns: [catalogRun] });
 
 test('price guard: reads products from the catalog tools only', () => {
   assert.equal(products.length, 4);
-  assert.deepEqual(catalogProducts({ toolRuns: [{ tool: 'account.summary', ok: true, result: { data: { products: [{ name: 'x', price_php: 1 }] } } }] }), []);
+  assert.deepEqual(catalogProducts({ toolRuns: [{ tool: 'customer_account', ok: true, result: { data: { products: [{ name: 'x', price_php: 1 }] } } }] }), []);
   assert.deepEqual(priceMentions('Ang slim po ay PHP 40.00. Ang round ay ₱45 at alkaline 60 pesos.').map((m) => m.amount), [40, 45, 60]);
 });
 

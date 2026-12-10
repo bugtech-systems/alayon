@@ -218,7 +218,7 @@ test('knowledge: a price is refused with the POS tool named; a plain fact is sto
   const bad = await api('/memory/knowledge', { method: 'POST', body: { subject: 'Refill', fact: 'A round refill is PHP 45.' } });
   assert.equal(bad.status, 400);
   const badBody = await bad.json();
-  assert.equal(badBody.issues[0].tool, 'water.products.list');
+  assert.equal(badBody.issues[0].tool, 'product_informations');
 
   const res = await api('/memory/knowledge', { method: 'POST', body: { subject: 'Hours', fact: 'We deliver Monday to Saturday.', intents: ['next_delivery'] } });
   assert.equal(res.status, 201);
@@ -264,7 +264,7 @@ test('bulk import checks every record first; partial imports keep the valid ones
 test('procedures: drafts are edited, activation retires the previous version, the agent reads the active one', { skip }, async () => {
   const body = {
     intent: 'order_status', goal: 'Tell the customer where the order is',
-    steps: [{ instruction: 'Look up the latest order', tool: 'water.order.status', args_map: { contact_number: '{{slots.contact_number}}' }, requires: ['slots.contact_number'] }],
+    steps: [{ instruction: 'Look up the latest order', tool: 'order_status', args_map: { contact_number: '{{slots.contact_number}}' }, requires: ['slots.contact_number'] }],
   };
   const unknownTool = await api('/memory/procedures', { method: 'POST', body: { ...body, steps: [{ ...body.steps[0], tool: 'order.status' }] } });
   assert.equal(unknownTool.status, 400);
@@ -272,7 +272,7 @@ test('procedures: drafts are edited, activation retires the previous version, th
   const v1 = (await (await api('/memory/procedures', { method: 'POST', body })).json()).procedure;
   assert.equal(v1.version, 1);
   assert.equal(v1.status, 'draft');
-  assert.equal(v1.steps[0].tool, 'water.order.status');
+  assert.equal(v1.steps[0].tool, 'order_status');
   assert.equal((await api(`/memory/procedures/${v1.id}/activate`, { role: 'trainer', method: 'POST' })).status, 403);
   assert.equal((await api(`/memory/procedures/${v1.id}/activate`, { method: 'POST' })).status, 200);
   assert.equal((await api(`/memory/procedures/${v1.id}`, { method: 'PUT', body })).status, 409);
