@@ -52,7 +52,7 @@ function AiServerForm({ state }: { state: AiEndpoint }) {
         <code className="px-1.5 py-0.5 rounded bg-surface-3 break-all">{state.effective_url}</code>
         <Badge tone={state.source === 'store' ? 'brand' : 'slate'}>{state.source === 'store' ? 'this store' : 'server default'}</Badge>
       </div>
-      <Field label="AI API URL" hint={`For example http://host.docker.internal:11434. Default: ${state.default_url}`}>
+      <Field label="AI API URL" hint={`For example http://192.168.1.140:11434. Default: ${state.default_url}`}>
         {(p) => (
           <Input {...p} type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder={state.default_url}
             value={url} maxLength={300} onChange={(e) => { setUrl(e.target.value); setProbe(null); }} />

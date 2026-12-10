@@ -1,4 +1,5 @@
 // Pipeline stage: context. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { isBareYesNo } from './fixedReplies.js';
 import { detectLanguage } from '../loopRecord.js';
 import { buildTurnContext as buildSessionContext } from '../turnContext.js';
 import { loadSessionContext } from '../../runtime/sessionContext.js';
@@ -39,7 +40,11 @@ export async function context(state) {
     };
 
     /* ── 1. Session + hydrate ── */
-    session = await getOrCreateSession({ sessionId, contactNumber, conversationId, customerId });
+    session = await getOrCreateSession({
+      sessionId, contactNumber, conversationId, customerId,
+      // The Playground sends no session id only when the trainer starts a new conversation.
+      fresh: channel === 'playground' && !sessionId,
+    });
     session.current_intent = LEGACY_INTENT_ALIASES[session.current_intent] || session.current_intent;
     session.prev_intent = LEGACY_INTENT_ALIASES[session.prev_intent] || session.prev_intent;
     session.next_intent = LEGACY_INTENT_ALIASES[session.next_intent] || session.next_intent;
@@ -171,6 +176,9 @@ export async function context(state) {
     // a yes/no). Once its action is done ("Order RF-… cancelled") the customer may start
     // anything — e.g. a new order right after a cancel must not be routed to cancel again.
     nothingPending = !session.awaiting && !session.pending_action;
+    // "Oo" with nothing to say yes to: answered as written, no tools (fixedReplies.js).
+    state.bareAnswer = nothingPending && !injection && isBareYesNo(userText);
+    if (state.bareAnswer) trace.recovery = { kind: 'bare_answer' };
     isEntryTurn = !turnBefore.current_intent
       || ['help_menu', 'fallback'].includes(session.current_intent)
       || nothingPending;

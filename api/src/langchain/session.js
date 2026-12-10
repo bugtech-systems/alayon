@@ -98,6 +98,7 @@ export async function getOrCreateSession({
   contactNumber,
   conversationId,
   customerId,
+  fresh = false,
 }) {
   if (sessionId) {
     const existing = await one(
@@ -114,7 +115,9 @@ export async function getOrCreateSession({
     }
   }
 
-  if (contactNumber) {
+  // fresh: a new conversation was asked for (the Playground's New session), so a recent
+  // session for the same number is not continued as an SMS thread would be.
+  if (contactNumber && !fresh) {
     const active = await one(
       `SELECT * FROM ai_sessions
         WHERE contact_number = $1 AND deleted_at IS NULL

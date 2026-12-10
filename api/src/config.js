@@ -9,7 +9,7 @@ function required(name) {
   return v;
 }
 
-const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/$/, '');
+const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || 'http://192.168.1.140:11434').replace(/\/$/, '');
 
 function jwtSecret() {
   const v = process.env.JWT_SECRET;

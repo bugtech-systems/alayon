@@ -1,7 +1,7 @@
 // Picking the product an order names (pos/data.js). No POS, no DB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchProducts, productWordsFromMessage } from '../src/pos/data.js';
+import { matchProducts, pickProduct, productWordsFromMessage } from '../src/pos/data.js';
 
 const menu = [
   { name: 'Alice Ice Cream', price_cents: 1500 },
@@ -31,4 +31,15 @@ test('a message that names no product matches nothing (the caller falls back)', 
   // No product words at all: quoteOrder passes '' and pickRefillProduct skips matching.
   assert.equal(productWordsFromMessage('pa-deliver po bukas'), '');
   assert.equal(matchProducts(menu, productWordsFromMessage('sige, yung masarap')).length, 0);
+});
+
+test('an order picks the named item, a water store falls back to its plain refill, a menu never guesses', () => {
+  assert.equal(pickProduct(menu, { size: 'cheese sticks' }).name, 'Cheese Sticks');
+  // A restaurant: words that match nothing, or no words, give no product (the agent asks).
+  assert.equal(pickProduct(menu, { size: 'tubig' }), null);
+  assert.equal(pickProduct(menu, {}), null);
+  // A water store: "tubig" means its regular refill; a named size wins.
+  assert.equal(pickProduct(water, { size: 'tubig' }).name, 'Refill · 5-gal round');
+  assert.equal(pickProduct(water, { size: 'slim' }).name, 'Refill · slim');
+  assert.equal(pickProduct(water, {}).name, 'Refill · 5-gal round');
 });

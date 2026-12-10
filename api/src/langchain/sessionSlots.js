@@ -101,3 +101,18 @@ export function slotsAnswered(before = {}, after = {}, intentRow = null) {
     .map((s) => (typeof s === 'string' ? s : s?.name)).filter((n) => n && n !== 'contact_number');
   return declared.filter((k) => hasValue(after?.[k]) && String(after[k]) !== String(before?.[k] ?? ''));
 }
+
+/** Who the customer is and where they are: kept when an order is declined, for the next one. */
+const CUSTOMER_SLOTS = new Set(['contact_number', 'phone', 'address', 'name', 'first_name', 'last_name', 'customer_name', 'customer_id']);
+
+/**
+ * The slots to drop when the customer says no at a confirmation: the declined intent's own
+ * details (item, quantity, schedule…) and the arguments of the action it held, so the next
+ * order starts empty instead of re-quoting the one just declined. Customer details stay.
+ */
+export function declinedSlots(intentRow = null, pendingArgs = {}) {
+  let schema = intentRow?.slot_schema;
+  if (typeof schema === 'string') { try { schema = JSON.parse(schema); } catch { schema = []; } }
+  const declared = (Array.isArray(schema) ? schema : []).map((s) => (typeof s === 'string' ? s : s?.name));
+  return [...new Set([...declared, ...Object.keys(pendingArgs || {})])].filter((k) => k && !CUSTOMER_SLOTS.has(k));
+}

@@ -155,14 +155,22 @@ export function productWordsFromMessage(text) {
 /** The default refill product for an order: matches the words given, else the cheapest regular refill. */
 export async function pickRefillProduct({ productId, size } = {}) {
   const { products } = await getCatalog();
-  const sellable = products.filter((p) => !p.is_deposit && !p.sold_out);
+  return pickProduct(products, { productId, size });
+}
+
+/** pickRefillProduct on a given catalog: the named item, a water store's default refill, or null. */
+export function pickProduct(products, { productId, size } = {}) {
+  const sellable = (products || []).filter((p) => !p.is_deposit && !p.sold_out);
   if (productId) return sellable.find((p) => p.product_id === productId) || null;
   const refills = sellable.filter((p) => /refill/i.test(p.name) || /refill/i.test(p.category || ''));
   const pool = refills.length ? refills : sellable;
   if (size) {
-    const hit = matchProducts(pool, size)[0];
+    const hit = matchProducts(pool, size)[0] || (refills.length ? null : matchProducts(sellable, size)[0]);
     if (hit) return hit;
   }
+  // A store without refills (a restaurant, say) has no default item: an order for words that
+  // match nothing must not become its cheapest product. The caller asks which item instead.
+  if (!refills.length) return null;
   // "Refill · 5-gal round" before "Alkaline refill · 5-gal round": the plain refill is the cheapest.
   return [...pool].sort((a, b) => a.price_cents - b.price_cents)[0] || null;
 }

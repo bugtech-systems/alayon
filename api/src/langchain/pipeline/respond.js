@@ -1,4 +1,5 @@
 // Pipeline stage: respond. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { fixedReply } from './fixedReplies.js';
 import { composerContextSections } from '../turnContext.js';
 import { composeTurn } from '../compose.js';
 import { buildResponsePlan, replyTemplateOf } from '../responsePlan.js';
@@ -16,7 +17,13 @@ export async function respond(state) {
     toolRuns = agentResult.toolRuns || [];
     lastRun = pickMeaningfulRun(toolRuns);
     t = Date.now();
-    composed = strictFallback && !injection && !offScope ? {
+    const fixed = fixedReply({ userText, injection, bareAnswer: state.bareAnswer, declined: state.pendingDecision === 'cancel' });
+    composed = fixed ? {
+      reply: fixed.reply,
+      stage: fixed.kind === 'injection' ? 'fallback' : fixed.kind === 'declined' ? 'respond' : 'clarify',
+      awaiting: null,
+      trace: { fixed_reply: fixed.kind },
+    } : strictFallback && !injection && !offScope ? {
       reply: 'Could you clarify what you need help with and share any relevant details?',
       stage: 'fallback',
       awaiting: null,

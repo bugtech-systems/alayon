@@ -116,6 +116,35 @@ export async function classifyTurn({
     rawText = `GENERATE_ERROR: ${err?.message || err}`;
   }
 
+  // A small model sometimes echoes the prompt's own fields (CURRENT_INTENT, SLOT_SCHEMA…)
+  // instead of answering, so no intent comes back. Ask once more with a short prompt that
+  // only picks an intent, rather than routing the turn to the fallback at confidence 0.
+  // An answer without a confidence ({"intent":"subscription_status"}) is no better: the turn
+  // would go ahead at 0. The short pick gives the confidence (and may correct the intent).
+  let retried = false;
+  const noConfidence = allowedNames.includes(parsed?.intent) && !Number.isFinite(Number(parsed?.confidence ?? NaN));
+  if ((!allowedNames.includes(parsed?.intent) || noConfidence) && allowedNames.length && !rawText.startsWith('GENERATE_ERROR')) {
+    try {
+      const res = await generate({
+        model, system: shortPickPrompt(allowedIntents), prompt: `Customer message: ${userText}`, temperature: 0, format: 'json',
+        options: { num_ctx: 2048 },
+      });
+      const picked = safeParse(res?.text || '');
+      if (allowedNames.includes(picked?.intent)) {
+        retried = true;
+        parsed = {
+          ...(parsed && typeof parsed === 'object' ? parsed : {}),
+          intent: picked.intent,
+          // A second-chance pick from a model that failed once is never fully sure.
+          confidence: Math.min(0.7, clampNum(picked.confidence, 0, 1, 0.6)),
+          action: parsed?.action || 'proceed',
+          reason: noConfidence ? 'short_pick_confidence' : 'short_pick_retry',
+        };
+        rawText = `${rawText}\n--- retry ---\n${res?.text || ''}`;
+      }
+    } catch { /* keep the first answer */ }
+  }
+
   // A promoted (human-approved) example that is a near-exact match for this message is
   // stronger evidence than a small model's guess, which tends to echo the previous intent
   // ("Ilan pa po ang galon…" right after a price question). Only when nothing is awaited.
@@ -222,6 +251,7 @@ export async function classifyTurn({
     awaitingConfirmation: intentRequiresConfirmation(resolvedIntent) && cleaned?.action === 'confirm',
     trace: {
       prompt_version: PROMPT_VERSION,
+      short_pick_retry: retried,
       model,
       temperature,
       model_row_id: modelRow?.id || null,
@@ -765,7 +795,12 @@ function safeParse(text) {
   return null;
 }
 
-const PRICE_CUE = /\b(?:magkano|magkanu|presyo|prices?|price\s*list|pricelist|how\s+much)\b/i;
+const PRICE_CUE = /\b(?:magkano|magkanu|presyo|prices?|price\s*list|pricelist|how\s+much|pila\s+(?:ang|sa|ka|man))\b/i;
+// Words that start an order: a price question with none of them is not an order yet.
+const ORDER_CUE = /\b(?:order|pa-?order|mag-?order|orderin|bili|bibili|bumili|pabili|deliver|pa-?deliver|ipadala|kunin|\d+\s*(?:galon|gallons?|pcs|piraso))\b/i;
+// A product named in the question ("magkano ang refill ng slim", not "magkano lahat?").
+const PRODUCT_CUE = /\b(?:refill|slim|round|galon|gallons?|container|bottles?|tubig|water|alkaline|mineral|purified)\b/i;
+const PRICE_OVERRIDABLE_ORDER_SCOPES = new Set(['orders', 'order']);
 // Words about the customer's own money or orders: those stay with the account intents.
 const OWN_ACCOUNT_CUE = /\b(?:utang|balanse|balance|bayarin|babayaran|binayaran|bill|singil|sisingilin|owe|owed|outstanding|due|account|(?:order|orders|deliver(?:y|ies)?|galon|total)\s+(?:ko|namin|natin|ko\s+po|namin\s+po))\b/i;
 const PRICE_INTENT = 'product_information';
@@ -784,9 +819,13 @@ export function priceQuestionIntent(userText, allowedNames = [], session = {}, m
   const text = String(userText || '');
   if (!PRICE_CUE.test(text) || OWN_ACCOUNT_CUE.test(text)) return null;
   if (!allowedNames.includes(PRICE_INTENT) || modelIntent === PRICE_INTENT) return null;
+  // An order intent keeps a price question only when the message also orders something
+  // ("2 galon po, magkano?"); "Magkano po ang refill ng slim?" alone is a catalog question.
+  const fromOrder = PRICE_OVERRIDABLE_ORDER_SCOPES.has(String(modelScope || '')) || /^order_(?:start|create)$/.test(String(modelIntent || ''));
   if (modelIntent && allowedNames.includes(modelIntent)
     && !PRICE_OVERRIDABLE_INTENTS.has(modelIntent)
-    && !PRICE_OVERRIDABLE_SCOPES.has(String(modelScope || ''))) return null;
+    && !PRICE_OVERRIDABLE_SCOPES.has(String(modelScope || ''))
+    && !(fromOrder && PRODUCT_CUE.test(text) && !ORDER_CUE.test(text))) return null;
   return PRICE_INTENT;
 }
 
@@ -814,4 +853,10 @@ export function pickPromotedOverride(promoted, allowedNames, session, modelInten
   const modelSupport = ranked.find((r) => r.intent === modelIntent);
   if (modelSupport && Number(modelSupport.score) >= score - PROMOTED_SUPPORT_MARGIN) return null;
   return { intent: top.intent, score };
+}
+
+/** A minimal intent-picking prompt for the retry: names and one-line descriptions only. */
+export function shortPickPrompt(intents = []) {
+  const list = intents.filter((i) => i?.name).map((i) => `- ${i.name}: ${String(i.description || i.metadata?.description || '').replace(/\s+/g, ' ').slice(0, 140)}`).join('\n');
+  return `Pick the one intent that matches the customer's message. Reply with JSON only: {"intent": "<name from the list>", "confidence": <0 to 1>}.\nIntents:\n${list}`;
 }

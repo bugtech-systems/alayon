@@ -175,3 +175,160 @@ export function ModeComparison({ stats }: { stats: ModeStats[] }) {
     </div>
   );
 }
+
+/** Memory stores in fixed categorical order (dark surface: CVD ΔE ≥ 12.8, all checks pass). */
+export const STORE_COLORS: Record<string, { color: string; label: string }> = {
+  example: { color: '#338ced', label: 'Examples' },
+  knowledge: { color: '#e76624', label: 'Knowledge' },
+  procedure: { color: '#00a888', label: 'Procedures' },
+  phrasing: { color: '#9887ef', label: 'Phrasings' },
+};
+
+/**
+ * The texture channel: 45° lines inked in the surface colour over a fill. Used on the
+ * "fell back" and "bad" shares so they read without colour (print, colour-blind readers).
+ */
+export function HatchDefs({ id }: { id: string }) {
+  return (
+    <defs>
+      <pattern id={id} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="6" stroke="var(--surface)" strokeWidth="2" strokeOpacity="0.55" />
+      </pattern>
+    </defs>
+  );
+}
+
+/** One swatch for a legend: colour plus the texture when the series is hatched. */
+export function Swatch({ color, hatched }: { color: string; hatched?: boolean }) {
+  return (
+    <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{
+      background: hatched ? `repeating-linear-gradient(45deg, ${color} 0 2px, color-mix(in srgb, ${color} 45%, var(--surface)) 2px 4px)` : color,
+    }} />
+  );
+}
+
+export type Series = { key: string; label: string; color: string; hatched?: boolean };
+
+/** Stacked columns per period with a legend, a 2px surface gap between segments and a tooltip. */
+export function StackedColumns({ rows, series, format, label, empty = 'Nothing recorded in this range.' }: {
+  rows: { bucket: number; values: Record<string, number> }[];
+  series: Series[];
+  format: (t: number) => string;
+  label: string;
+  empty?: string;
+}) {
+  const [tip, setTip] = useState<Tip>(null);
+  const hatch = useId().replaceAll(':', '');
+  if (!rows.length || rows.every((r) => series.every((s) => !r.values[s.key]))) return <p className="text-sm text-muted">{empty}</p>;
+  const W = 640, H = 190, L = 32, B = 26, T = 10, R = 8;
+  const totals = rows.map((r) => series.reduce((a, s) => a + (r.values[s.key] || 0), 0));
+  const max = Math.max(1, ...totals);
+  const step = (W - L - R) / Math.max(rows.length, 1);
+  const bw = Math.max(4, Math.min(30, step - 3));
+  const y = (v: number) => T + (1 - v / max) * (H - T - B);
+  const ticks = [0, Math.ceil(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
+  const labelEvery = Math.ceil(rows.length / 6);
+  return (
+    <div className="space-y-2">
+      <ul className="flex flex-wrap gap-4 text-xs text-muted" aria-label="Legend">
+        {series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><Swatch color={s.color} hatched={s.hatched} />{s.label}</li>)}
+      </ul>
+      <div className="relative" onPointerLeave={() => setTip(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={label}>
+          <HatchDefs id={hatch} />
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="stroke-border" strokeWidth={1} />
+              <text x={L - 6} y={y(v) + 4} textAnchor="end" className="fill-muted-2 text-[10px]">{v}</text>
+            </g>
+          ))}
+          {rows.map((r, i) => {
+            const x = L + i * step + (step - bw) / 2;
+            let acc = 0;
+            const text = `${format(r.bucket)}\n${series.map((s) => `${s.label}: ${r.values[s.key] || 0}`).join('\n')}`;
+            return (
+              <g key={r.bucket} onPointerEnter={() => setTip({ x: x + bw / 2, y: y(totals[i]), text })}>
+                <rect x={L + i * step} y={T} width={step} height={H - T - B} fill="transparent" />
+                {series.map((s) => {
+                  const v = r.values[s.key] || 0;
+                  if (!v) return null;
+                  const y0 = y(acc + v), h = y(acc) - y(acc + v);
+                  acc += v;
+                  return (
+                    <g key={s.key}>
+                      <rect x={x} y={y0} width={bw} height={h} rx={2} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
+                      {s.hatched && <rect x={x} y={y0} width={bw} height={h} rx={2} fill={`url(#${hatch})`} />}
+                    </g>
+                  );
+                })}
+                {i % labelEvery === 0 && <text x={x + bw / 2} y={H - 8} textAnchor="middle" className="fill-muted-2 text-[10px]">{format(r.bucket)}</text>}
+              </g>
+            );
+          })}
+        </svg>
+        <Tooltip tip={tip} w={W} h={H} />
+      </div>
+    </div>
+  );
+}
+
+/** Turns by intent confidence (0–1 in tenths); the share that fell back is hatched red. */
+export function ConfidenceHistogram({ bins, threshold }: { bins: { bin: number; n: number; fallback: number }[]; threshold?: number | null }) {
+  const [tip, setTip] = useState<Tip>(null);
+  const hatch = useId().replaceAll(':', '');
+  if (!bins.some((b) => b.n)) return <p className="text-sm text-muted">No confidence scores recorded in this range.</p>;
+  const W = 640, H = 170, L = 32, B = 26, T = 10, R = 8;
+  const max = Math.max(1, ...bins.map((b) => b.n));
+  const step = (W - L - R) / 10;
+  const bw = step - 6;
+  const y = (v: number) => T + (1 - v / max) * (H - T - B);
+  const xAt = (v: number) => L + v * (W - L - R);
+  return (
+    <div className="space-y-2">
+      <ul className="flex flex-wrap gap-4 text-xs text-muted" aria-label="Legend">
+        <li className="flex items-center gap-1.5"><Swatch color="var(--brand-400)" />Turns</li>
+        <li className="flex items-center gap-1.5"><Swatch color={STATUS.fallback.color} hatched />{STATUS.fallback.icon} {STATUS.fallback.label}</li>
+        {threshold != null && <li className="flex items-center gap-1.5"><span aria-hidden className="h-3 w-px border-l border-dashed border-foreground" />Strict threshold {threshold.toFixed(2)}</li>}
+      </ul>
+      <div className="relative" onPointerLeave={() => setTip(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Turns by intent confidence">
+          <HatchDefs id={hatch} />
+          <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="stroke-border" />
+          <text x={L - 6} y={y(max) + 4} textAnchor="end" className="fill-muted-2 text-[10px]">{max}</text>
+          {bins.map((b) => {
+            const x = L + b.bin * step + 3;
+            return (
+              <g key={b.bin} onPointerEnter={() => setTip({ x: x + bw / 2, y: y(b.n), text: `Confidence ${(b.bin / 10).toFixed(1)}–${((b.bin + 1) / 10).toFixed(1)}\n${b.n} turns, ${b.fallback} fell back` })}>
+                <rect x={L + b.bin * step} y={T} width={step} height={H - T - B} fill="transparent" />
+                {b.n > 0 && <rect x={x} y={y(b.n)} width={bw} height={y(0) - y(b.n)} rx={3} fill="var(--brand-400)" />}
+                {b.fallback > 0 && <>
+                  <rect x={x} y={y(b.fallback)} width={bw} height={y(0) - y(b.fallback)} rx={3} fill={STATUS.fallback.color} stroke="var(--surface)" strokeWidth={2} />
+                  <rect x={x} y={y(b.fallback)} width={bw} height={y(0) - y(b.fallback)} rx={3} fill={`url(#${hatch})`} />
+                </>}
+                <text x={x + bw / 2} y={H - 8} textAnchor="middle" className="fill-muted-2 text-[10px]">{(b.bin / 10).toFixed(1)}</text>
+              </g>
+            );
+          })}
+          {threshold != null && <line x1={xAt(threshold)} x2={xAt(threshold)} y1={T} y2={y(0)} stroke="var(--foreground)" strokeDasharray="4 3" strokeWidth={1.5} />}
+        </svg>
+        <Tooltip tip={tip} w={W} h={H} />
+      </div>
+    </div>
+  );
+}
+
+/** Answered / asked / fell back shares as one thin bar, with the fallback share hatched. */
+export function OutcomeBar({ ended }: { ended: { answered: number; asked: number; fallback: number } }) {
+  const total = ended.answered + ended.asked + ended.fallback || 1;
+  const parts = (['answered', 'asked', 'fallback'] as const).filter((k) => ended[k] > 0);
+  return (
+    <span className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-surface-2" title={parts.map((k) => `${STATUS[k].label}: ${ended[k]}`).join(', ')}>
+      {parts.map((k) => (
+        <span key={k} className="h-full" style={{
+          width: `${(ended[k] / total) * 100}%`,
+          background: k === 'fallback' ? `repeating-linear-gradient(45deg, ${STATUS[k].color} 0 2px, color-mix(in srgb, ${STATUS[k].color} 45%, var(--surface)) 2px 4px)` : STATUS[k].color,
+        }} />
+      ))}
+    </span>
+  );
+}

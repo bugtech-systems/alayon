@@ -434,7 +434,11 @@ export default ({ register, unregister }) => {
     // "2 Cheese Sticks" is not quoted as the store's cheapest item.
     const named = args.size || args.product || args.query || productWordsFromMessage(ctx.text);
     const product = await pickRefillProduct({ productId: args.product_id, size: named });
-    if (!product) return { error: { ok: false, message: 'No refill product is available in the POS catalog.' } };
+    if (!product) {
+      return { error: { ok: false, code: 'product_not_found', message: named
+        ? `Nothing in the catalog matches "${named}". Ask the customer which item they want.`
+        : 'No item was named. Ask the customer which item they want.' } };
+    }
     const c = await resolveToolCustomer(ctx);
     const fulfillment = /pick ?up|kukunin|pickup/i.test(String(args.order_type || args.fulfillment || '')) ? 'PICKUP' : 'DELIVERY';
     const sale = {

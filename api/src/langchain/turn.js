@@ -15,6 +15,7 @@ import { cached } from '../runtime/cache.js';
 import { currentTenant, one } from '../db.js';
 import { holdReply } from '../learning/drafts.js';
 import { withCustomTools } from '../tools/custom.js';
+import { runRequests, splitRequests } from './clauses.js';
 
 const MODES = new Set(['off', 'guided', 'free']);
 let engine = runAgentChat;
@@ -72,7 +73,11 @@ export async function runTurn(p = {}) {
       returnTrace: p.returnTrace !== false,
       channel: p.channel || 'studio',
     };
-    let result = await withCustomTools(() => engine(args));
+    // Several requests in one message run one after another (clauses.js), as in the sandbox.
+    const requests = p.channel === 'eval' ? [userText] : splitRequests(userText);
+    let result = await withCustomTools(() => runRequests(requests,
+      (text, sessionId) => engine({ ...args, userText: text, sessionId: sessionId || args.sessionId }),
+      { sessionId: args.sessionId }));
 
     // Guided: hold SMS replies for an operator instead of sending them.
     if (trainMode === 'guided' && p.channel === 'sms' && result?.reply) {

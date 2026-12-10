@@ -5,6 +5,11 @@
 //
 //   GET /api/analytics/loop/summary   stage latency, routing, tools, guards, confirmation
 //                                     funnel, language, per-intent table, time series
+//   GET /api/analytics/loop/stages    the pipeline stages each turn ran, routing, guards, tools,
+//                                     tool errors and the confidence histogram
+//   GET /api/analytics/loop/flows     intent flow tracing: per-session paths, step links, entries, exits
+//   GET /api/analytics/loop/training  feedback and Review decisions over time, memory health, and the
+//                                     "train next" ranking of intents
 //   GET /api/analytics/loop/turns     filterable turn list (drill-down)
 //   GET /api/analytics/loop/turns/:id one turn with its inbound message and loop record
 //   GET /api/analytics/loop/export.csv the same turns as CSV, for spreadsheets
@@ -187,6 +192,195 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       series: series.map((s) => ({ ...s, bucket: Number(s.bucket), p50_ms: r(s.p50_ms) })),
       transitions,
       models,
+    });
+  } catch (e) { next(e); }
+});
+
+/* ── Agent loop stages: what each pipeline stage did (meta.loop.pipeline) ── */
+loopReportsRouter.get('/analytics/loop/stages', async (req, res, next) => {
+  try {
+    const params = [];
+    const where = turnFilter(req, params);
+    const [stages, outcomes, routed, guards, tools, toolErrors, confidence] = await Promise.all([
+      q(`SELECT p->>'stage' AS stage, count(*)::int AS runs, min(ord)::int AS ord,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY (p->>'ms')::numeric) AS p50_ms,
+                percentile_cont(0.95) WITHIN GROUP (ORDER BY (p->>'ms')::numeric) AS p95_ms
+           FROM ai_messages m, jsonb_array_elements(COALESCE(m.meta->'loop'->'pipeline','[]')) WITH ORDINALITY AS x(p, ord)
+          WHERE ${where} GROUP BY 1 ORDER BY 3`, params),
+      q(`SELECT p->>'stage' AS stage, p->'outcome' AS outcome, count(*)::int AS n
+           FROM ai_messages m, jsonb_array_elements(COALESCE(m.meta->'loop'->'pipeline','[]')) p
+          WHERE ${where} GROUP BY 1, 2`, params),
+      q(`SELECT COALESCE(m.meta->'loop'->'route'->>'routed_by','?') AS key, count(*)::int AS n FROM ai_messages m WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`, params),
+      q(`SELECT g AS key, count(*)::int AS n FROM ai_messages m, jsonb_array_elements_text(COALESCE(m.meta->'loop'->'guards','[]')) g
+          WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`, params),
+      q(`SELECT t->>'tool' AS tool, bool_or((t->>'write')::boolean) AS write, count(*)::int AS calls,
+                count(*) FILTER (WHERE (t->>'ok')::boolean)::int AS ok,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY (t->>'ms')::numeric) AS p50_ms
+           FROM ai_messages m, jsonb_array_elements(COALESCE(m.meta->'loop'->'tools','[]')) t
+          WHERE ${where} GROUP BY 1 ORDER BY 3 DESC LIMIT 20`, params),
+      q(`SELECT t->>'tool' AS tool, left(t->>'error', 140) AS error, count(*)::int AS n, max(m.id) AS example_turn
+           FROM ai_messages m, jsonb_array_elements(COALESCE(m.meta->'loop'->'tools','[]')) t
+          WHERE ${where} AND NOT (t->>'ok')::boolean GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 12`, params),
+      q(`SELECT least(floor((m.meta->'loop'->'route'->>'confidence')::numeric * 10), 9)::int AS bin,
+                count(*)::int AS n, count(*) FILTER (WHERE m.stage = 'fallback')::int AS fallback
+           FROM ai_messages m WHERE ${where} AND m.meta->'loop'->'route'->>'confidence' IS NOT NULL GROUP BY 1 ORDER BY 1`, params),
+    ]);
+    const r = (x) => (x == null ? null : Math.round(Number(x)));
+    // Each stage records a small outcome object; count them by a readable label.
+    const byStage = new Map();
+    for (const o of outcomes) {
+      const counts = byStage.get(o.stage) || new Map();
+      const label = stageOutcomeLabel(o.stage, o.outcome);
+      counts.set(label, (counts.get(label) || 0) + o.n);
+      byStage.set(o.stage, counts);
+    }
+    res.json({
+      ok: true,
+      stages: stages.map((s) => ({
+        stage: s.stage, runs: s.runs, p50_ms: r(s.p50_ms), p95_ms: r(s.p95_ms),
+        outcomes: [...(byStage.get(s.stage) || new Map())].map(([outcome, n]) => ({ outcome, n })).sort((a, b) => b.n - a.n).slice(0, 6),
+      })),
+      routed_by: routed,
+      guards,
+      tools: tools.map((t) => ({ ...t, p50_ms: r(t.p50_ms), success_rate: pct(t.ok, t.calls) })),
+      tool_errors: toolErrors,
+      confidence: Array.from({ length: 10 }, (_, bin) => confidence.find((c) => c.bin === bin) || { bin, n: 0, fallback: 0 }),
+    });
+  } catch (e) { next(e); }
+});
+
+const words = (v) => String(v || '').replaceAll('_', ' ');
+
+/** A short label for what a pipeline stage did, from its recorded outcome (pipeline/index.js). */
+export function stageOutcomeLabel(stage, o) {
+  if (o == null) return 'done';
+  if (typeof o !== 'object') return String(o).slice(0, 60);
+  switch (stage) {
+    case 'context': return `${o.flow || 'open'} flow${o.pending ? ', pending yes/no' : ''}${o.context && o.context !== 'empty' ? `, context from ${o.context}` : ''}`;
+    case 'understand': return o.confidence === 0 || o.confidence == null ? `${words(o.action) || 'no action'}, no confidence` : words(o.action) || 'classified';
+    case 'plan': return o.reason ? words(o.reason) : o.missing?.length ? `missing ${o.missing.slice(0, 2).join(', ')}` : words(o.action) || 'planned';
+    case 'clarify': return o.confirm ? 'asked to confirm' : o.action === 'ask' ? 'asked for details' : o.tools?.length ? `go ahead with ${o.tools.length} tool${o.tools.length === 1 ? '' : 's'}` : words(o.action) || 'go ahead';
+    case 'process': return o.tools?.length ? `${o.tools.length} tool${o.tools.length === 1 ? '' : 's'}${o.tools.some?.((t) => t?.ok === false) ? ', one failed' : ''}` : 'no tools';
+    case 'respond': return `${words(o.stage) || 'reply'}${o.awaiting ? `, waiting for ${words(o.awaiting)}` : ''}${o.template ? ', template' : ''}`;
+    case 'guard': return o.templated ? 'rendered from template' : o.dropped ? `dropped ${o.dropped} unverified value${o.dropped === 1 ? '' : 's'}` : 'reply kept';
+    case 'next': return o.next_intent ? 'next intent predicted' : 'no next intent';
+    default: return Object.entries(o).filter(([, v]) => v != null && v !== '').slice(0, 2).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 60) || 'done';
+  }
+}
+
+/* ── Intent flows: the order intents follow each other within a session ── */
+const OUTCOME = (stage, awaiting) => (stage === 'fallback' || stage === 'handoff' ? 'fallback' : awaiting ? 'asked' : 'answered');
+
+/** Sessions' intent paths: top sequences and step-by-step links (for a flow diagram). */
+export function intentFlows(rows, { steps = 5, top = 12 } = {}) {
+  const sessions = new Map();
+  for (const row of rows) {
+    const list = sessions.get(row.session_id) || [];
+    list.push(row);
+    sessions.set(row.session_id, list);
+  }
+  const paths = new Map();
+  const links = new Map();
+  const nodes = new Map();
+  const entries = new Map();
+  const exits = new Map();
+  for (const [sid, turns] of sessions) {
+    // A run of the same intent is one step (an order that took three slot questions is still "order").
+    const seq = [];
+    for (const t of turns) {
+      const intent = t.intent || '?';
+      if (seq.at(-1)?.intent === intent) { seq.at(-1).turns += 1; seq.at(-1).outcome = OUTCOME(t.stage, t.awaiting); }
+      else seq.push({ intent, turns: 1, outcome: OUTCOME(t.stage, t.awaiting) });
+    }
+    const last = seq.at(-1);
+    const end = last.outcome;
+    const key = seq.slice(0, steps).map((s) => s.intent).join(' › ') + (seq.length > steps ? ' › …' : '');
+    const p = paths.get(key) || { path: seq.slice(0, steps).map((s) => s.intent), more: seq.length > steps, sessions: 0, turns: 0, ended: { answered: 0, asked: 0, fallback: 0 }, example_session: sid };
+    p.sessions += 1; p.turns += turns.length; p.ended[end] += 1;
+    paths.set(key, p);
+    entries.set(seq[0].intent, (entries.get(seq[0].intent) || 0) + 1);
+    exits.set(`${last.intent}|${end}`, (exits.get(`${last.intent}|${end}`) || 0) + 1);
+    seq.slice(0, steps).forEach((s, i) => {
+      const id = `${i}:${s.intent}`;
+      const node = nodes.get(id) || { id, step: i, intent: s.intent, sessions: 0, answered: 0, asked: 0, fallback: 0 };
+      node.sessions += 1; node[s.outcome] += 1;
+      nodes.set(id, node);
+      const to = i + 1 < Math.min(seq.length, steps) ? `${i + 1}:${seq[i + 1].intent}` : `end:${i === steps - 1 && seq.length > steps ? 'more' : s.outcome}`;
+      const lk = `${id}>${to}`;
+      links.set(lk, { from: id, to, sessions: (links.get(lk)?.sessions || 0) + 1 });
+    });
+  }
+  return {
+    sessions: sessions.size,
+    paths: [...paths.values()].sort((a, b) => b.sessions - a.sessions || b.turns - a.turns).slice(0, top)
+      .map((p) => ({ ...p, avg_turns: Math.round((10 * p.turns) / p.sessions) / 10 })),
+    nodes: [...nodes.values()].sort((a, b) => a.step - b.step || b.sessions - a.sessions),
+    links: [...links.values()].sort((a, b) => b.sessions - a.sessions),
+    entries: [...entries].map(([intent, n]) => ({ intent, sessions: n })).sort((a, b) => b.sessions - a.sessions),
+    exits: [...exits].map(([k, n]) => { const [intent, outcome] = k.split('|'); return { intent, outcome, sessions: n }; }).sort((a, b) => b.sessions - a.sessions),
+  };
+}
+
+loopReportsRouter.get('/analytics/loop/flows', async (req, res, next) => {
+  try {
+    const params = [];
+    const where = turnFilter(req, params);
+    const rows = await q(`SELECT m.session_id, m.intent, m.stage, m.meta->'loop'->'outcome'->>'awaiting' AS awaiting, m.created_at
+                            FROM ai_messages m WHERE ${where} ORDER BY m.session_id, m.created_at, m.id LIMIT 20000`, params);
+    res.json({ ok: true, ...intentFlows(rows, { steps: Math.min(Math.max(Number(req.query.steps) || 5, 2), 8) }) });
+  } catch (e) { next(e); }
+});
+
+/* ── Training: feedback, Review decisions and memory, over time and per intent ── */
+loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
+  try {
+    const { from, to } = range(req);
+    const bucketMs = to - from <= 2 * DAY ? 3_600_000 : DAY;
+    const params = [];
+    const where = turnFilter(req, params);
+    const [feedback, suggestions, memoryAdded, memory, intents, procedures, pendingInbox] = await Promise.all([
+      q(`SELECT (f.created_at / ${bucketMs}) * ${bucketMs} AS bucket,
+                count(*) FILTER (WHERE f.feedback IN ('up','like','good'))::int AS good,
+                count(*) FILTER (WHERE f.feedback IN ('down','dislike','bad'))::int AS bad,
+                count(*) FILTER (WHERE f.feedback = 'correction' OR f.corrected_intent IS NOT NULL OR f.corrected_reply IS NOT NULL)::int AS corrected
+           FROM ai_message_feedback f WHERE f.created_at >= $1 AND f.created_at <= $2 GROUP BY 1 ORDER BY 1`, [from, to]).catch(() => []),
+      q(`SELECT kind, status, count(*)::int AS n FROM ai_training_suggestions
+          WHERE created_at >= $1 AND created_at <= $2 GROUP BY 1, 2`, [from, to]).catch(() => []),
+      q(`SELECT (created_at / ${bucketMs}) * ${bucketMs} AS bucket, COALESCE(memory_type, kind) AS store, count(*)::int AS n
+           FROM ai_training WHERE deleted_at IS NULL AND created_at >= $1 AND created_at <= $2 GROUP BY 1, 2 ORDER BY 1`, [from, to]).catch(() => []),
+      q(`SELECT COALESCE(memory_type, kind) AS store, count(*)::int AS n, count(*) FILTER (WHERE is_active)::int AS active,
+                avg(quality) AS avg_quality, count(*) FILTER (WHERE quality < 0.9)::int AS demoted, count(*) FILTER (WHERE quality > 1.05)::int AS boosted
+           FROM ai_training WHERE deleted_at IS NULL GROUP BY 1 ORDER BY 2 DESC`).catch(() => []),
+      q(`SELECT COALESCE(m.intent,'?') AS intent, count(*)::int AS turns,
+                avg((m.meta->'loop'->'route'->>'confidence')::numeric) AS avg_confidence,
+                count(*) FILTER (WHERE m.stage = 'fallback')::int AS fallback,
+                count(*) FILTER (WHERE m.meta->'loop'->'outcome'->>'awaiting' IS NOT NULL)::int AS asked,
+                count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') IN ('up','like','good'))::int AS good,
+                count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') IN ('down','dislike','bad'))::int AS bad,
+                count(*) FILTER (WHERE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback') = 'correction')::int AS corrected,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(m.meta->'loop'->'tools','[]')) t WHERE NOT (t->>'ok')::boolean))::int AS tool_failed,
+                (SELECT count(*)::int FROM ai_training e WHERE e.deleted_at IS NULL AND e.is_active AND e.intent = m.intent) AS memory
+           FROM ai_messages m WHERE ${where} GROUP BY m.intent ORDER BY 2 DESC LIMIT 40`, params),
+      one(`SELECT count(*)::int AS n FROM ai_procedures WHERE deleted_at IS NULL`).catch(() => one(`SELECT count(*)::int AS n FROM ai_procedures`).catch(() => ({ n: 0 }))),
+      one(`SELECT count(*)::int AS n FROM ai_training_suggestions WHERE status = 'pending'`).catch(() => ({ n: 0 })),
+    ]);
+    const rate = (x, n) => (n ? x / n : 0);
+    res.json({
+      ok: true,
+      range: { from, to, bucket_ms: bucketMs },
+      feedback: feedback.map((f) => ({ ...f, bucket: Number(f.bucket) })),
+      suggestions,
+      pending_review: pendingInbox?.n || 0,
+      memory_added: memoryAdded.map((m) => ({ ...m, bucket: Number(m.bucket) })),
+      memory: [...memory.map((m) => ({ ...m, avg_quality: m.avg_quality == null ? null : Math.round(Number(m.avg_quality) * 100) / 100 })),
+        { store: 'procedure', n: procedures?.n || 0, active: procedures?.n || 0, avg_quality: null, demoted: 0, boosted: 0 }],
+      // "Train next": the intents where customers most often hit a fallback, a bad rating, a
+      // correction or a low-confidence pick, weighted by how often they come up.
+      intents: intents.map((i) => {
+        const conf = i.avg_confidence == null ? null : Math.round(Number(i.avg_confidence) * 100) / 100;
+        const need = rate(i.fallback, i.turns) + rate(i.bad + i.corrected, i.turns) + rate(i.tool_failed, i.turns) * 0.5 + (conf == null ? 0 : Math.max(0, 0.75 - conf));
+        return { ...i, avg_confidence: conf, need: Math.round(need * Math.log2(1 + i.turns) * 100) / 100 };
+      }).sort((a, b) => b.need - a.need || b.turns - a.turns),
     });
   } catch (e) { next(e); }
 });

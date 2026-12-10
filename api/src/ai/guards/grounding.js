@@ -2,6 +2,8 @@
 const ORDER_ID = /\b(?:ORD|ORDER|RF|LD)[-_]?\d[A-Z0-9-]{2,}\b/gi;
 const PHONE = /\+?\d[\d\s-]{7,}\d/g;
 const NUMBER = /\b\d{2,}\b/g;
+// A peso amount glued to its sign ("P50", "PHP120", "Php 1,200.00"): \b misses the number in "P50".
+const PESO = /(?<![A-Za-z])(?:PHP|Php|php|P)\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d])/g;
 // A bare digit is only a claim next to a count word: "1 galon", "3 bottles", "2 orders".
 const UNIT_COUNT = /\b(\d)\s*(?:galon|galong|gallons?|bottles?|botelya|containers?|jugs?|orders?|deliver(?:y|ies)|pcs|piraso)\b/gi;
 
@@ -23,16 +25,21 @@ function isGrounded(claim, haystack, digitsOnly) {
   return new RegExp(`(^|[^0-9A-Za-z])${escape(claim)}(?![0-9A-Za-z])`, 'i').test(haystack);
 }
 
+// "1,200.00" and "1200" are the same amount: drop thousands separators and a zero decimal part.
+const plainNumbers = (text) => String(text ?? '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(\d)\.00(?!\d)/g, '$1');
+
 export function groundCheck(reply, { slots, contextBlock }) {
-  const raw = [JSON.stringify(slots ?? {}), contextBlock ?? ''].join('\n');
+  const raw = plainNumbers([JSON.stringify(slots ?? {}), contextBlock ?? ''].join('\n'));
   const haystack = raw.replace(UUID, ' ').replace(ISO_TIME, ' ').replace(PREFIXED_ID, ' ');
   const digitsOnly = haystack.replace(/\D/g, '');
 
+  reply = plainNumbers(reply);
   const claims = new Set();
   for (const re of [ORDER_ID, PHONE, NUMBER]) {
     for (const m of String(reply).matchAll(re)) claims.add(m[0].trim());
   }
   for (const m of String(reply).matchAll(UNIT_COUNT)) claims.add(m[1]);
+  for (const m of String(reply).matchAll(PESO)) claims.add(m[1].replace(/,/g, ''));
 
   const unverified = [];
   for (const c of claims) {

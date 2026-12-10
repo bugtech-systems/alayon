@@ -141,7 +141,7 @@ export function buildLoopRecord({
       tool: r.tool || r.call?.name || null,
       ok: r.ok !== false,
       write: Boolean(r.write ?? getTool(r.tool || r.call?.name)?.write),
-      error: r.ok === false ? String(r.error || r.result?.error || 'failed').slice(0, 160) : null,
+      error: r.ok === false ? toolErrorText(r.error || r.result?.error || r.result?.message).slice(0, 160) : null,
       code: r.result?.code || r.result?.error_code || null,
       depth: num(r.depth),
       ms: num(r.ms),
@@ -177,4 +177,11 @@ export function buildLoopRecord({
       templated: Boolean(st.guard?.rendered),
     } : null,
   };
+}
+
+/** A tool error as readable text: a string, an { code, message } object, or 'failed'. */
+export function toolErrorText(e) {
+  if (!e) return 'failed';
+  if (typeof e === 'string') return e;
+  return String(e.message || e.error?.message || e.error || e.code || JSON.stringify(e));
 }

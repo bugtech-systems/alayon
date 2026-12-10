@@ -6,6 +6,7 @@ import { priceQuestionIntent } from '../src/langchain/classify.js';
 import { groundSlotUpdates, promptSafeExample, renderSlotDefinition, missingRequiredSlots } from '../src/langchain/slotTools.js';
 import { sessionDialect } from '../src/langchain/loopRecord.js';
 import { composeTurn } from '../src/langchain/compose.js';
+import { groundCheck } from '../src/ai/guards/grounding.js';
 
 test('Strict composition uses approved facts or tool output without generating prose', async () => {
   const input = {
@@ -93,4 +94,17 @@ test('session dialect follows the customer and keeps the last one on number-only
   assert.equal(sessionDialect('how much is the delivery', 'tagalog'), 'english');
   assert.equal(sessionDialect('09171234567', 'taglish'), 'taglish');
   assert.equal(sessionDialect('', null), 'english');
+});
+
+test('a peso amount glued to its sign is a claim; 1,200.00 and 1200 are the same amount', () => {
+  assert.deepEqual(groundCheck('ang presyo ng refill para sa slim ay P50', { slots: {}, contextBlock: '{}' }).unverified, ['50']);
+  assert.equal(groundCheck('Refill is PHP 1,200.00 only', { slots: {}, contextBlock: '"price":1200' }).ok, true);
+  assert.equal(groundCheck('Total ₱70.00 for 2 galon', { slots: { quantity: 2 }, contextBlock: '"total":"70.00"' }).ok, true);
+});
+
+test('price question: a product price question the model sent to an order intent goes to the catalog', () => {
+  assert.equal(priceQuestionIntent('Magkano po ang refill ng slim na galon?', allowed, {}, 'order_create', 'orders'), 'product_information');
+  assert.equal(priceQuestionIntent('Pila ang refill sa slim?', allowed, {}, 'order_create', 'orders'), 'product_information');
+  // Ordering words keep it in the order: "2 galon po, magkano?" is about this order.
+  assert.equal(priceQuestionIntent('Pa-order po 2 galon slim, magkano lahat?', allowed, {}, 'order_create', 'orders'), null);
 });

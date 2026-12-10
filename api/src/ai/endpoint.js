@@ -16,7 +16,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { config } from '../config.js';
 
-export const DEFAULT_AI_URL = String(config.ollama?.host || config.ollamaBaseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+export const DEFAULT_AI_URL = String(config.ollama?.host || config.ollamaBaseUrl || 'http://192.168.1.140:11434').replace(/\/+$/, '');
 const MAX_LEN = 300;
 const BLOCKED_HOSTS = new Set(['metadata', 'metadata.google.internal', 'metadata.goog', 'instance-data', 'instance-data.ec2.internal']);
 
@@ -50,7 +50,7 @@ export function blockedAddress(ip) {
  */
 export async function validateAiUrl(raw, { resolve = true } = {}) {
   const text = String(raw ?? '').trim();
-  if (!text) return { ok: false, error: 'Enter a URL such as http://host.docker.internal:11434' };
+  if (!text) return { ok: false, error: 'Enter a URL such as http://192.168.1.140:11434' };
   if (text.length > MAX_LEN) return { ok: false, error: `The URL is longer than ${MAX_LEN} characters.` };
   let u;
   try { u = new URL(text); } catch { return { ok: false, error: 'That is not a valid URL.' }; }

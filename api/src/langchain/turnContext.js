@@ -133,7 +133,7 @@ export function advanceAccum(prev, {
     tools.push({
       turn, tool, at, ok, write,
       args: r.call?.args || r.args || {},
-      error: ok ? null : String(r.error || r.result?.error || 'failed').slice(0, 200),
+      error: ok ? null : errText(r.error || r.result?.error || r.result?.message).slice(0, 200),
       summary: ok ? summarizeData(data) : '',
       data: ok ? capData(data) : null,
       // A write's result (an order placed) stays true; a read goes stale after its TTL.
@@ -233,4 +233,10 @@ export function composerContextSections(ctx, { intents = 3, tools = 5 } = {}) {
       .map((r) => `- turn ${r.turn} ${r.tool}: ${r.ok ? (r.summary || 'ok') : `failed (${oneLine(r.error)})`}${r.stale ? ' [stale]' : ''}`).join('\n')}`);
   }
   return S;
+}
+
+// A tool error may be an { code, message } object: never print it as [object Object].
+function errText(e) {
+  if (!e) return 'failed';
+  return typeof e === 'string' ? e : String(e.message || e.error?.message || e.error || e.code || JSON.stringify(e));
 }

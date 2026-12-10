@@ -2,7 +2,7 @@
 // is how a turn is recognised as that answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { slotsAnswered } from '../src/langchain/sessionSlots.js';
+import { declinedSlots, slotsAnswered } from '../src/langchain/sessionSlots.js';
 
 const intent = { name: 'order_create', slot_schema: [{ name: 'quantity' }, { name: 'size' }, 'contact_number'] };
 
@@ -20,4 +20,11 @@ test('unchanged, undeclared, empty and contact values are not', () => {
 
 test('a slot schema stored as JSON text works', () => {
   assert.deepEqual(slotsAnswered({}, { size: 'slim' }, { slot_schema: JSON.stringify(['size']) }), ['size']);
+});
+
+test('a declined order drops its own details and keeps who the customer is', () => {
+  const order = { slot_schema: [{ name: 'item' }, { name: 'quantity' }, { name: 'address' }, 'contact_number'] };
+  assert.deepEqual(declinedSlots(order, { item: 'tubig', quantity: 2, schedule: 'bukas', contact_number: '0917' }).sort(), ['item', 'quantity', 'schedule']);
+  assert.deepEqual(declinedSlots(null, { size: 'slim' }), ['size']);
+  assert.deepEqual(declinedSlots(null, null), []);
 });

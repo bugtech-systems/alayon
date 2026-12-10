@@ -86,7 +86,8 @@ test('a good rating reports what the agent learned and moves the example weight'
   assert.ok(ex.weight_after > 1, `weight ${ex.weight_after}`);
   assert.equal(ex.changed, true);
   assert.equal(fact.store, 'knowledge');
-  assert.equal(fact.weight_after, null);
+  // Facts learn from ratings too (retrieve.js memoryFeedbackWeights), as in the sandbox.
+  assert.ok(fact.weight_after > 1, `fact weight ${fact.weight_after}`);
   assert.equal(fact.good, 1);
 });
 

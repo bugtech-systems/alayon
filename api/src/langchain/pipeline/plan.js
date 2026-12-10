@@ -233,13 +233,13 @@ export async function plan(state) {
           .catch((e) => L.warn?.('learning.proposal_failed', { error: e?.message }));
       }
     }
-    if (injection || offScope) {
+    if (injection || offScope || state.bareAnswer) {
       cls.action = 'respond';
       cls.toolName = null;
       cls.toolArgs = {};
-      cls.reason = injection ? 'prompt_injection_deflection' : 'off_scope_deflection';
+      cls.reason = injection ? 'prompt_injection_deflection' : offScope ? 'off_scope_deflection' : 'bare_answer_nothing_pending';
     }
-    if ((injection || offScope || lowConfidence || strictFallback) && !pendingDecision) {
+    if ((injection || offScope || state.bareAnswer || lowConfidence || strictFallback) && !pendingDecision) {
       const recoveryIntent = intentsByName.get('fallback')
         || intentsByName.get(DEFAULT_INTENT)
         || resolvedIntentRow;

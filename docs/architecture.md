@@ -16,7 +16,7 @@ Five compose services:
 | `api` | `api/Dockerfile` | `src/scripts/bootstrap.js` waits for the database, migrates, sets the `alayon_app` password, creates the owner login, starts the server, and on an empty database imports `api/data` and embeds it. |
 | `redis` | `redis:7-alpine` | Hot session context, the per-contact turn lock and the per-store config cache. No persistence and no published port: everything in it is rebuilt or has a Postgres copy. `REDIS_URL` in `.env` points the API elsewhere; set it empty to use in-process memory (one API process only). |
 | `web` | `web/Dockerfile` | Serves the Studio (`web/public`), proxies `/api/*` and `/health` to the API with a 10-minute timeout, and keeps sandbox state and annotations in the `webdata` volume. |
-| `ollama` | `ollama/ollama` | Optional (`--profile ollama`). By default the API uses Ollama on the host through `host.docker.internal`. |
+| `ollama` | `ollama/ollama` | Optional (`--profile ollama`). By default the API uses the LAN Ollama server at `http://192.168.1.140:11434` (`OLLAMA_BASE_URL`); `http://host.docker.internal:11434` reaches Ollama on this machine. |
 
 Only `127.0.0.1` ports are published. Business data never lives in the AI database: customers, prices, orders, balances and containers come from the POS through tools (see [pos-integration.md](pos-integration.md)).
 

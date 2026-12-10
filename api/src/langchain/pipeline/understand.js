@@ -5,7 +5,7 @@ import { classifyTurn } from '../classify.js';
 import { extractSlots } from '../extract.js';
 import { buildCandidates } from '../candidates.js';
 import { toolsCatalog } from '../../tools/index.js';
-import { hydrateContactSlots } from '../sessionSlots.js';
+import { declinedSlots, hydrateContactSlots } from '../sessionSlots.js';
 import { resolveModels } from '../models.js';
 import { DEFAULT_INTENT, hasClassifierOverride, hasIntentClassifier, modelIdentity, normalizePendingAction } from './support.js';
 
@@ -50,7 +50,11 @@ export async function understand(state) {
       modelRow: classifyModel,
       contextLines: classifierContextLines(turnCtx),
     };
-    cls = await classifyTurn(classifyInput);
+    // A fixed reply (an override attempt, a bare yes/no with nothing pending) needs no intent:
+    // skip the classifier, as the sandbox does, instead of spending a model call on it.
+    const fixedKind = !pendingDecision && (state.injection ? 'prompt_injection' : state.bareAnswer ? 'bare_answer' : null);
+    cls = fixedKind ? skippedClassification(intentsByName.get('alayon_general_assistant') || intentsByName.get(DEFAULT_INTENT) || currentIntent || allIntents[0], fixedKind)
+      : await classifyTurn(classifyInput);
 
     // Confirmation is a state-machine decision, not a semantic guess. The
     // classifier may still provide slots, but it cannot turn a clear "no"
@@ -61,6 +65,10 @@ export async function understand(state) {
       cls.toolName = null;
       cls.toolArgs = {};
       cls.reason = 'customer_cancelled_pending_action';
+      // The declined order's details go with it; the customer's own details stay.
+      const declined = normalizePendingAction(session.pending_action);
+      cls.slotsRemove = [...new Set([...(cls.slotsRemove || []),
+        ...declinedSlots(declined?.intent ? intentsByName.get(declined.intent) : null, declined?.args)])];
     } else if (pendingDecision === 'proceed') {
       cls.action = 'proceed';
       cls.requiresConfirmation = false;
@@ -170,4 +178,15 @@ export async function understand(state) {
   } finally {
     Object.assign(state, { contactNumber, userText, overrides, timings, trace, session, snapshot, customer, cls, turnCtx, settings, t, routing, entry, allIntents, intentsByName, currentIntent, classifyModel, isEntryTurn, ragResult, flowMode, allowedIntents, resolvedMode, pendingDecision, forcedRow, classifyInput });
   }
+}
+
+/** The classification of a turn whose reply is fixed: the default intent, nothing to do. */
+export function skippedClassification(row, reason) {
+  return {
+    intent: row?.name || DEFAULT_INTENT, intentRow: row || null, nextIntent: null, scope: row?.scope || 'general',
+    confidence: 1, ambiguous: false, action: 'respond', reason: `skipped_classifier:${reason}`, notes: null,
+    turnRelation: 'new', toolName: null, toolArgs: {}, slotsUpdate: {}, slotRejections: [], slotsRemove: [],
+    slotSchema: [], missingSlots: [], requiresConfirmation: false, awaitingConfirmation: false,
+    trace: { skipped: reason, raw_output: null },
+  };
 }

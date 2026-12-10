@@ -190,6 +190,7 @@ export async function runIntentToolSequence({
       args,
       session,
       customer,
+      text: userText,
       contactNumber: contactNumber || session?.contact_number || null,
     }, { session, customer, contactNumber: contactNumber || session?.contact_number || null });
     const run = {
