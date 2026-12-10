@@ -6,6 +6,7 @@
 import { q, one, nowMs } from '../db.js';
 import { updateSession } from './session.js';
 import { dropSessionContext } from '../runtime/sessionContext.js';
+import { turnFacts } from '../turns/turnRecord.js';
 
 /** The reply, its customer message and session, or { error, status } when it cannot be re-run. */
 export async function rerunnableTurn(messageId, { channel = null } = {}) {
@@ -13,12 +14,13 @@ export async function rerunnableTurn(messageId, { channel = null } = {}) {
     `SELECT id, session_id, parent_id, direction, message, meta, created_at
        FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`, [messageId]);
   if (!out || out.direction !== 'out') return { error: 'reply not found', status: 404 };
-  if (channel && out.meta?.loop?.channel !== channel) return { error: `only ${channel} replies can be re-run here`, status: 403 };
+  const facts = turnFacts(out.meta);
+  if (channel && facts.channel !== channel) return { error: `only ${channel} replies can be re-run here`, status: 403 };
   const latest = await one(
     `SELECT id FROM ai_messages WHERE session_id = $1 AND direction = 'out' AND deleted_at IS NULL
       ORDER BY created_at DESC, id DESC LIMIT 1`, [out.session_id]);
   if (latest?.id !== out.id) return { error: 'only the latest reply can be re-run', status: 409 };
-  if ((out.meta?.loop?.tools || []).some((t) => t?.write && t?.ok)) {
+  if (facts.wrotePos) {
     return { error: 'this reply changed POS data (an order or payment), so it cannot be re-run', status: 409 };
   }
   const inbound = out.parent_id ? await one(`SELECT id, message FROM ai_messages WHERE id = $1`, [out.parent_id]) : null;
@@ -30,7 +32,7 @@ export async function rerunnableTurn(messageId, { channel = null } = {}) {
 
 /** Put the session back as it was before `out`, and soft-delete the turn (meta gets `extraMeta`). */
 export async function rewindTurn({ out, inbound, session }, extraMeta = null) {
-  const before = out.meta?.analysis?.session?.before;
+  const before = turnFacts(out.meta).sessionBefore;
   const flow = session.flow_state && typeof session.flow_state === 'object' ? { ...session.flow_state } : {};
   if (Array.isArray(flow.turn_context)) {
     const ctx = flow.turn_context.slice();

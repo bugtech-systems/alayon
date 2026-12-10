@@ -20,6 +20,7 @@ import { createMemory } from '../memory/store.js';
 import { learnedSnapshot, learnedDiff, memoryOfMessage } from '../memory/usage.js';
 import { invalidateTenant } from '../runtime/cache.js';
 import { sessionDialect } from '../langchain/loopRecord.js';
+import { turnFacts } from '../turns/turnRecord.js';
 
 export const KINDS = ['intent_example', 'preferred_reply', 'reply_correction'];
 export const QUALITY_STEP = 0.05;
@@ -36,14 +37,15 @@ export async function turnOf(messageId) {
     `SELECT id, session_id, parent_id, direction, message, intent, meta FROM ai_messages WHERE id = $1`, [messageId]);
   if (!out || out.direction !== 'out') return null;
   const inbound = out.parent_id ? await one(`SELECT id, message FROM ai_messages WHERE id = $1`, [out.parent_id]) : null;
-  const before = out.meta?.analysis?.session?.before || {};
+  const facts = turnFacts(out.meta);
+  const before = facts.sessionBefore || {};
   return {
     out, inbound,
     utterance: inbound?.message || null,
-    intent: out.meta?.loop?.route?.intent || out.intent || null,
+    intent: facts.intent || out.intent || null,
     prev_intent: before.current_intent || before.prev_intent || null,
-    scope: out.meta?.loop?.route?.scope || null,
-    memory: out.meta?.loop?.memory || null,
+    scope: facts.scope,
+    memory: facts.memory,
   };
 }
 
