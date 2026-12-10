@@ -52,6 +52,49 @@ this stack to 3110/3111/3210.
 | `~/actions-runner` | the other runner, for the `alayon-pos` repo |
 | `~/app/server/alayon-pos`, `~/alayon-deploy/.env` | the POS stack and its env |
 
+## Public URLs (Cloudflare Tunnel)
+
+| URL | Goes to | |
+|---|---|---|
+| https://studio.alayon.store | Agent Studio, `localhost:3111` | sign in with a POS account |
+| https://ai-api.alayon.store | AI API, `localhost:3210` | for clients outside the server (SMS gateway, MCP); the Studio itself reaches the API through its own proxy |
+
+The sandbox (:3110) stays LAN-only. `ai.alayon.store` (alayon-spa, :3100) and `api.alayon.store`
+(alayon-water-api, :3200) are other apps and are unchanged.
+
+They are two ingress rules in the existing `alayon` tunnel, which also serves the POS
+hostnames:
+
+- config: `/etc/cloudflared/alayon.yml` (root-owned), run by `alayon.service`
+- credentials: `~/.cloudflared/99eb5546-….json`, Cloudflare login: `~/.cloudflared/cert.pem`
+
+```yaml
+  - hostname: studio.alayon.store
+    service: http://localhost:3111
+  - hostname: ai-api.alayon.store
+    service: http://localhost:3210
+```
+
+The API must allow the Studio's public origin, because the Studio proxy passes the browser's
+Origin on: `EXTRA_CORS_ORIGINS=https://studio.alayon.store,...` in `~/app/server/alayon/.env`.
+
+To change a hostname or add one:
+
+```bash
+# 1. DNS record pointing at the tunnel (no sudo; uses ~/.cloudflared/cert.pem)
+cloudflared tunnel route dns alayon new-name.alayon.store
+# 2. edit a copy, validate, check where a URL lands
+cp /etc/cloudflared/alayon.yml ~/cloudflared-staging/alayon.yml   # then edit it
+cloudflared tunnel --config ~/cloudflared-staging/alayon.yml ingress validate
+cloudflared tunnel --config ~/cloudflared-staging/alayon.yml ingress rule https://new-name.alayon.store
+# 3. install it and restart the tunnel (backs up, rolls back if the tunnel does not come up)
+bash ~/cloudflared-staging/apply.sh
+```
+
+Restarting `alayon.service` drops every `*.alayon.store` site for a few seconds while the tunnel
+reconnects. A web page that calls the API directly from another origin needs that origin in
+`EXTRA_CORS_ORIGINS`; then run `docker compose up -d api`.
+
 ## Shared database
 
 The AI stack does not run its own Postgres on the server. It uses the POS one,
@@ -223,6 +266,8 @@ edit `.env` or commit to `dev`.
 | API log: `getaddrinfo ENOTFOUND alayon-pos-db-1` | `COMPOSE_FILE` is missing from `.env`, so the API is not on the POS network. Or `POS_NETWORK` is wrong (`docker network ls`). |
 | `Bind for 0.0.0.0:3100 failed: port is already allocated` / containers stuck in "Created" | Another app has the port. Pick free ports in `.env` (`ss -ltnp` lists the used ones) and update `EXTRA_CORS_ORIGINS`. |
 | Studio opens from the LAN, but sign-in or every call fails with `CORS: origin ... not allowed` | The browser URL is not in `EXTRA_CORS_ORIGINS`. Add it exactly (scheme, host, port), then run `docker compose up -d api`. |
+| https://studio.alayon.store shows Cloudflare error 1033 / 502 | The tunnel is down or the Studio container is not up: `systemctl status alayon.service`, `sudo journalctl -u alayon.service -n 50`, `docker compose ps`. A 404 from the tunnel means the hostname has no ingress rule (`ingress rule https://…` above). |
+| Public Studio loads but sign-in fails with `CORS: origin "https://studio.alayon.store" not allowed` | Add it to `EXTRA_CORS_ORIGINS`, then `docker compose up -d api`. |
 | Studio not reachable from another PC | Set `PUBLIC_BIND=0.0.0.0` in `.env`. If ufw is on, open the firewall: `sudo ufw allow 3111/tcp && sudo ufw allow 3110/tcp`. |
 | `not healthy in time: api(running/starting)` | Read `docker compose logs api`. A slow first boot needs a longer timeout: `HEALTH_TIMEOUT=600 bash scripts/deploy.sh`. |
 | Embedding or turns fail with an Ollama error | Check `curl http://192.168.1.140:11434/api/tags` from the server. That PC must be on, with Ollama listening on the LAN (`OLLAMA_HOST=0.0.0.0`), and have the models named in `.env` and `ai_models`. |
