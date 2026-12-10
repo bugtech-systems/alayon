@@ -4,6 +4,9 @@ import { q, one, nowMs } from '../db.js';
 import { listModels } from '../ollama.js';
 import { normalizeProfile, profileFromSettings, profileSettings } from '../langchain/agentProfile.js';
 import { previewProfileReply } from '../langchain/compose.js';
+import { turnSqlFor, turnFacts } from '../turns/turnRecord.js';
+
+const S = turnSqlFor('ai_messages');
 
 export const settingsRouter = Router();
 
@@ -151,16 +154,14 @@ settingsRouter.post('/settings/preview', async (req, res, next) => {
   try {
     const profile = normalizeProfile(req.body?.profile);
     const params = [];
-    let where = `direction = 'out' AND deleted_at IS NULL
-         AND meta->'analysis'->'compose'->'trace'->>'system' IS NOT NULL
-         AND COALESCE(meta->'analysis'->'compose'->>'awaiting', '') <> 'confirmation'
-         AND COALESCE(meta->'loop'->>'mode', '') <> 'strict'`;
+    let where = `direction = 'out' AND deleted_at IS NULL AND ${S.rerunnablePrompt}
+         AND COALESCE(${S.mode}, '') <> 'strict'`;
     if (req.body?.message_id) { params.push(String(req.body.message_id)); where += ` AND id = $1`; }
     const msg = await one(
       `SELECT id, message, parent_id, meta FROM ai_messages WHERE ${where} ORDER BY created_at DESC LIMIT 1`, params);
     if (!msg) return res.status(404).json({ ok: false, error: 'no stored reply to preview yet: send a message in the Playground first' });
     const inbound = msg.parent_id ? await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]) : null;
-    const preview = await previewProfileReply(msg.meta.analysis.compose.trace, profile);
+    const preview = await previewProfileReply(turnFacts(msg.meta).compose.trace, profile);
     res.json({
       ok: true, message_id: msg.id, customer_text: inbound?.message ?? null, original: msg.message,
       preview: preview.text, ms: preview.ms, flags: preview.flags, settings: profileSettings(profile),
