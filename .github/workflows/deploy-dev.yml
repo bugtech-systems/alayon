@@ -26,8 +26,13 @@ jobs:
     runs-on: [self-hosted, alayon-pos-ai]
     steps:
       - uses: actions/checkout@v4
+      # Output is also kept on the server (~/actions-runner-alayon-pos-ai/_work/_logs) so a
+      # failure can be read there without signing in to GitHub.
       - name: npm --prefix web test
-        run: npm --prefix web test
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_WORKSPACE/../_logs"
+          npm --prefix web test 2>&1 | tee "$RUNNER_WORKSPACE/../_logs/web-test-${GITHUB_SHA::7}.log"
 
   deploy:
     name: Pull, build and deploy
