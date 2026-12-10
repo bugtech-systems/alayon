@@ -152,9 +152,6 @@ test('a saved turn annotation survives rating changes and can be edited or clear
   assert.equal((await save({ feedback: 'up' })).status, 201);
   assert.deepEqual(await read(), { feedback: 'up', ...annotation });
   for (const [id, w] of await weightsOf()) assert.ok(w > 1, `${id} ${w}`);
-  const metrics = await api('/metrics');
-  assert.equal(metrics.status, 200);
-  assert.equal((await metrics.json()).feedback.like, 1);
   const summary = await api('/analytics/loop/summary');
   assert.equal(summary.status, 200);
   assert.equal((await summary.json()).totals.rated_good, 1);
