@@ -73,7 +73,7 @@ Write tools. Each one needs the customer's confirmation first.
 
 While the agent waits for "yes", it runs the preview, so the question includes the real total or order reference. After "yes", the agent runs exactly the tool and arguments that were confirmed. It does not hand them back to the LLM tool loop.
 
-**Platform tools.** `knowledge.search`, `handoff.human` and `learn.*` are not POS tools and stay registered for every store.
+**No platform tools.** The store-facing tools are only the default tools above and the store's custom tools. Requests for staff (talk_to_staff, reservation, booking) have no tool; the reply says staff will follow up in the chat (migration `m016_remove_platform_tools.sql`). Training mode's `learn.*` tools stay internal and are not listed.
 
 **Renamed and removed tools.** The old dotted tools (`water.*`, `account.*`, `subscription.*`, `galoan.*`, `referral.*`, `report.*`, …) are gone. Migration `m015_default_tools.sql` rewrites saved intents, procedure steps and training replies to the new names (`RENAMED_TOOLS` in `defaults.js`); intents whose tool has no replacement lose their tool.
 

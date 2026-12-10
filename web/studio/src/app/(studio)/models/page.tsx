@@ -1,6 +1,6 @@
 'use client';
 // Models and tools. Models tab: one model picker per pipeline role (docs/studio-v2-design.md §8).
-// Tools tab: custom tools, the Alayon Studio default tools (Alayon POS API) and the platform tools.
+// Tools tab: the Alayon Studio default tools (Alayon POS API) and the store's custom tools.
 // Tool log: recent tool calls.
 // Server tab: the store's AI server, installing models on it, and the stores (was Settings).
 import { useMemo, useState } from 'react';
@@ -46,7 +46,6 @@ function ToolsTab() {
   const all = tools.data?.tools ?? [];
   const storeType = tools.data?.business_type ?? null;
   const defaults = all.filter((t) => t.source === 'default');
-  const others = all.filter((t) => t.source !== 'default');
   const typeLabel = (t: string) => t.toLowerCase().replace(/_/g, ' ');
   const row = (t: ToolSpec) => (
     <li key={t.name} className="px-4 py-3">
@@ -72,8 +71,7 @@ function ToolsTab() {
   if (tools.isLoading) return <Card><CardBody><Loading rows={4} /></CardBody></Card>;
   if (tools.isError) return <Card><LoadError what="the tools" error={tools.error} onRetry={() => tools.refetch()} /></Card>;
   return (
-    <>
-      <Card>
+    <Card>
         <CardTitle
           title="Alayon Studio default tools"
           sub={`Read and act on this store's data through the Alayon POS API, with the POS's own permissions and rules${storeType ? `. Shown for a ${typeLabel(storeType)} store` : ''}. An intent must list a tool before the agent calls it.`}
@@ -81,14 +79,7 @@ function ToolsTab() {
         {!defaults.length
           ? <Empty title="No default tools" description="The POS connection is off (POS_API_URL), so the agent has no store data tools." />
           : <ul className="divide-y divide-border border-t border-border">{defaults.map(row)}</ul>}
-      </Card>
-      <Card>
-        <CardTitle title="Other tools" sub="Store knowledge, staff hand-off, Training mode, and your custom tools, with the intents that use each tool." />
-        {!others.length
-          ? <Empty title="No other tools" description="The API has no other tools registered." />
-          : <ul className="divide-y divide-border border-t border-border">{others.map(row)}</ul>}
-      </Card>
-    </>
+    </Card>
   );
 }
 

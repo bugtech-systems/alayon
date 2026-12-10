@@ -1127,7 +1127,6 @@ const PROBE_TOOL_ALIASES = Object.freeze({
   cancel_order: 'order_cancel',
   get_account_details: 'customer_account',
   get_account_balance: 'customer_account',
-  handoff_to_human: 'handoff.human',
 });
 
 function normalizeProbeIntent(row) {

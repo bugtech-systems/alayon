@@ -9,7 +9,6 @@ const LEGACY_TOOL_ALIASES = Object.freeze({
   cancel_order: 'order_cancel',
   get_account_details: 'customer_account',
   get_account_balance: 'customer_account',
-  handoff_to_human: 'handoff.human',
 });
 
 const MAX_CONFIGURED_STEPS = 8;

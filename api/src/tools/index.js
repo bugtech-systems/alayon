@@ -74,7 +74,7 @@ export function listToolSpecs() {
     required_args: t.required_args || null,
     learning: !!t.learning,
     preview: t.preview || null,
-    source: t.source || (t.custom ? 'custom' : 'platform'),
+    source: t.source || (t.custom ? 'custom' : t.learning ? 'training' : 'platform'),
     business_types: t.business_types || null,
     endpoints: t.endpoints || [],
     handler: t.handler
@@ -340,11 +340,9 @@ export function isWriteTool(name) {
 
 
 // ── Add / remove tool modules here ──
-// Platform tools (store knowledge, staff hand-off, Training mode) and the Alayon Studio
-// default tools, which read and write the store's data through the Alayon POS API.
+// The Alayon Studio default tools, which read and write the store's data through the
+// Alayon POS API, and Training mode's own learn.* tools (internal: never listed as store tools).
 const TOOL_MODULES = [
-  'knowledge',
-  'handoff',
   'learning',
   'defaults',
 ];

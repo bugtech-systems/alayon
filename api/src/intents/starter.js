@@ -3,8 +3,9 @@
 //                       (Training Mode proposals, Review) from its own conversations.
 //   businessIntents()   a full set that fits one business type, for the demo stores
 //                       (scripts/demo-intents.js). Every tool named here is an Alayon Studio
-//                       default tool (tools/defaults.js) offered to that business type, or a
-//                       platform tool (knowledge.search, handoff.human).
+//                       default tool (tools/defaults.js) offered to that business type.
+//                       Requests for staff (talk_to_staff, reservation, booking) have no
+//                       tool: the reply says staff will follow up in the same chat.
 // Each intent: the ai_intents columns plus `phrasings` (saved as Memory › Phrasings rows).
 
 const slot = (name, type, label, prompt, extra = {}) => ({ name, type, label, prompt, required: false, ...extra });
@@ -22,7 +23,7 @@ export const GENERAL_ASSISTANT = {
   next_intents: [],
   metadata: {
     compose_prompt: 'Answer briefly in the customer\'s language. Use only facts you were given; if something is not known, say a staff member can confirm it.',
-    tool_names: ['knowledge.search', 'store_information'],
+    tool_names: ['store_information'],
   },
   phrasings: ['Hello po', 'Hi, good morning', 'Magandang araw po', 'Ano pong serbisyo ninyo?', 'May tanong lang po ako', 'Can you help me?'],
 };
@@ -93,10 +94,6 @@ const talkToStaff = (extra = []) => ({
   priority: 95,
   flow_mode: 'guided',
   slot_schema: [req(slot('reason', 'string', 'Reason', 'Ano po ang concern para maipasa ko sa staff?', { description: 'One line: what the customer needs from a person.' }))],
-  tool_name: 'handoff.human',
-  tool_payload_map: { reason: 'reason' },
-  requires_tool: true,
-  confirmation_required: true,
   is_terminal: true,
   metadata: { compose_prompt: 'Tell the customer a staff member will reply here. Do not promise a time.' },
   phrasings: ['Pwede po makausap ang tao?', 'May reklamo po ako', 'I want to talk to a person', 'Staff po please', ...extra],
@@ -208,7 +205,6 @@ const SETS = {
     {
       name: 'reservation', scope: 'bookings', description: 'Customer wants to reserve a table: how many people, the day and time. Staff confirm it.', priority: 85, flow_mode: 'guided',
       slot_schema: [req(slot('request', 'string', 'Reservation', 'Ilan po kayo, at anong araw at oras?', { example: '6 pax, Sabado 7pm', description: 'One line: party size, day and time, and any occasion.' }))],
-      tool_name: 'handoff.human', tool_payload_map: { reason: 'request' }, requires_tool: true, confirmation_required: true,
       next_intents: ['menu'],
       metadata: { compose_prompt: 'Say the request was passed to staff, who will confirm the table here. Never say the table is booked.' },
       phrasings: ['Pa-reserve po ng table for 6', 'Reservation po sa Sabado 7pm', 'Can I book a table?', 'May bakante po ba bukas ng gabi?'],
@@ -232,7 +228,7 @@ const SETS = {
       name: 'prescription_policy', scope: 'policy', description: 'Customer asks whether they need a prescription, or about senior citizen / PWD discounts.', priority: 70, flow_mode: 'open',
       system_prompt: 'Prescription (Rx) medicines such as antibiotics and maintenance medicines are sold only with a valid prescription. Senior citizen and PWD discounts need the ID. Answer from store knowledge; never advise on which medicine to take.',
       next_intents: ['medicine_order', 'pharmacist_question'],
-      metadata: { compose_prompt: 'Answer the policy question briefly from the store facts.', tool_names: ['knowledge.search'] },
+      metadata: { compose_prompt: 'Answer the policy question briefly from the store facts.' },
       phrasings: ['Kailangan po ba ng reseta?', 'May senior discount po ba?', 'Do I need a prescription for antibiotics?', 'May PWD discount po?'],
     },
     {
@@ -329,7 +325,6 @@ const SETS = {
     {
       name: 'booking', scope: 'bookings', description: 'Customer wants to book a service appointment: what, which day and time. Staff confirm it.', priority: 85, flow_mode: 'guided',
       slot_schema: [req(slot('request', 'string', 'Booking', 'Anong serbisyo po, at anong araw at oras?', { example: 'aircon cleaning, Sabado 10am', description: 'One line: the service, day and time.' }))],
-      tool_name: 'handoff.human', tool_payload_map: { reason: 'request' }, requires_tool: true, confirmation_required: true,
       next_intents: ['service_prices'],
       metadata: { compose_prompt: 'Say the request was passed to staff, who will confirm the schedule here. Never say it is booked.' },
       phrasings: ['Pa-book po ng appointment', 'Can I schedule a service?', 'Available po ba kayo bukas?', 'Pa-schedule po sa Sabado'],

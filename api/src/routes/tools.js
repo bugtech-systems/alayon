@@ -12,15 +12,15 @@ export const toolsRouter = Router();
 /* ── GET /tools ──────────────────────────────────────────── */
 toolsRouter.get('/tools', (_req, res) => {
   try {
-    const tools = listToolSpecs().map((t) => ({
+    // Training mode's learn.* tools are the agent's own, not the store's: not listed.
+    const tools = listToolSpecs().filter((t) => !t.learning).map((t) => ({
       name: t.name,
       description: t.description,
       mutating: !!t.mutating,
       args: t.args || null,
       slots: t.slots || null,
       requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
-      // default: an Alayon Studio default tool over the POS API; platform: store knowledge,
-      // hand-off and Training mode; custom: written by the owner.
+      // default: an Alayon Studio default tool over the POS API; custom: written by the owner.
       source: t.source,
       business_types: t.business_types,
       endpoints: t.endpoints,

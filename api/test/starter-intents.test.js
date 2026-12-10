@@ -2,17 +2,12 @@
 // slots they define, and link to intents in their own set.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { BUSINESS_TYPES, GENERAL_ASSISTANT, businessIntents } from '../src/intents/starter.js';
 import { languageOf } from '../src/intents/seedStore.js';
 import { defaultToolsFor } from '../src/tools/defaults.js';
 
-const toolsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/tools');
-const platformSource = ['knowledge.js', 'handoff.js', 'learning.js'].map((f) => fs.readFileSync(path.join(toolsDir, f), 'utf8')).join('\n');
-/** A tool the store of this business type is offered: one of its default tools, or a platform tool. */
-const toolExists = (name, type) => defaultToolsFor(type).some((t) => t.name === name) || platformSource.includes(`name: '${name}'`);
+/** A tool the store of this business type is offered: one of its default tools (there are no platform tools). */
+const toolExists = (name, type) => defaultToolsFor(type).some((t) => t.name === name);
 
 test('a new store starts with only the general assistant', () => {
   assert.equal(GENERAL_ASSISTANT.name, 'alayon_general_assistant');
@@ -47,7 +42,7 @@ test('starter intents name real tools, map arguments from their own slots, and l
       const slots = new Set((i.slot_schema ?? []).map((s) => s.name));
       for (const s of Object.values(i.tool_payload_map ?? {})) assert.ok(slots.has(s), `${t}/${i.name}: slot ${s} is defined`);
       for (const n of i.next_intents ?? []) assert.ok(names.has(n), `${t}/${i.name}: next intent ${n} is in the set`);
-      if (i.tool_name && /order_create|order_cancel|pickup_schedule|handoff/.test(i.tool_name)) assert.equal(i.confirmation_required, true, `${t}/${i.name}: writes ask first`);
+      if (i.tool_name && /order_create|order_cancel|pickup_schedule/.test(i.tool_name)) assert.equal(i.confirmation_required, true, `${t}/${i.name}: writes ask first`);
     }
   }
 });
