@@ -17,7 +17,7 @@
 import { Router } from 'express';
 import { q as dbRows, one as dbOne } from '../db.js';
 import {
-  turnFilter as turnWhere, turnFilterFromQuery, turnSql, TURN_COLUMNS, readTurn, turnView, turnsCsv, stageOutcomeLabel, outcomeOf,
+  turnFilter as turnWhere, turnFilterFromQuery, turnSql, turnSqlFor, TURN_COLUMNS, readTurn, turnView, turnsCsv, stageOutcomeLabel, outcomeOf,
 } from '../turns/turnRecord.js';
 
 // Reports always answer: a query that fails (an older database, a missing column) empties
@@ -128,7 +128,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
            JOIN LATERAL (
              SELECT p.intent FROM ai_messages p
               WHERE p.session_id = m.session_id AND p.direction = 'out'
-                AND p.deleted_at IS NULL AND ${turnSql.hasRecordAs('p')} AND p.created_at >= $1
+                AND p.deleted_at IS NULL AND ${turnSqlFor('p').hasRecord} AND p.created_at >= $1
                 AND (p.created_at, p.id) < (m.created_at, m.id)
               ORDER BY p.created_at DESC, p.id DESC LIMIT 1
            ) previous ON true

@@ -76,36 +76,51 @@ export async function annotateTurn(messageId, patch, { updatedAt = null, db = nu
 
 /* ── Query ─────────────────────────────────────────────────────────────────── */
 
-const L = `m.meta->'loop'`;
 /** A stored list, or an empty one when the record has none or stored null. */
 const list = (expr) => `(CASE WHEN jsonb_typeof(${expr}) = 'array' THEN ${expr} ELSE '[]'::jsonb END)`;
 
+/** The record's fields as SQL over ai_messages under `alias` (use 'ai_messages' when unaliased). */
+export function turnSqlFor(alias) {
+  const M = `${alias}.meta`;
+  const L = `${M}->'loop'`;
+  const channel = `${L}->>'channel'`;
+  const superseded = `COALESCE(${M}->>'superseded_by', '') <> ''`;
+  return Object.freeze({
+    hasRecord: `${L} IS NOT NULL`,
+    channel,
+    mode: `${L}->>'mode'`,
+    fatal: `(${L}->'fatal') IS NOT NULL`,
+    timing: (stage) => `(${L}->'timings'->>'${stage}')::numeric`,
+    timings: `${L}->'timings'`,
+    confidence: `(${L}->'route'->>'confidence')::numeric`,
+    confidenceText: `${L}->'route'->>'confidence'`,
+    routedBy: `${L}->'route'->>'routed_by'`,
+    awaiting: `${L}->'outcome'->>'awaiting'`,
+    guards: list(`${L}->'guards'`),
+    tools: list(`${L}->'tools'`),
+    pipeline: list(`${L}->'pipeline'`),
+    confirm: (key) => `${L}->'confirmation'->>'${key}'`,
+    language: (key) => `${L}->'language'->>'${key}'`,
+    model: (key) => `${L}->'models'->>'${key}'`,
+    /** True when the reply used the memory item whose id is the SQL expression `idExpr`. */
+    usedMemory: (idExpr) => `((${L}->'memory'->'examples') ? ${idExpr} OR (${L}->'memory'->'facts') ? ${idExpr}
+      OR (${L}->'memory'->'phrasings') ? ${idExpr} OR ${L}->'memory'->'procedure'->>'id' = ${idExpr})`,
+    /** 'good' | 'bad' | 'correction' | NULL, whichever word the Rating was stored with. */
+    rating: `(CASE COALESCE(${M}->'feedback'->>'feedback', ${M}->>'feedback')
+               WHEN 'up' THEN 'good' WHEN 'like' THEN 'good' WHEN 'good' THEN 'good'
+               WHEN 'down' THEN 'bad' WHEN 'dislike' THEN 'bad' WHEN 'bad' THEN 'bad'
+               WHEN 'correction' THEN 'correction' END)`,
+    superseded,
+    /** A customer conversation: a customer Channel (or none recorded) and not superseded. */
+    counted: `(COALESCE(${channel}, '') IN (${[...CUSTOMER_CHANNELS, ''].map((c) => `'${c}'`).join(', ')}) AND NOT (${superseded}))`,
+    /** The reply has a saved compose prompt that can be re-run (not a confirmation question). */
+    rerunnablePrompt: `(${M}->'analysis'->'compose'->'trace'->>'system' IS NOT NULL
+      AND COALESCE(${M}->'analysis'->'compose'->>'awaiting', '') <> 'confirmation')`,
+  });
+}
+
 /** The record's fields as SQL over ai_messages AS m. */
-export const turnSql = Object.freeze({
-  hasRecord: `${L} IS NOT NULL`,
-  /** hasRecord for another alias of ai_messages. */
-  hasRecordAs: (alias) => `${alias}.meta->'loop' IS NOT NULL`,
-  channel: `${L}->>'channel'`,
-  mode: `${L}->>'mode'`,
-  fatal: `(${L}->'fatal') IS NOT NULL`,
-  timing: (stage) => `(${L}->'timings'->>'${stage}')::numeric`,
-  confidence: `(${L}->'route'->>'confidence')::numeric`,
-  confidenceText: `${L}->'route'->>'confidence'`,
-  routedBy: `${L}->'route'->>'routed_by'`,
-  awaiting: `${L}->'outcome'->>'awaiting'`,
-  guards: list(`${L}->'guards'`),
-  tools: list(`${L}->'tools'`),
-  pipeline: list(`${L}->'pipeline'`),
-  confirm: (key) => `${L}->'confirmation'->>'${key}'`,
-  language: (key) => `${L}->'language'->>'${key}'`,
-  model: (key) => `${L}->'models'->>'${key}'`,
-  /** 'good' | 'bad' | 'correction' | NULL, whichever word the Rating was stored with. */
-  rating: `(CASE COALESCE(m.meta->'feedback'->>'feedback', m.meta->>'feedback')
-             WHEN 'up' THEN 'good' WHEN 'like' THEN 'good' WHEN 'good' THEN 'good'
-             WHEN 'down' THEN 'bad' WHEN 'dislike' THEN 'bad' WHEN 'bad' THEN 'bad'
-             WHEN 'correction' THEN 'correction' END)`,
-  superseded: `COALESCE(m.meta->>'superseded_by', '') <> ''`,
-});
+export const turnSql = turnSqlFor('m');
 
 const DAY = 86_400_000;
 
@@ -212,6 +227,38 @@ const RATING = { up: 'good', like: 'good', good: 'good', down: 'bad', dislike: '
 export function ratingOf(meta) {
   const raw = meta?.feedback && typeof meta.feedback === 'object' ? meta.feedback.feedback : meta?.feedback;
   return RATING[raw] || null;
+}
+
+/**
+ * What callers read from one Turn's stored meta, in the current shape: its Channel and
+ * Answer mode, routing, memory used, outcome, tools, Rating, alternatives, and the debug
+ * detail (the session before the turn, the saved compose prompt).
+ */
+export function turnFacts(meta) {
+  const m = meta || {};
+  const loop = upgradeRecord(m.loop) || {};
+  const compose = m.analysis?.compose || {};
+  const tools = loop.tools || [];
+  return {
+    hasRecord: Boolean(m.loop),
+    channel: loop.channel ?? null,
+    answerMode: loop.mode ?? null,
+    intent: loop.route?.intent ?? null,
+    scope: loop.route?.scope ?? null,
+    memory: loop.memory ?? null,
+    outcome: loop.outcome ?? null,
+    timings: loop.timings ?? null,
+    tools,
+    wrotePos: tools.some((t) => t?.write && t?.ok),
+    rating: ratingOf(m),
+    superseded: Boolean(m.superseded_by),
+    alternatives: Array.isArray(m.alternatives) ? m.alternatives : [],
+    sessionBefore: m.analysis?.session?.before ?? null,
+    compose: { trace: compose.trace ?? null, stage: compose.stage ?? null, awaiting: compose.awaiting ?? null },
+    traceId: m.trace_id || m.analysis?.trace_id || null,
+    debug: m.analysis ?? null,
+    legacyTrace: m.trace ?? null,
+  };
 }
 
 /** Whether a Turn on this Channel counts as a customer conversation. */
