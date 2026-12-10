@@ -48,3 +48,42 @@ export async function api<T = unknown>(path: string, opts: Options = {}, schema?
   }
   return schema ? schema.parse(data) : (data as T);
 }
+
+/**
+ * POST and read an NDJSON stream (one JSON object per line), calling onLine for each.
+ * Used for agent turns that report their progress live.
+ */
+export async function apiStream(path: string, body: unknown, onLine: (obj: Record<string, unknown>) => void, signal?: AbortSignal): Promise<void> {
+  const token = tokenSource();
+  const res = await fetch(`/api${path.startsWith('/') ? path : `/${path}`}`, {
+    method: 'POST',
+    signal,
+    headers: { accept: 'application/x-ndjson', 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => '');
+    let data: unknown = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (res.status === 401 && token) onUnauthorized();
+    const parsed = ApiErrorBody.safeParse(data);
+    throw new ApiError(res.status, (parsed.success && parsed.data.error) || `Request failed (${res.status})`, data);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl = buf.indexOf('\n');
+    while (nl >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) { try { onLine(JSON.parse(line)); } catch { /* a partial or bad line is skipped */ } }
+      nl = buf.indexOf('\n');
+    }
+  }
+  const rest = buf.trim();
+  if (rest) { try { onLine(JSON.parse(rest)); } catch { /* ignore */ } }
+}

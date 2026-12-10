@@ -11,6 +11,7 @@ import { respond } from './respond.js';
 import { guard } from './guard.js';
 import { next } from './next.js';
 import { handleFatal } from './support.js';
+import { emitProgress } from '../../runtime/progress.js';
 
 const names = (list) => (list || []).map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean);
 
@@ -62,12 +63,14 @@ export async function runPipeline(state, stages = STAGES) {
   try {
     for (const stage of stages) {
       const started = Date.now();
+      emitProgress({ kind: 'stage', stage: stage.name, phase: 'start' });
       try {
         await stage.run(state);
       } finally {
         let outcome = null;
         try { outcome = stage.outcome?.(state) ?? null; } catch { /* a summary never breaks a turn */ }
         pipeline.push({ stage: stage.name, ms: Date.now() - started, outcome });
+        emitProgress({ kind: 'stage', stage: stage.name, phase: 'done', ms: Date.now() - started, outcome });
       }
       if (state.response) break;
     }

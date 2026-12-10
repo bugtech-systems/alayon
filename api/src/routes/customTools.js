@@ -2,12 +2,14 @@
 //   GET    /custom-tools                 tools (secrets never returned), admin connectors, SQL tables
 //   PUT    /custom-tools/:name           save a connector tool, or an owner-written API or SQL tool
 //   POST   /custom-tools/test            run a draft definition once with sample arguments
+//   POST   /custom-tools/generate        draft a tool (SQL or API) from a plain request
 //   DELETE /custom-tools/:name
 // An intent must list the tool (Intents › Tools) before the agent can call it.
 import { Router } from 'express';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { connectorCatalog, runOwnTool, sqlCatalog, validateDefinition, ToolDefinitionError } from '../tools/custom.js';
+import { generateTool } from '../tools/generate.js';
 
 export const customToolsRouter = Router();
 const NAME = /^custom\.[a-z][a-z0-9_]{1,62}$/;
@@ -80,6 +82,19 @@ customToolsRouter.post('/custom-tools/test', async (req, res) => {
   const started = Date.now();
   const result = await runOwnTool(body.kind, def, { args: body.args, secret, ctx: { contactNumber: body.customer_phone || null } });
   res.json({ ...result, ms: Date.now() - started });
+});
+
+const GenerateBody = z.object({ request: z.string().trim().min(8).max(1000), kind: z.enum(['api', 'sql']).optional() }).strict();
+
+customToolsRouter.post('/custom-tools/generate', async (req, res) => {
+  const body = GenerateBody.parse(req.body);
+  try {
+    const out = await generateTool(body.request, { kind: body.kind || null });
+    if (!out.draft) return res.status(422).json({ ok: false, error: out.error, model: out.model });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(502).json({ ok: false, error: `The model could not draft the tool: ${e.message}` });
+  }
 });
 
 customToolsRouter.delete('/custom-tools/:name', async (req, res) => {

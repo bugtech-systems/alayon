@@ -13,7 +13,7 @@
 import { q, one, nowMs, tx } from '../db.js';
 
 export const SOURCES = ['training', 'unplaced', 'held', 'pick', 'rating'];
-export const STATUSES = ['open', 'approved', 'rejected'];
+export const STATUSES = ['open', 'done', 'approved', 'rejected'];
 
 const PROPOSAL_STATUS = { pending: 'open', ready: 'open', evaluating: 'open', eval_failed: 'open', approved: 'approved', merged: 'approved', rejected: 'rejected' };
 const HELD_STATUS = { pending: 'open', sent: 'approved', corrected: 'approved', discarded: 'rejected' };
@@ -109,6 +109,12 @@ export async function inbox({ source = null, status = 'open', limit = 200 } = {}
   }
   const excluded = new Set((await q(`SELECT message_id FROM ai_learning_exclusions`)).map((r) => r.message_id));
   for (const it of items) it.excluded = Boolean(it.message_id && excluded.has(it.message_id));
+  // Marked done by a reviewer: an open item leaves the open list (approved and rejected stay as they are).
+  const done = new Map((await q(`SELECT item_id, done_by, done_at FROM ai_review_done`)).map((r) => [r.item_id, r]));
+  for (const it of items) {
+    const d = done.get(it.id);
+    if (d && it.status === 'open') Object.assign(it, { status: 'done', done_by: d.done_by, done_at: Number(d.done_at) });
+  }
 
   const counts = { source: Object.fromEntries(SOURCES.map((s) => [s, 0])), status: Object.fromEntries(STATUSES.map((s) => [s, 0])) };
   for (const it of items) {
@@ -120,6 +126,17 @@ export async function inbox({ source = null, status = 'open', limit = 200 } = {}
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, lim);
   return { items: shown, counts };
+}
+
+/** Mark inbox items done (or open again). Ids are inbox ids like "rating:abc". */
+export async function setDone(ids, { done = true, by = null } = {}) {
+  const list = [...new Set((ids || []).map(String).filter((id) => /^[a-z]+:[A-Za-z0-9_.:-]{1,120}$/.test(id)))].slice(0, 500);
+  if (!list.length) return { changed: 0 };
+  const rows = done
+    ? await q(`INSERT INTO ai_review_done (item_id, done_by, done_at) SELECT unnest($1::text[]), $2, $3
+                ON CONFLICT (tenant_id, item_id) DO NOTHING RETURNING item_id`, [list, by, Date.now()])
+    : await q(`DELETE FROM ai_review_done WHERE item_id = ANY($1) RETURNING item_id`, [list]);
+  return { changed: rows.length };
 }
 
 /* ── Sessions: include or remove turns from learning (§7.1) ─── */
@@ -136,7 +153,7 @@ export async function sessionTurns(sessionId) {
 }
 
 /** Recent sessions with their turn count and how many turns are removed from learning. */
-export async function recentSessions({ limit = 50 } = {}) {
+export async function recentSessions({ limit = 50, channel = null } = {}) {
   return q(
     `SELECT m.session_id AS id, min(m.created_at)::bigint AS started_at, max(m.created_at)::bigint AS last_at,
             count(*) FILTER (WHERE m.direction = 'in')::int AS turns,
@@ -145,7 +162,9 @@ export async function recentSessions({ limit = 50 } = {}) {
             max(m.meta->'loop'->>'channel') AS channel
        FROM ai_messages m LEFT JOIN ai_learning_exclusions x ON x.message_id = m.id
       WHERE m.session_id IS NOT NULL AND m.deleted_at IS NULL
-      GROUP BY m.session_id ORDER BY max(m.created_at) DESC LIMIT $1`, [Math.min(Number(limit) || 50, 200)]);
+      GROUP BY m.session_id
+     HAVING $2::text IS NULL OR max(m.meta->'loop'->>'channel') = $2
+      ORDER BY max(m.created_at) DESC LIMIT $1`, [Math.min(Number(limit) || 50, 200), channel]);
 }
 
 /** The message and its other half (a reply's customer message, or a message's replies). */

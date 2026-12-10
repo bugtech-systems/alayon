@@ -2,7 +2,7 @@
 // Turn responses are large and evolve with the agent, so only the fields the
 // UI relies on are typed; the rest stays available as unknown for the Logs tab.
 import { z } from 'zod';
-import { api } from './client';
+import { api, apiStream, ApiError } from './client';
 
 /* ── Chat view (/chat-view/*): messages and up/down ratings only ─────────── */
 
@@ -29,6 +29,19 @@ export type ChatTurnResponse = z.infer<typeof ChatTurnResponse>;
 export const chatView = {
   turn: (body: { message: string; session_id?: string | null; contact_number?: string | null }, signal?: AbortSignal) =>
     api('/chat-view/turn', { method: 'POST', body, signal }, ChatTurnResponse),
+  /** The same turn, reporting each stage and tool call as it happens. */
+  turnLive: async (body: { message: string; session_id?: string | null; contact_number?: string | null },
+    onProgress: (p: TurnProgress) => void, signal?: AbortSignal) => {
+    let result: unknown = null;
+    let failure: string | null = null;
+    await apiStream('/chat-view/turn?stream=1', body, (line) => {
+      if (line.type === 'progress') onProgress(line as unknown as TurnProgress);
+      else if (line.type === 'result') result = line;
+      else if (line.type === 'error') failure = String(line.error || 'The agent could not answer');
+    }, signal);
+    if (!result) throw new ApiError(502, failure || 'The agent did not finish the turn');
+    return ChatTurnResponse.parse(result);
+  },
   messages: (sessionId: string) =>
     api(`/chat-view/session/${encodeURIComponent(sessionId)}/messages`, {}, z.object({ ok: z.literal(true), messages: z.array(ChatMessage) })),
   details: (sessionId: string, signal?: AbortSignal) =>
@@ -240,9 +253,27 @@ export type TurnContext = {
 };
 export type ContextSource = 'redis' | 'memory' | 'postgres' | 'empty';
 
+/** One live step of a turn while it runs: a pipeline stage or a tool call. */
+export type TurnProgress =
+  | { kind: 'stage'; stage: string; phase: 'start' | 'done'; ms?: number; at: number; outcome?: unknown }
+  | { kind: 'tool'; tool: string; phase: 'start' | 'done'; write: boolean; ok?: boolean; ms?: number; at: number };
+
 export const playground = {
   turn: (body: { message: string; session_id?: string | null; contact_number?: string | null; overrides?: Overrides }, signal?: AbortSignal) =>
     api<PlaygroundTurn>('/playground/turn', { method: 'POST', body: { ...body, return_trace: true }, signal }),
+  /** The same turn, reporting each stage and tool call as it happens. */
+  turnLive: async (body: { message: string; session_id?: string | null; contact_number?: string | null; overrides?: Overrides },
+    onProgress: (p: TurnProgress) => void, signal?: AbortSignal): Promise<PlaygroundTurn> => {
+    let result: PlaygroundTurn | null = null;
+    let failure: string | null = null;
+    await apiStream('/playground/turn', { ...body, return_trace: true, stream: true }, (line) => {
+      if (line.type === 'progress') onProgress(line as unknown as TurnProgress);
+      else if (line.type === 'result') result = line as unknown as PlaygroundTurn;
+      else if (line.type === 'error') failure = String(line.error || 'The agent could not answer');
+    }, signal);
+    if (!result) throw new ApiError(500, failure || 'The agent did not finish the turn');
+    return result;
+  },
   customers: (q: string) =>
     api<{ customers: PosCustomer[]; source?: string }>(`/playground/customers?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   intents: () => api<{ intents: IntentOption[] }>('/playground/intents'),

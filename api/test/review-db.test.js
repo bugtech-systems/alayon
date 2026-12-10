@@ -10,7 +10,7 @@ const ADMIN = process.env.TEST_ADMIN_DATABASE_URL;
 const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_review_inbox';
-const TABLES = ['ai_learning_exclusions', 'ai_training', 'ai_training_suggestions', 'ai_message_feedback', 'ai_reply_drafts',
+const TABLES = ['ai_review_done', 'ai_learning_exclusions', 'ai_training', 'ai_training_suggestions', 'ai_message_feedback', 'ai_reply_drafts',
   'ai_procedure_steps', 'ai_procedures', 'ai_intent_versions', 'ai_intent_proposals', 'ai_messages', 'ai_sessions', 'ai_intents', 'ai_settings'];
 
 const MODEL_DRAFT = {
@@ -99,6 +99,18 @@ test('the inbox lists every source in one shape, with counts to filter by', { sk
   const held = await (await api('/review/inbox?source=held')).json();
   assert.deepEqual(held.items.map((i) => i.ref.id), ['drf_rv']);
   assert.equal(held.items[0].reply, 'Opo, meron.');
+});
+
+test('marking an item done takes it off the open list; opening it again brings it back', { skip }, async () => {
+  const body = (done) => ({ role: 'trainer', method: 'POST', body: { ids: ['held:drf_rv'], done } });
+  assert.equal((await (await api('/review/items/done', body(true))).json()).changed, 1);
+  const open = await (await api('/review/inbox?source=held')).json();
+  assert.equal(open.items.length, 0);
+  const done = await (await api('/review/inbox?source=held&status=done')).json();
+  assert.deepEqual(done.items.map((i) => i.ref.id), ['drf_rv']);
+  assert.equal(done.items[0].done_by, 'trainer');
+  assert.equal((await (await api('/review/items/done', body(false))).json()).changed, 1);
+  assert.equal((await (await api('/review/inbox?source=held')).json()).items.length, 1);
 });
 
 test('removing a turn switches off what was learned from it and closes its proposals and picks', { skip }, async () => {

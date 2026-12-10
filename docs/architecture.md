@@ -33,6 +33,8 @@ Only `127.0.0.1` ports are published. Business data never lives in the AI databa
 7. **guard** (`guard.js`): keeps only facts their source holds. For an intent with an **answer template** (`metadata.reply_template`, Mustache-style: `{{did | join}}`, `{{#found}}{{label}}: {{value}}{{/found}}`, `{{answer}}`, `{{#next}}…{{/next}}`), it renders the reply from the checked plan. Questions, confirmations and hand-offs keep the composed wording. The compose guards (grounding, prices, write claims) run inside respond as before.
 8. **next** (`next.js`, `persist.js`): predict the next intent and persist the turn with its `meta.loop` record (route, tools, guards, timings, the stages that ran and the response plan).
 
+**Live progress.** `api/src/runtime/progress.js` keeps a listener in AsyncLocalStorage for the turn (`withProgress`); `runPipeline` emits a `stage` event as each stage starts and ends, and the tool runner (`tools/index.js` `callHandler`) emits a `tool` event around each call, with its time and whether it writes. `POST /api/playground/turn` with `stream: true`, and `POST /api/chat-view/turn?stream=1`, answer with NDJSON: `{type:'progress',…}` lines as they happen, then one `{type:'result',…}` (the normal body) or `{type:'error'}`. The Studio's proxy passes the body through, and `apiStream` in `web/studio/src/lib/api/client.ts` reads it line by line.
+
 `api/test/agent-pipeline-db.test.js` runs whole turns against Postgres with a fake model server and pins each turn's outcome (intent, stage, waiting state, tools, slots, context) recorded before the split.
 
 Models per role come from the `ai_models` table (seeded from `api/data/models.json`); the `*_MODEL` variables in `.env` are the fallback. The store picks one model per role (Classify, Extract, Agent, Compose, Embeddings) in `ai_settings.metadata` through `GET/PUT /api/models/roles[/:role]` and `POST /api/models/roles/:role/test` (`api/src/routes/modelRoles.js`); picking a tag installed on the AI server registers it. A store's pick beats an intent's own `model_name`, which applies only to a role the store left empty.
@@ -55,9 +57,12 @@ GPU box is usually on its own network. Routes: `GET/PUT /api/settings/ai-endpoin
 ## Stores and templates
 
 Each POS store is a tenant `pos_<slug>`, created on first open by
-`api/src/pos/tenants.js` `provisionTenantForStore`, which copies the agent setup (settings,
-intents, approved training, procedures) from the template for the store's business type
-(`tpl_<type>`, saved through the store template API) or else the default template. `POST /api/stores/copy`
+`api/src/pos/tenants.js` `provisionTenantForStore`. A new store copies only the settings from the
+template for its business type (`tpl_<type>`) or the default template, and starts with one intent,
+`alayon_general_assistant` (`api/src/intents/starter.js`); its own intents are trained from there.
+The demo stores keep a set of intents for their business type: `npm run intents:demo` (in `api/`)
+replaces the intents of the demo restaurant, LPG, pharmacy, wholesale and water stores
+(`api/src/scripts/demo-intents.js`). `POST /api/stores/copy`
 copies intents and examples between two stores; `POST /api/stores/templates` saves one.
 
 ## Memory

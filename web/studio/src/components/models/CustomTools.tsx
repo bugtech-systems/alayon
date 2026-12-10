@@ -3,12 +3,14 @@
 //   API call:  GET or POST to a URL with {{argument}} placeholders, an optional secret header.
 //   SQL query: one read-only SELECT over this store's data; {{argument}} values are bound safely.
 //   Connector: bound to one the server admin configured (CUSTOM_TOOL_CONNECTORS), when there are any.
+// Generate drafts the whole tool from a plain request (the model writes the SQL or API call and
+// sample values); the form is filled in to check, test and save.
 // Test runs the draft once with sample values. A saved tool joins the tool list; an intent
 // must list it (Intents › Tools) before the agent calls it.
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Database, Globe, Play, Plug, Plus, Trash2, X } from 'lucide-react';
+import { Database, Globe, Play, Plug, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { intentsApi } from '@/lib/api/studio';
 import { Badge } from '@/components/ui/Badge';
@@ -31,6 +33,10 @@ type Connector = { id: string; type: 'api' | 'mcp' | 'sql'; mutating: boolean; a
 type Catalog = { tools: Tool[]; connectors: Connector[]; sql_tables: { table: string; columns: string[] }[] };
 type Arg = { name: string; type: ArgType; required: boolean };
 type TestResult = { ok: boolean; message: string; data: unknown; error?: string; ms: number };
+type Generated = {
+  ok: true; error: string | null; model: string | null;
+  draft: { kind: 'api' | 'sql'; name: string; description: string; config: ToolConfig; sample_args: Record<string, string> };
+};
 
 const PREFIX = 'custom.';
 const KINDS: { key: Kind; label: string; icon: typeof Globe; help: string }[] = [
@@ -173,9 +179,43 @@ function ToolEditor({ draft: d, setDraft, isNew, saved, connectors, tables, savi
   // Placeholders used in the URL or query that are not arguments yet: offer to add them.
   const unknown = placeholders(source).filter((p) => !BUILTINS.includes(p) && !d.args.some((a) => a.name === p));
   const canSave = d.name && d.description.trim() && (d.kind === 'connector' ? selected : d.kind === 'sql' ? d.query.trim() : d.url.trim());
+  const [request, setRequest] = useState('');
+  const [samples, setSamples] = useState<{ key: number; values: Record<string, string> }>({ key: 0, values: {} });
+  const generate = useMutation({
+    mutationFn: () => api<Generated>('/custom-tools/generate', { method: 'POST', body: { request: request.trim(), ...(d.kind !== 'connector' ? { kind: d.kind } : {}) } }),
+    onSuccess: (r) => {
+      const g = r.draft;
+      const required = g.config.required ?? Object.keys(g.config.args ?? {});
+      setDraft({
+        ...d, kind: g.kind, name: g.name, description: g.description,
+        query: g.kind === 'sql' ? g.config.query ?? '' : d.query,
+        method: g.config.method ?? d.method, url: g.kind === 'api' ? g.config.url ?? '' : d.url, resultPath: g.config.result_path ?? '',
+        mutating: g.config.mutating ?? false,
+        args: Object.entries(g.config.args ?? {}).map(([name, type]) => ({ name, type, required: required.includes(name) })),
+      });
+      setSamples((s) => ({ key: s.key + 1, values: g.sample_args }));
+    },
+  });
 
   return (
     <form className="space-y-4 rounded-lg border border-border p-3" onSubmit={(e) => { e.preventDefault(); if (canSave && !saving) onSave(); }}>
+      {isNew && d.kind !== 'connector' && (
+        <section className="rounded-lg border border-brand-400/30 bg-brand-500/5 p-3 space-y-2" aria-labelledby="tool-generate">
+          <h3 id="tool-generate" className="text-sm font-medium flex items-center gap-1.5"><Sparkles size={14} className="text-brand-300" /> Describe it, and the agent drafts it</h3>
+          <label htmlFor="tool-request" className="sr-only">What should the tool do?</label>
+          <Textarea id="tool-request" rows={2} maxLength={1000} value={request} onChange={(e) => setRequest(e.target.value)}
+            placeholder={d.kind === 'sql' ? "How many orders this customer placed in the last 30 days, and their total" : 'Check loyalty points at https://loyalty.example.com/api/points?phone=…'} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" disabled={request.trim().length < 8 || generate.isPending} onClick={() => generate.mutate()}>
+              <Sparkles size={13} /> {generate.isPending ? 'Drafting… (up to a minute)' : 'Generate'}
+            </Button>
+            <span className="text-[11px] text-muted">{d.kind === 'sql' ? 'Writes a read-only query over the tables listed below.' : 'Name the service or URL; the secret stays yours to add.'} Check every field before you save.</span>
+          </div>
+          <FormStatus error={generate.error} />
+          {generate.data?.error && <p role="alert" className="text-xs text-warning">Needs a fix before saving: {generate.data.error}</p>}
+          {generate.data && !generate.data.error && <p role="status" className="text-xs text-success">Drafted{generate.data.model ? ` by ${generate.data.model}` : ''}. Sample values are in Try it below.</p>}
+        </section>
+      )}
       <fieldset className="grid gap-2 sm:grid-cols-3" disabled={!isNew}>
         <legend className="text-sm font-medium mb-2">What the tool does</legend>
         {kinds.map((k) => (
@@ -261,7 +301,7 @@ function ToolEditor({ draft: d, setDraft, isNew, saved, connectors, tables, savi
         <ArgsEditor args={d.args} onChange={(args) => set({ args })} unknown={unknown} />
       )}
 
-      {d.kind !== 'connector' && <TestPanel draft={d} toolName={isNew ? undefined : PREFIX + d.name} />}
+      {d.kind !== 'connector' && <TestPanel key={samples.key} draft={d} toolName={isNew ? undefined : PREFIX + d.name} initial={samples.values} />}
 
       <div className="flex items-center gap-2">
         <FormStatus className="mr-auto" error={error} />
@@ -302,8 +342,8 @@ function ArgsEditor({ args, onChange, unknown }: { args: Arg[]; onChange: (a: Ar
   );
 }
 
-function TestPanel({ draft: d, toolName }: { draft: Draft; toolName?: string }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+function TestPanel({ draft: d, toolName, initial = {} }: { draft: Draft; toolName?: string; initial?: Record<string, string> }) {
+  const [values, setValues] = useState<Record<string, string>>(initial);
   const [phone, setPhone] = useState('');
   const run = useMutation({
     mutationFn: () => api<TestResult>('/custom-tools/test', {

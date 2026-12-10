@@ -99,7 +99,7 @@ export function RolePickers({ canEdit, isOwner }: { canEdit: boolean; isOwner: b
                   options={r.key === 'embed' ? q.data.options.embed : q.data.options.chat} />
               ))}
             </ul>
-            <p className="pt-3 text-[11px] text-muted-2">Tone and creativity are part of the agent profile in Settings. Install more models under Settings, AI server.</p>
+            <p className="pt-3 text-[11px] text-muted-2">Tone and creativity are part of the agent profile (Playground › agent button). Install more models under Server and stores.</p>
           </>
         )}
       </CardBody>

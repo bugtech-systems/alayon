@@ -19,7 +19,7 @@ const TRAIN_MODES = [
 ] as const;
 type TrainMode = (typeof TRAIN_MODES)[number]['key'];
 
-export function AgentControls({ canEdit }: { canEdit: boolean }) {
+export function AgentControls({ canEdit, showProfile = true }: { canEdit: boolean; showProfile?: boolean }) {
   const qc = useQueryClient();
   const settings = useAgentSettings();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -48,9 +48,9 @@ export function AgentControls({ canEdit }: { canEdit: boolean }) {
         <p className="text-[11px] text-muted-2 mt-1">{TRAIN_MODES.find((m) => m.key === trainMode)?.help}</p>
       </div>
       <FormStatus error={patch.error ?? train.error ?? (settings.isError ? 'The agent settings did not load. They keep their saved values.' : null)} ok={(patch.isSuccess || train.isSuccess) ? 'Saved.' : null} />
-      <Button size="sm" variant="secondary" className="w-full" onClick={() => setProfileOpen(true)}>
+      {showProfile && <Button size="sm" variant="secondary" className="w-full" onClick={() => setProfileOpen(true)}>
         <UserRoundCog size={14} /> Agent profile
-      </Button>
+      </Button>}
       <Sheet open={profileOpen} onClose={() => setProfileOpen(false)} wide title="Agent profile"
         description="Who the agent is and how it talks and understands. Preview shows the effect on a stored reply before you save.">
         <AgentSettingsForm canEdit={canEdit} onSaved={() => setProfileOpen(false)} />

@@ -268,7 +268,7 @@ export function IntentForm({
               <Field label="Confidence threshold" hint="Below this the agent asks to clarify (Strict mode raises it)">
                 {(p) => <Input {...p} type="number" min={0} max={1} step={0.05} value={f.confidence_threshold} onChange={(e) => set({ confidence_threshold: e.target.value })} />}
               </Field>
-              {/* Models and creativity are set per store (Models and tools, Settings › Agent profile).
+              {/* Models and creativity are set per store (Models and tools; Playground › Agent › Profile).
                   An intent that still carries its own is shown so the override can be cleared. */}
               {row?.model_name && (
                 <div className="sm:col-span-2 rounded-lg border border-warning/40 bg-warning/5 p-3 space-y-2">

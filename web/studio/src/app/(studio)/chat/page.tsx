@@ -10,7 +10,8 @@ import { chatView, type ChatMessage } from '@/lib/api/turns';
 import { ApiError } from '@/lib/api/client';
 import { Bubble } from '@/components/chat/Bubble';
 import { Composer } from '@/components/chat/Composer';
-import { Typing } from '@/components/chat/Typing';
+import { LiveStatus } from '@/components/chat/LiveStatus';
+import type { TurnProgress } from '@/lib/api/turns';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Input } from '@/components/ui/Input';
@@ -50,6 +51,7 @@ export default function ChatPage() {
   const [awaiting, setAwaiting] = useState<'confirmation' | 'answer' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testPhone, setTestPhone] = useState('');
+  const [progress, setProgress] = useState<TurnProgress[]>([]);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -58,9 +60,11 @@ export default function ChatPage() {
   async function send(text: string) {
     setError(null);
     setPending({ text, since: stamp() });
+    setProgress([]);
     abort.current = new AbortController();
     try {
-      const r = await chatView.turn({ message: text, session_id: sessionId, contact_number: testPhone.trim() || null }, abort.current.signal);
+      const r = await chatView.turnLive({ message: text, session_id: sessionId, contact_number: testPhone.trim() || null },
+        (p) => setProgress((all) => [...all, p]), abort.current.signal);
       const sid = r.session_id;
       const added = [r.inbound, r.outbound].filter((m): m is ChatMessage => Boolean(m));
       qc.setQueryData<ChatMessage[]>(['chat-view', tenant, sid], (old) => [...(sid === sessionId ? old ?? messages : []), ...added]);
@@ -178,7 +182,7 @@ export default function ChatPage() {
             </Bubble>
           ))}
           {pending && <Bubble direction="in" text={pending.text} />}
-          {pending && <Typing since={pending.since} onStop={() => abort.current?.abort()} />}
+          {pending && <LiveStatus since={pending.since} events={progress} onStop={() => abort.current?.abort()} />}
           {error && <p role="alert" className="self-center text-xs text-danger">{error}</p>}
           <div ref={bottom} />
         </div>

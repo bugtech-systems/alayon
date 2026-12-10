@@ -1,4 +1,5 @@
 // server/routes/playground.js
+import { startStream, withProgress } from '../runtime/progress.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, nowMs, newId } from '../db.js';
@@ -203,11 +204,13 @@ playgroundRouter.get('/playground/models', async (_req, res, next) => {
 /* Turn — use the same production agent path, with full RAG/tool/composer trace. */
 playgroundRouter.post('/playground/turn', async (req, res) => {
   try {
-    const { contact_number, customer_id, message, conversation_id, session_id, scope, overrides, return_trace } = req.body || {};
+    const { contact_number, customer_id, message, conversation_id, session_id, scope, overrides, return_trace, stream } = req.body || {};
     if (!message) {
       return res.status(400).json({ ok: false, error: 'message is required' });
     }
-    const result = await runTurn({
+    // stream: NDJSON lines {type:'progress', ...} while the turn runs, then {type:'result', ...}.
+    const write = stream ? startStream(res) : null;
+    const go = () => runTurn({
       channel: 'playground',
       sessionId: session_id || null,
       customerId: customer_id || null,
@@ -218,17 +221,21 @@ playgroundRouter.post('/playground/turn', async (req, res) => {
       overrides: overrides || {},
       returnTrace: return_trace !== false,
     });
-    res.json({
+    const result = write ? await withProgress((p) => write({ type: 'progress', ...p }), go) : await go();
+    const body = {
       ...result,
       ok: result.ok !== false,
       tool: result.tool_result?.tool || result.tool_result?.call?.name || null,
       session_id: result.session_id || result.session?.id || session_id || null,
-    });
+    };
+    if (write) { write({ type: 'result', ...body }); res.end(); } else res.json(body);
   } catch (e) {
     log.error('[chat]', e.message);
-    res.status(500).json({ ok: false, error: e.message });
+    if (res.headersSent) { try { res.write(`${JSON.stringify({ type: 'error', ok: false, error: e.message })}\n`); } catch { /* gone */ } res.end(); }
+    else res.status(500).json({ ok: false, error: e.message });
   }
 });
+
 
 const who = (req) => req.user?.username || req.user?.id || 'unknown';
 

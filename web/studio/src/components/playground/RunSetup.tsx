@@ -1,15 +1,13 @@
 'use client';
-// Left column of the Playground: who the agent talks to, which AI mode it runs in, and the
-// store's live agent switches and profile.
+// Playground test options (in the agent sheet of the top bar): who the agent talks to, and the
+// run options (skip tools, temperature, models). The AI mode switch is in the top bar.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RotateCcw, Search, UserRound, X } from 'lucide-react';
+import { Search, UserRound, X } from 'lucide-react';
 import { AI_MODES, playground, type AiMode, type PosCustomer } from '@/lib/api/turns';
-import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
-import { AgentControls } from './AgentControls';
 
 export type RunConfig = {
   mode: AiMode;
@@ -22,43 +20,7 @@ export type RunConfig = {
 
 export const DEFAULT_RUN: RunConfig = { mode: 'open', customer: null, skipTools: false, temperature: null, classifyModel: '', composeModel: '' };
 
-export function RunSetup({
-  value, onChange, sessionId, onNewSession, onReset, busy, canPickModels, canEditAgent,
-}: {
-  value: RunConfig;
-  onChange: (v: RunConfig) => void;
-  sessionId: string | null;
-  onNewSession: () => void;
-  onReset: () => void;
-  busy: boolean;
-  canPickModels: boolean;
-  canEditAgent: boolean;
-}) {
-  const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
-  return (
-    <div className="p-4 space-y-6 text-sm">
-      <CustomerPicker value={value.customer} onChange={(customer) => set({ customer })} locked={Boolean(sessionId)} />
-
-      <section className="space-y-2">
-        <h2 className="micro">Session</h2>
-        <div className="text-[11px] text-muted-2 font-mono break-all">{sessionId ?? 'New session on the first message'}</div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" onClick={onNewSession} disabled={busy}>New session</Button>
-          <Button size="sm" variant="ghost" onClick={onReset} disabled={busy || !sessionId} title="Clear intents, slots and any pending confirmation">
-            <RotateCcw size={13} /> Reset state
-          </Button>
-        </div>
-      </section>
-
-      <RunOptions value={value} onChange={onChange} canPickModels={canPickModels} />
-      <p className="text-[11px] text-muted-2 -mt-3">The mode and options are remembered for this store in this browser.</p>
-
-      <AgentControls canEdit={canEditAgent} />
-    </div>
-  );
-}
-
-function CustomerPicker({ value, onChange, locked }: { value: PosCustomer | null; onChange: (c: PosCustomer | null) => void; locked: boolean }) {
+export function CustomerPicker({ value, onChange, locked }: { value: PosCustomer | null; onChange: (c: PosCustomer | null) => void; locked: boolean }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const list = useQuery({
@@ -139,14 +101,16 @@ function ModelPickers({ value, onChange }: { value: RunConfig; onChange: (p: Par
   );
 }
 
-export function RunOptions({ value, onChange, canPickModels }: {
+export function RunOptions({ value, onChange, canPickModels, hideMode = false }: {
   value: RunConfig;
   onChange: (value: RunConfig) => void;
   canPickModels: boolean;
+  /** The Playground's top bar has its own AI mode switch. */
+  hideMode?: boolean;
 }) {
   const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
   return <div className="space-y-4">
-      <section aria-labelledby="ai-mode">
+      {!hideMode && <section aria-labelledby="ai-mode">
         <h2 id="ai-mode" className="micro mb-2">AI mode</h2>
         <div role="radiogroup" aria-labelledby="ai-mode" className="space-y-1.5">
           {(Object.keys(AI_MODES) as AiMode[]).map((m) => (
@@ -166,7 +130,7 @@ export function RunOptions({ value, onChange, canPickModels }: {
             </button>
           ))}
         </div>
-      </section>
+      </section>}
 
       <section aria-labelledby="run-options" className="space-y-3">
         <h2 id="run-options" className="micro">Options</h2>

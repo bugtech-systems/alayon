@@ -4,6 +4,7 @@
 //   GET  /review/sessions/:id/turns               a conversation's turns, each included or removed
 //   POST /review/turns/:id/exclude {excluded}     remove one turn from learning, or put it back
 //   POST /review/sessions/:id/exclude {excluded}  the same for a whole conversation
+//   POST /review/items/done {ids, done}           mark inbox items done (they leave the open list), or open again
 //   POST /review/propose {message_ids}            ask the model what to learn from chosen turns
 //   POST /review/proposals/:id/draft              draft (or redraft) a proposal: intent, procedure, template
 //   POST /review/proposals/:id/learned-as         the model restates what approving it teaches
@@ -11,7 +12,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, nowMs } from '../db.js';
-import { inbox, SOURCES, STATUSES, sessionTurns, recentSessions, excludeTurn, excludeSession } from '../learning/inbox.js';
+import { inbox, SOURCES, STATUSES, sessionTurns, recentSessions, excludeTurn, excludeSession, setDone } from '../learning/inbox.js';
 import { recordProposal } from '../learning/proposals.js';
 import { draftTrainingProposal } from '../learning/propose.js';
 import { learnedAs } from '../learning/learnedAs.js';
@@ -34,7 +35,8 @@ reviewRouter.get('/review/inbox', wrap(async (req, res) => {
 }));
 
 reviewRouter.get('/review/sessions', wrap(async (req, res) => {
-  const rows = await recentSessions({ limit: req.query.limit });
+  const channel = /^[a-z_]{2,30}$/.test(String(req.query.channel || '')) ? String(req.query.channel) : null;
+  const rows = await recentSessions({ limit: req.query.limit, channel });
   res.json({ ok: true, rows: rows.map((r) => ({ ...r, started_at: Number(r.started_at), last_at: Number(r.last_at) })) });
 }));
 
@@ -43,6 +45,15 @@ reviewRouter.get('/review/sessions/:id/turns', wrap(async (req, res) => {
 }));
 
 const ExcludeBody = z.object({ excluded: z.boolean().default(true), reason: z.string().trim().max(200).optional() });
+
+const DoneBody = z.object({ ids: z.array(z.string().max(160)).min(1).max(500), done: z.boolean().default(true) }).strict();
+
+/** POST /review/items/done { ids, done } — mark inbox items done (they leave the open list) or open again. */
+reviewRouter.post('/review/items/done', wrap(async (req, res) => {
+  if (!canWork(req, res)) return;
+  const b = DoneBody.parse(req.body || {});
+  res.json({ ok: true, ...(await setDone(b.ids, { done: b.done, by: who(req) })) });
+}));
 
 reviewRouter.post('/review/turns/:id/exclude', wrap(async (req, res) => {
   if (!canWork(req, res)) return;

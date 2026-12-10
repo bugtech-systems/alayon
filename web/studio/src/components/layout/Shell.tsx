@@ -1,11 +1,12 @@
 'use client';
 // App frame: sidebar with the store switcher and the screens this role may use,
-// a top bar with the current screen, and the user's role.
+// a top bar with the current screen, and the user's role. On phones the sidebar is a drawer and
+// a bottom bar holds the first four screens and More (the drawer).
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { createLocalStore, useLocalStore } from '@/lib/localStore';
-import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X } from 'lucide-react';
+import { LogOut, Menu, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Sparkles, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can, isStudioRole, ROLE_LABEL } from '@/lib/auth/roles';
@@ -32,6 +33,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     [role],
   );
   const active = ALL_NAV_ITEMS.find((i) => pathname === i.href || pathname.startsWith(i.href + '/'));
+  const tabs = groups.flatMap((g) => g.items).slice(0, 4);
 
   function toggle() {
     collapsedStore.set(!collapsed);
@@ -99,8 +101,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-border/80 glass">
-          <button type="button" className="md:hidden h-8 w-8 grid place-items-center rounded-lg text-muted hover:bg-surface-2" onClick={() => setMobileOpen(!mobileOpen)} aria-label="Open navigation">
+        <header className="h-14 shrink-0 flex items-center gap-2 sm:gap-3 px-3 sm:px-4 border-b border-border/80 glass">
+          <button type="button" className="md:hidden h-10 w-10 -ml-2 grid place-items-center rounded-lg text-muted hover:bg-surface-2" onClick={() => setMobileOpen(!mobileOpen)} aria-label="Open navigation">
             {mobileOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
           <button type="button" className="hidden md:grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-surface-2" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
@@ -111,11 +113,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
             {active?.hint && <p className="text-[11px] text-muted-2 truncate">{active.hint}</p>}
           </div>
           <div className="ml-auto flex items-center gap-2 text-xs text-muted">
-            {currentStore && <span className="hidden sm:inline truncate max-w-[220px]">{currentStore.name}</span>}
-            {currentStore?.tenant_id && <Badge className="font-mono">{currentStore.tenant_id}</Badge>}
+            {currentStore && <span className="truncate max-w-[40vw] sm:max-w-[220px]">{currentStore.name}</span>}
+            {currentStore?.tenant_id && <span className="hidden lg:inline"><Badge className="font-mono">{currentStore.tenant_id}</Badge></span>}
           </div>
         </header>
         <main className="flex-1 min-h-0 overflow-y-auto scroll-region"><RoleGate>{children}</RoleGate></main>
+        {tabs.length > 1 && (
+          <nav aria-label="Main screens" className="md:hidden shrink-0 grid border-t border-border/80 glass pb-[env(safe-area-inset-bottom)]"
+            style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+            {tabs.map((item) => {
+              const Icon = item.icon;
+              const on = active?.href === item.href;
+              return (
+                <Link key={item.href} href={item.href} aria-current={on ? 'page' : undefined}
+                  className={cn('flex flex-col items-center justify-center gap-0.5 h-14 text-[11px]', on ? 'text-brand-200' : 'text-muted')}>
+                  <Icon size={19} />
+                  <span className="truncate max-w-full px-1">{item.label}</span>
+                </Link>
+              );
+            })}
+            <button type="button" onClick={() => setMobileOpen(true)} className="flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] text-muted" aria-label="More screens and the store switcher">
+              <MoreHorizontal size={19} /><span>More</span>
+            </button>
+          </nav>
+        )}
       </div>
     </div>
   );

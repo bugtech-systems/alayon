@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { log } from '../logger.js';
+import { emitProgress } from '../runtime/progress.js';
 
 const require = createRequire(import.meta.url);
 
@@ -69,6 +70,20 @@ export function listToolSpecs() {
 export function has(name) { return !!lookup(name); }
 export function isMutating(name) { return !!lookup(name)?.mutating; }
 
+/** Run a tool's handler and report it to a live turn (runtime/progress.js). */
+async function callHandler(name, tool, ctx) {
+  const t0 = Date.now();
+  emitProgress({ kind: 'tool', tool: name, phase: 'start', write: !!tool.mutating });
+  let ok = false;
+  try {
+    const result = await tool.handler(ctx);
+    ok = result?.ok !== false;
+    return result;
+  } finally {
+    emitProgress({ kind: 'tool', tool: name, phase: 'done', write: !!tool.mutating, ok, ms: Date.now() - t0 });
+  }
+}
+
 export async function dispatch(name, args = {}, extra = {}) {
   const tool = lookup(name);
   if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
@@ -80,7 +95,7 @@ export async function dispatch(name, args = {}, extra = {}) {
       customer: extra.customer ?? args.customer ?? null,
       contactNumber: extra.contactNumber ?? args.phone ?? null,
     };
-    const result = await tool.handler(ctx);
+    const result = await callHandler(name, tool, ctx);
     const ok = result?.ok !== false;
     log.info('[tool.dispatch]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
     return {
@@ -99,7 +114,7 @@ export async function run(name, ctx) {
   if (!tool) return { ok: false, message: `Unknown tool: ${name}`, data: null };
   const t0 = Date.now();
   try {
-    const result = await tool.handler(ctx || {});
+    const result = await callHandler(name, tool, ctx || {});
     const ok = result?.ok !== false;
     log.info('[tool]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
     return {
@@ -151,7 +166,7 @@ export async function runTool(name, argsOrCtx, extra = {}) {
 
   const t0 = Date.now();
   try {
-    const result = await tool.handler(ctx);
+    const result = await callHandler(name, tool, ctx);
     const ok = result?.ok !== false;
     log.info('[ai.tool]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
     return {

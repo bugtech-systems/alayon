@@ -4,7 +4,7 @@ import type { IntentCheck } from './studio';
 import type { Procedure, ProcedureInput } from './memory';
 
 export type InboxSource = 'training' | 'unplaced' | 'held' | 'pick' | 'rating';
-export type InboxStatus = 'open' | 'approved' | 'rejected';
+export type InboxStatus = 'open' | 'done' | 'approved' | 'rejected';
 
 export type InboxItem = {
   id: string; kind: 'proposal' | 'held' | 'suggestion' | 'rating'; ref: { type: string; id: string };
@@ -12,6 +12,7 @@ export type InboxItem = {
   title: string; text: string | null; reply: string | null; intent: string | null; confidence: number | null; count: number;
   drafted?: boolean; proposal_kind?: 'new_intent' | 'improvement' | null; pick_kind?: string; rating?: 'up' | 'down' | 'correction'; note?: string | null;
   session_id: string | null; message_id: string | null; excluded: boolean; created_at: number; updated_at: number;
+  done_by?: string | null; done_at?: number;
 };
 export type Inbox = { items: InboxItem[]; counts: { source: Record<InboxSource, number>; status: Record<InboxStatus, number> } };
 
@@ -40,7 +41,8 @@ export type ExcludeResult = { ok: boolean; messages: number; memory: number; pro
 export const review = {
   inbox: (source: InboxSource | '' = '', status: InboxStatus | 'all' = 'open', signal?: AbortSignal) =>
     api<Inbox>(`/review/inbox?status=${status}${source ? `&source=${source}` : ''}`, { signal }),
-  sessions: (signal?: AbortSignal) => api<{ rows: SessionRow[] }>('/review/sessions?limit=60', { signal }),
+  sessions: (signal?: AbortSignal, channel?: string) => api<{ rows: SessionRow[] }>(`/review/sessions?limit=60${channel ? `&channel=${channel}` : ''}`, { signal }),
+  markDone: (ids: string[], done = true) => api<{ ok: true; changed: number }>('/review/items/done', { method: 'POST', body: { ids, done } }),
   turns: (id: string, signal?: AbortSignal) => api<{ turns: Turn[] }>(`/review/sessions/${encodeURIComponent(id)}/turns`, { signal }),
   excludeTurn: (messageId: string, excluded: boolean, reason?: string) =>
     api<ExcludeResult>(`/review/turns/${encodeURIComponent(messageId)}/exclude`, { method: 'POST', body: { excluded, reason } }),

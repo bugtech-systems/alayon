@@ -5,7 +5,7 @@
 // proposals and picks; putting it back switches that memory on again.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessagesSquare, Sparkles } from 'lucide-react';
+import { ArrowLeft, MessagesSquare, Sparkles } from 'lucide-react';
 import { review, type ExcludeResult, type Turn } from '@/lib/api/review';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -23,8 +23,8 @@ export function SessionsTab({ canWork, initialSession, onProposed }: { canWork: 
   const sessions = useQuery({ queryKey: ['review-sessions'], queryFn: ({ signal }) => review.sessions(signal) });
   const rows = sessions.data?.rows ?? [];
   return (
-    <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)] divide-y lg:divide-y-0 lg:divide-x divide-border min-h-[460px]">
-      <div className="min-w-0">
+    <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)] lg:divide-x divide-border min-h-[460px]">
+      <div className={cn('min-w-0', selected && 'hidden lg:block')}>
         <p className="p-3 border-b border-border text-xs text-muted">Recent conversations from Chat, the Playground and simulations.</p>
         {sessions.isLoading ? <Loading className="p-3" />
           : sessions.isError ? <LoadError what="the conversations" error={sessions.error} onRetry={() => sessions.refetch()} className="p-3" />
@@ -48,7 +48,8 @@ export function SessionsTab({ canWork, initialSession, onProposed }: { canWork: 
             </ul>
           )}
       </div>
-      <div className="min-w-0 p-4">
+      <div className={cn('min-w-0 p-4', !selected && 'hidden lg:block')}>
+        {selected && <Button size="sm" variant="ghost" className="lg:hidden -ml-2 mb-2" onClick={() => setSelected('')}><ArrowLeft size={14} /> Conversations</Button>}
         {!selected ? <p className="text-sm text-muted">Pick a conversation to review its turns.</p>
           : <Conversation key={selected} id={selected} canWork={canWork} onProposed={onProposed} />}
       </div>

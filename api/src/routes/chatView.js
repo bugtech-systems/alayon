@@ -4,6 +4,7 @@
 // No traces, overrides, corrections or notes pass through here; training
 // happens in the Playground (routes/playground.js) and the review queue.
 import { Router } from 'express';
+import { startStream, withProgress } from '../runtime/progress.js';
 import { z } from 'zod';
 import { q, one, newId, nowMs } from '../db.js';
 import { runTurn } from '../langchain/turn.js';
@@ -52,8 +53,10 @@ chatViewRouter.post('/chat-view/turn', wrap(async (req, res) => {
   const parsed = TurnBody.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'message is required (1 to 2000 characters)' });
   const { message, session_id: sessionId, contact_number: contact } = parsed.data;
+  // ?stream=1: NDJSON progress lines while the turn runs, then {type:'result'} (or {type:'error'}).
+  const write = req.query.stream === '1' ? startStream(res) : null;
 
-  const result = await runTurn({
+  const go = () => runTurn({
     channel: CHANNEL,
     sessionId: sessionId || null,
     contactNumber: contact ? sanitizePhoneNumber(contact) || contact : null,
@@ -62,12 +65,16 @@ chatViewRouter.post('/chat-view/turn', wrap(async (req, res) => {
     overrides: { train_mode: 'off' },
     returnTrace: false,
   });
+  const result = write
+    ? await withProgress((p) => write({ type: 'progress', kind: p.kind, stage: p.stage, tool: p.tool, phase: p.phase, write: p.write, ok: p.ok, ms: p.ms, at: p.at }), go)
+    : await go();
 
   if (result?.ok === false && !result.reply) {
     log.warn(`[chat-view] turn failed: ${result.error || 'unknown'}`);
+    if (write) { write({ type: 'error', ok: false, error: 'the agent could not answer right now' }); return res.end(); }
     return res.status(502).json({ ok: false, error: 'the agent could not answer right now' });
   }
-  res.json({
+  const body = {
     ok: true,
     session_id: result.session_id || result.session?.id || sessionId || null,
     inbound: publicMessage(result.inbound),
@@ -75,7 +82,8 @@ chatViewRouter.post('/chat-view/turn', wrap(async (req, res) => {
     reply: result.reply ?? result.outbound?.message ?? '',
     // Lets the view offer Yes and No buttons while the agent waits for a confirmation.
     awaiting: result.awaiting === 'confirmation' ? 'confirmation' : result.awaiting ? 'answer' : null,
-  });
+  };
+  if (write) { write({ type: 'result', ...body }); res.end(); } else res.json(body);
 }));
 
 /** GET /chat-view/session/:id/messages → the conversation so far. */

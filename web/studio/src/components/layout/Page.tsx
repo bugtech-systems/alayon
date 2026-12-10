@@ -17,7 +17,7 @@ export function Page({
         fill
           ? 'flex-1 min-h-0 flex flex-col min-w-0'
           : 'flex-1 min-w-0 w-full',
-        !fill && 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-5 sm:py-6',
+        !fill && 'mx-auto w-full max-w-7xl px-3 sm:px-6 lg:px-8 py-4 sm:py-6',
         className,
       )}
     >
@@ -37,14 +37,15 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
+    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4 sm:mb-5">
       <div className="min-w-0">
-        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+        {/* The app bar already shows the screen name; the heading stays for screen readers. */}
+        <h2 className="sr-only">{title}</h2>
         {description && (
-          <p className="text-sm text-muted mt-1 max-w-2xl">{description}</p>
+          <p className="text-sm text-muted max-w-2xl">{description}</p>
         )}
       </div>
-      {actions && <div className="flex gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
