@@ -5,10 +5,11 @@ import { groundCheck } from '../ai/guards/grounding.js';
 import { getTool } from '../tools/index.js';
 import { detectLanguage } from './loopRecord.js';
 import {
-  renderProcedure, renderFacts, renderStyleExamples, memoryUsed,
+  renderProcedure, renderProcedureProgress, renderFacts, renderStyleExamples, memoryUsed,
   catalogProducts, checkPrices, priceListReply,
 } from '../memory/prompt.js';
 import { personaLine, profileSettings } from './agentProfile.js';
+import { isRepeat } from './repeatGuard.js';
 
 const PROMPT_VERSION = 'compose.v10';
 
@@ -73,6 +74,7 @@ export async function composeTurn({
   settings, notes, customerSnapshot, overrides, recovery, allToolRuns,
   fallbackModelRow = null,
   procedure = null,
+  rated = null,
   generate: generateFn,
 }) {
   const promotedList  = Array.isArray(promoted) && promoted.length ? promoted
@@ -103,7 +105,7 @@ export async function composeTurn({
     toolResult, toolContext, allToolRuns, pendingSummary,
     promoted: promotedList, knowledge: knowledgeList, examples: examplesList,
     recentReplies, turnContext, turnRelation: relation,
-    customerSnapshot, notes, recovery, procedure, contextSections,
+    customerSnapshot, notes, recovery, procedure, contextSections, rated,
   });
   const memory = memoryUsed({ procedure, knowledge: knowledgeList, examples: examplesList, promoted: promotedList });
 
@@ -141,6 +143,29 @@ export async function composeTurn({
       });
     }
     let reply = cleanReply(res?.text || '');
+    // A reply the customer already got (or nearly) reads as the agent being stuck: write it
+    // once more with the repeat pointed out, and if it still repeats, move the talk forward.
+    const recents = pickRecents(recentReplies, turnContext);
+    let repeat = null;
+    if (!overrides?.strictGrounding && reply && isRepeat(reply, recents)) {
+      repeat = { first: reply };
+      const again = await gen({
+        model: activeModel, system: activeSystem,
+        prompt: `${payload}\n\n# YOUR DRAFT REPEATS A REPLY ALREADY SENT\n"${oneLine(reply)}"\n`
+          + 'Write a different reply. Use what is new in # CUSTOMER MESSAGE and # TOOL RESULT; if you still need a detail, ask for it in other words and say why it is needed; if there is nothing left to do, ask if there is anything else and close politely.',
+        temperature: Math.min(1, (Number(activeTemperature) || 0.3) + 0.25),
+        options: usedFallbackModel ? undefined : overrides?.modelOptions,
+      }).catch(() => null);
+      const second = cleanReply(again?.text || '');
+      repeat.retried = Boolean(second);
+      if (second && !isRepeat(second, recents)) reply = second;
+      else if (!['ask', 'ask_many', 'ask_one', 'confirm'].includes(effectiveAction)) {
+        reply = detectLanguage(userText) === 'en'
+          ? 'Is there anything else I can help you with? I can check prices, your balance, or take an order.'
+          : 'May iba pa po ba akong maitutulong? Pwede ko pong i-check ang presyo, balance ninyo, o kunin ang order ninyo.';
+        repeat.replaced = true;
+      }
+    }
     if (!overrides?.strictGrounding) reply = enforceQuality(reply, { action: effectiveAction, recentReplies, missingPlan });
     reply = limitReply(reply, settings?.maxResponseLength ?? settings?.max_response_length);
     if (!reply) throw new Error('empty_compose');
@@ -248,6 +273,8 @@ export async function composeTurn({
         turn_relation: relation,
         missing_plan: missingPlan,
         grounding,
+        ...(repeat ? { repeat } : {}),
+        rated_used: rated ? { good: rated.good?.length || 0, bad: rated.bad?.length || 0 } : null,
         rag_used: {
           promoted_count: promotedList.length,
           knowledge_count: knowledgeList.length,
@@ -385,7 +412,7 @@ function buildPayload({
   mergedSlots, missingSlots, slotSchema,
   toolResult, toolContext, allToolRuns, pendingSummary,
   promoted, knowledge, examples, recentReplies, turnContext,
-  turnRelation, customerSnapshot, notes, recovery, procedure = null, contextSections = [],
+  turnRelation, customerSnapshot, notes, recovery, procedure = null, contextSections = [], rated = null,
 }) {
   const S = [];
 
@@ -398,6 +425,8 @@ function buildPayload({
 
   const proc = renderProcedure(procedure);
   if (proc) S.push(`# PROCEDURE (follow these steps; say only what the current step needs)\n${proc}`);
+  const progress = renderProcedureProgress(procedure, { slots: mergedSlots, toolRuns: allToolRuns?.length ? allToolRuns : toolResult ? [toolResult] : [], action });
+  if (progress) S.push(`# WHERE THIS CONVERSATION IS IN THE PROCEDURE\n${progress}`);
 
   if (turnRelation) S.push(`# TURN RELATION\n${describeTurnRelation(turnRelation)}`);
 
@@ -430,10 +459,12 @@ function buildPayload({
 
   if (toolResult) {
     const lines = [
-      `status: ${toolResult.ok ? 'success' : 'failure'}`,
+      `status: ${toolResult.ok === false ? 'failure' : 'success'}`,
       `tool: ${toolResult.tool || 'unknown'}`,
     ];
+    if (toolResult.message) lines.push(`message: ${oneLine(toolResult.message)}`);
     if (toolResult.error) lines.push(`error: ${oneLine(toolResult.error)}`);
+    if (toolResult.ok !== false && isEmptyResult(toolResult)) lines.push('found: nothing (say so plainly; do not make up a result)');
     const flat = formatSlots(toolContext?.fields || toolResult.data || {});
     if (flat) lines.push(`result:\n${flat}`);
     S.push(`# TOOL RESULT\n${lines.join('\n')}`);
@@ -462,6 +493,15 @@ function buildPayload({
     ...(promoted || []).filter((r) => r?.response_text),
   ]);
   if (style) S.push(`# STYLE EXAMPLES (tone and wording only; never facts, prices or names)\n${style}`);
+  // Staff ratings: replies to write like, and replies never to write again.
+  if (rated?.good?.length) {
+    S.push(`# REPLIES STAFF RATED GOOD (match their tone, length and structure; facts still come only from # TOOL RESULT and # FACTS)\n${rated.good
+      .map((g) => `- CUSTOMER: ${g.customer || '…'}\n  GOOD REPLY: ${g.reply}`).join('\n')}`);
+  }
+  if (rated?.bad?.length) {
+    S.push(`# REPLIES STAFF RATED BAD (never write these or anything like them)\n${rated.bad
+      .map((b) => `- CUSTOMER: ${b.customer || '…'}\n  BAD REPLY: ${b.reply}${b.note ? `\n  WHY: ${b.note}` : ''}`).join('\n')}`);
+  }
 
   const recents = pickRecents(recentReplies, turnContext);
   if (recents.length) {
@@ -483,7 +523,9 @@ function buildPayload({
     `- You cannot give discounts, waive fees, change prices, or mark balances as paid. Never offer to; say the store's staff handles those.\n` +
     `- ask_many: brief ack, then one numbered list, all missing slots in one message.\n` +
     `- ask_one: exactly one question, no list.\n` +
-    `- answer/proceed: 3-6 sentences, at least one concrete next step.\n` +
+    `- answer/proceed: 3-6 sentences. Use the tool's result and message; if it failed or found nothing, say so plainly and offer what you can do instead.\n` +
+    `- End with one short follow-up: the next step of # PROCEDURE, an offer that fits this intent (order, schedule, check balance), or "anything else?". Never end with a question already asked in # RECENT REPLIES.\n` +
+    `- Never send a reply that repeats # RECENT REPLIES; say something new that moves the conversation forward.\n` +
     `- Plain text only. No JSON, no tool names, no headers.`,
   );
 
@@ -494,6 +536,18 @@ function buildPayload({
   }
 
   return S.join('\n\n');
+}
+
+/** A tool that ran fine but found nothing: no rows, an empty list, no data. */
+function isEmptyResult(r) {
+  const d = r?.data;
+  if (d == null) return /no matching|not found|wala|none found|no record/i.test(String(r?.message || ''));
+  if (Array.isArray(d)) return d.length === 0;
+  if (typeof d === 'object') {
+    const values = Object.values(d);
+    return values.length === 0 || values.every((v) => v == null || (Array.isArray(v) && v.length === 0));
+  }
+  return false;
 }
 
 function renderMissingLine(m, index = null) {
@@ -544,9 +598,13 @@ function describeGoal(action, { toolResult, missingPlan, pendingSummary, hasKnow
     return `Ask for ${m?.prompt || m?.label || m?.name || 'the missing information'}. Exactly ONE question, no list.`;
   }
   if (toolResult) {
-    return toolResult.ok
-      ? 'Tool succeeded. Confirm the outcome in plain language and state what happens next.'
-      : 'Tool failed. Apologize briefly, explain in plain language, offer one concrete next step.';
+    if (toolResult.ok === false) {
+      return 'The tool failed (see # TOOL RESULT message). Say briefly that you could not get it done or found, in plain words (no tool names or error codes), never say it worked, and offer one concrete next step: try again, give a missing detail, or have staff follow up.';
+    }
+    if (isEmptyResult(toolResult)) {
+      return 'The tool ran but found nothing. Say so plainly, then ask one question that could help (another name, date or number) or offer an alternative.';
+    }
+    return 'The tool succeeded. Tell the customer the result from # TOOL RESULT in plain language, using its numbers and names exactly, then say what happens next.';
   }
   if (hasKnowledge) {
     return 'Answer thoroughly from # FACTS plus # SLOTS. 3-6 sentences, include one concrete next step.';

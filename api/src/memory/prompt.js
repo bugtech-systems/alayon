@@ -31,6 +31,30 @@ export function renderProcedure(proc) {
   return [...head, ...steps].join('\n');
 }
 
+const filled = (v) => v !== undefined && v !== null && v !== '';
+
+/**
+ * Where the turn is in the procedure: each step marked done, failed or open, and the first
+ * open step called out as the one to do now. Built from the slots gathered and the tools run
+ * this turn, so the model does not re-ask a step that is done or skip one that is not.
+ */
+export function renderProcedureProgress(proc, { slots = {}, toolRuns = [], action = null } = {}) {
+  if (!proc || !Array.isArray(proc.steps) || !proc.steps.length) return '';
+  const runs = new Map((toolRuns || []).filter((r) => r?.tool).map((r) => [r.tool, r]));
+  let current = null;
+  const lines = proc.steps.map((s, i) => {
+    const no = s.no || i + 1;
+    let mark = 'open';
+    if (s.action === 'ask' && s.slot) mark = filled(slots?.[s.slot]) ? `done (${s.slot} = ${String(slots[s.slot]).slice(0, 40)})` : 'open';
+    else if (s.tool && runs.has(s.tool)) mark = runs.get(s.tool).ok === false ? 'failed' : 'done';
+    else if ((s.action === 'confirm') && action === 'confirm') mark = 'now: asking for the yes/no';
+    else if (s.requires?.length && s.requires.every((k) => filled(slots?.[k])) && !s.tool && s.action !== 'respond') mark = 'done';
+    if (mark === 'open' && current == null) { current = no; mark = 'NOW'; }
+    return `${no}. ${mark} · ${oneLine(s.instruction, 140)}`;
+  });
+  return `${lines.join('\n')}${current != null ? `\nDo step ${current} now. Do not repeat steps marked done.` : '\nEvery step is done: report the result and offer what comes next.'}`;
+}
+
 const factText = (r) => oneLine(r?.content?.fact || r?.user_text || r?.text || r?.response_text || '');
 
 /** Knowledge rows as "[id] subject: fact" lines. */

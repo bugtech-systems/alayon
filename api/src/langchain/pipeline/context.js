@@ -1,5 +1,5 @@
 // Pipeline stage: context. Moved verbatim from runAgentChat (Studio v2 phase 3).
-import { isBareYesNo } from './fixedReplies.js';
+import { isBareYesNo, isClosing } from './fixedReplies.js';
 import { detectLanguage } from '../loopRecord.js';
 import { buildTurnContext as buildSessionContext } from '../turnContext.js';
 import { loadSessionContext } from '../../runtime/sessionContext.js';
@@ -179,6 +179,10 @@ export async function context(state) {
     // "Oo" with nothing to say yes to: answered as written, no tools (fixedReplies.js).
     state.bareAnswer = nothingPending && !injection && isBareYesNo(userText);
     if (state.bareAnswer) trace.recovery = { kind: 'bare_answer' };
+    // "Salamat po, wala na": the customer is done. Close politely, even mid-question (the open
+    // question is dropped); a POS write waiting for yes/no still needs its answer first.
+    state.closing = !session.pending_action && !injection && !state.bareAnswer && isClosing(userText);
+    if (state.closing) trace.closing = { awaiting_before: session.awaiting || null };
     isEntryTurn = !turnBefore.current_intent
       || ['help_menu', 'fallback'].includes(session.current_intent)
       || nothingPending;

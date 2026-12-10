@@ -25,6 +25,8 @@ export function splitRequests(text) {
     if (out.length && (!REQUEST.test(part) || part.split(/\s+/).length < 2)) out[out.length - 1] += ` ${part}`;
     else out.push(part);
   }
+  // A lead-in that asks nothing ("Salamat po; magkano refill?") belongs to the request after it.
+  while (out.length > 1 && !REQUEST.test(out[0])) out.splice(0, 2, `${out[0]} ${out[1]}`);
   return out.length > 1 ? out.slice(0, 4) : [raw];
 }
 

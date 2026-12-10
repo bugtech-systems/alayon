@@ -1,5 +1,13 @@
+// Custom tools. Two sources join the tool registry for the open store:
+//   1. Connector tools: a name and description bound to a connector the server admin set in
+//      CUSTOM_TOOL_CONNECTORS (an HTTP API, an MCP server or a fixed SQL query).
+//   2. Owner-written tools (migrations/m013): an HTTP request or a read-only SELECT the owner
+//      writes in the Studio, with {{arg}} placeholders the agent fills from the intent's slots.
+// An intent must list a tool before the agent can call it.
 import pg from 'pg';
-import { currentTenant, q } from '../db.js';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import { currentTenant, q, tx } from '../db.js';
 import { withToolSpecs } from './index.js';
 
 const LIMIT = 64 * 1024;
@@ -128,9 +136,22 @@ async function invoke(connector, args) {
 
 export async function withCustomTools(fn) {
   const connectors = new Map(configuredConnectors());
-  if (!connectors.size) return fn();
-  const tools = await q('SELECT name, connector, description FROM ai_custom_tools');
+  let tools;
+  try {
+    tools = await q('SELECT name, kind, connector, description, config, secret FROM ai_custom_tools');
+  } catch (e) {
+    // A store whose database has not run m013 yet keeps working without custom tools.
+    console.error('[custom-tools] could not load custom tools:', e.message);
+    return fn();
+  }
+  if (!tools.length) return fn();
   const specs = tools.flatMap((tool) => {
+    if (tool.kind === 'api' || tool.kind === 'sql') {
+      try { return [ownToolSpec(tool)]; } catch (e) {
+        console.error(`[custom-tools] ${tool.name} is not valid:`, e.message);
+        return [];
+      }
+    }
     const connector = connectors.get(tool.connector);
     if (!connector) return [];
     const schema = connector.args || {};
@@ -161,3 +182,250 @@ export async function withCustomTools(fn) {
   });
   return withToolSpecs(specs, fn);
 }
+
+/* ── Owner-written tools ──────────────────────────────────────── */
+
+export const ARG_TYPES = ['string', 'number', 'boolean'];
+/** Placeholders the tool fills from the conversation, not from the model. */
+export const BUILTINS = {
+  customer_phone: (ctx) => ctx.contactNumber || ctx.customer?.phone || ctx.session?.contact_number || null,
+  customer_id: (ctx) => ctx.customer?.id ?? null,
+  customer_name: (ctx) => ctx.customer?.first_name || ctx.customer?.name || null,
+};
+const MAX_ROWS = 50;
+const PLACEHOLDER = /\{\{\s*([a-z][a-z0-9_]{0,40})\s*\}\}/g;
+// Functions a SQL tool may not call: changing the session (and so the store it reads),
+// running other SQL text, or reaching the server's files and catalogs.
+const SQL_BLOCKED = /\b(set_config|current_setting|pg_\w+|lo_\w+|dblink\w*|query_to_\w+|table_to_\w+|cursor_to_\w+|schema_to_\w+|database_to_\w+|txid_\w+|nextval|setval)\s*\(/i;
+const SQL_TABLES = [
+  'customers', 'customer_water_profiles', 'addresses', 'products', 'inventory', 'orders',
+  'order_items', 'payments', 'jug_movements', 'stores',
+  'ai_sessions', 'ai_messages', 'ai_intents', 'ai_training', 'ai_procedures', 'ai_procedure_steps',
+];
+
+const placeholders = (text) => [...String(text || '').matchAll(PLACEHOLDER)].map((m) => m[1]);
+
+class ToolDefinitionError extends Error {}
+const bad = (msg) => { throw new ToolDefinitionError(msg); };
+
+/** The argument schema the model fills: {name: 'string'|'number'|'boolean'}. */
+function argSchema(config) {
+  const args = config.args && typeof config.args === 'object' && !Array.isArray(config.args) ? config.args : {};
+  for (const [name, type] of Object.entries(args)) {
+    if (!/^[a-z][a-z0-9_]{0,40}$/.test(name)) bad(`Argument "${name}": use lowercase letters, digits and underscores.`);
+    if (name in BUILTINS) bad(`"${name}" is filled in automatically; remove it from the arguments.`);
+    if (!ARG_TYPES.includes(type)) bad(`Argument "${name}" needs a type: string, number or boolean.`);
+  }
+  const required = Array.isArray(config.required) ? config.required.filter((n) => n in args) : Object.keys(args);
+  return { args, required };
+}
+
+function checkPlaceholders(text, args, where) {
+  for (const name of placeholders(text)) {
+    if (!(name in args) && !(name in BUILTINS)) bad(`${where} uses {{${name}}}, which is not an argument. Add it, or use ${Object.keys(BUILTINS).map((b) => `{{${b}}}`).join(', ')}.`);
+  }
+}
+
+/** Turns {{name}} placeholders into $1, $2… so every value is a bound parameter, never SQL text. */
+export function compileSql(query) {
+  const order = [];
+  const text = String(query).replace(PLACEHOLDER, (_, name) => {
+    let i = order.indexOf(name);
+    if (i < 0) { order.push(name); i = order.length - 1; }
+    return `$${i + 1}`;
+  });
+  return { text, order };
+}
+
+/** Checks an owner-written definition and returns it normalised. Throws a readable message. */
+export function validateDefinition(kind, raw = {}) {
+  const config = raw && typeof raw === 'object' ? raw : {};
+  const { args, required } = argSchema(config);
+  if (kind === 'sql') {
+    let query = String(config.query || '').trim().replace(/;\s*$/, '');
+    if (!query) bad('Write the SELECT query.');
+    if (query.length > 4000) bad('The query is too long (4000 characters at most).');
+    if (!/^(select|with)\b/i.test(query)) bad('Only a SELECT (or WITH … SELECT) query can be a tool.');
+    if (query.includes(';')) bad('One statement only: remove the semicolons.');
+    if (/\$\d/.test(query)) bad('Use {{name}} placeholders for arguments, not $1.');
+    if (/--|\/\*/.test(query)) bad('Remove the comments from the query.');
+    if (SQL_BLOCKED.test(query)) bad('The query calls a function tools may not use.');
+    if (/\b(insert|update|delete|merge|truncate|alter|drop|create|grant|revoke|copy|call|do|lock|vacuum|refresh)\b/i.test(query.replace(/'[^']*'/g, "''"))) {
+      bad('A query tool only reads data; it cannot change it.');
+    }
+    checkPlaceholders(query, args, 'The query');
+    return { query, args, required, mutating: false };
+  }
+  if (kind === 'api') {
+    const method = String(config.method || 'GET').toUpperCase();
+    if (!['GET', 'POST'].includes(method)) bad('The method must be GET or POST.');
+    const urlText = String(config.url || '').trim();
+    if (!urlText) bad('Enter the URL to call.');
+    let url;
+    try { url = new URL(urlText.replace(PLACEHOLDER, 'x')); } catch { bad('The URL is not valid.'); }
+    if (!['http:', 'https:'].includes(url.protocol)) bad('The URL must start with http:// or https://.');
+    if (url.username || url.password) bad('Do not put a user name or password in the URL; use the secret header.');
+    if (/\{\{/.test(urlText.split(/[/?#]/).slice(0, 3).join('/'))) bad('Placeholders cannot change the host; use them in the path or query.');
+    checkPlaceholders(urlText, args, 'The URL');
+    const headers = {};
+    for (const [k, v] of Object.entries(config.headers && typeof config.headers === 'object' ? config.headers : {})) {
+      if (!/^[a-z0-9-]{1,60}$/i.test(k) || ['host', 'content-length', 'cookie'].includes(k.toLowerCase())) bad(`Header "${k}" is not allowed.`);
+      if (typeof v !== 'string' || v.length > 500) bad(`Header "${k}" needs a short text value.`);
+      headers[k] = v;
+    }
+    const secretHeader = String(config.secret_header || 'authorization').trim();
+    if (!/^[a-z0-9-]{1,60}$/i.test(secretHeader)) bad('The secret header name is not valid.');
+    const resultPath = String(config.result_path || '').trim();
+    if (resultPath && !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/.test(resultPath)) bad('The result path looks like data.items: names separated by dots.');
+    const mutating = typeof config.mutating === 'boolean' ? config.mutating : method !== 'GET';
+    return { method, url: urlText, args, required, headers, secret_header: secretHeader, result_path: resultPath || null, mutating };
+  }
+  return bad('A tool is either an API call or a SQL query.');
+}
+
+function blockedAddress(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  if (v.startsWith('::ffff:')) return blockedAddress(v.slice(7));
+  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+}
+
+/** Tools may call public hosts. Private, loopback and link-local addresses need the host in
+ *  CUSTOM_TOOL_ALLOW_HOSTS (comma separated), so a tool cannot reach the server's own network. */
+export async function assertHostAllowed(url) {
+  const allow = String(process.env.CUSTOM_TOOL_ALLOW_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (allow.includes(host) || allow.includes(url.host.toLowerCase())) return;
+  const addresses = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address);
+  if (!addresses.length || addresses.some(blockedAddress)) {
+    throw new Error(`${host} is a private address. The server admin can allow it in CUSTOM_TOOL_ALLOW_HOSTS.`);
+  }
+}
+
+function pick(data, path) {
+  if (!path) return data;
+  return path.split('.').reduce((v, k) => (v == null ? v : v[k]), data);
+}
+
+async function readBody(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let size = 0; let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > LIMIT) throw new Error('The response is larger than 64 KB.');
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  try { return JSON.parse(text); } catch { return text.slice(0, 4000); }
+}
+
+function valuesFor(def, args, ctx) {
+  const values = {};
+  for (const [key, type] of Object.entries(def.args)) {
+    if (args[key] == null || args[key] === '') {
+      if (def.required.includes(key)) return { missing: key };
+      values[key] = null;
+      continue;
+    }
+    const v = coerceArg(type, args[key]);
+    if (v === undefined) return { invalid: key };
+    values[key] = v;
+  }
+  for (const [name, get] of Object.entries(BUILTINS)) values[name] = get(ctx) ?? null;
+  return { values };
+}
+
+async function runApi(def, values, secret) {
+  const used = new Set();
+  const urlText = def.url.replace(PLACEHOLDER, (_, name) => { used.add(name); return encodeURIComponent(values[name] ?? ''); });
+  const url = new URL(urlText);
+  await assertHostAllowed(url);
+  const rest = Object.fromEntries(Object.entries(values).filter(([k, v]) => k in def.args && !used.has(k) && v != null));
+  const headers = { accept: 'application/json', ...def.headers };
+  if (secret) headers[def.secret_header] = secret;
+  if (def.method === 'GET') for (const [k, v] of Object.entries(rest)) url.searchParams.set(k, String(v));
+  else headers['content-type'] = 'application/json';
+  const response = await fetch(url, {
+    method: def.method, headers, body: def.method === 'POST' ? JSON.stringify(rest) : undefined,
+    redirect: 'error', signal: AbortSignal.timeout(TIMEOUT),
+  });
+  const body = await readBody(response);
+  if (!response.ok) throw new Error(`The API answered HTTP ${response.status}${typeof body === 'string' && body ? `: ${body.slice(0, 160)}` : ''}`);
+  return pick(body, def.result_path);
+}
+
+async function runSql(def, values) {
+  const { text, order } = compileSql(def.query);
+  return tx(async (client) => {
+    await client.query('SET LOCAL transaction_read_only = on');
+    await client.query("SET LOCAL statement_timeout = '5s'");
+    await client.query('SET LOCAL ROLE alayon_tool_reader');
+    const { rows } = await client.query({
+      text: `SELECT * FROM (${text}) AS tool_result LIMIT ${MAX_ROWS + 1}`,
+      values: order.map((name) => values[name] ?? null),
+    });
+    return rows;
+  });
+}
+
+/** Runs an owner-written tool. Returns { ok, message, data, error? }; never throws. */
+export async function runOwnTool(kind, def, { args = {}, secret = null, ctx = {} } = {}) {
+  const { values, missing, invalid } = valuesFor(def, args, ctx);
+  if (missing) return { ok: false, message: `Missing ${missing.replaceAll('_', ' ')}. Ask the customer for it.`, data: null, error: `missing argument ${missing}` };
+  if (invalid) return { ok: false, message: `The ${invalid.replaceAll('_', ' ')} given is not valid.`, data: null, error: `invalid argument ${invalid}` };
+  try {
+    if (kind === 'sql') {
+      const rows = await runSql(def, values);
+      const more = rows.length > MAX_ROWS;
+      const data = rows.slice(0, MAX_ROWS);
+      return { ok: true, message: data.length ? `Found ${data.length}${more ? '+' : ''} record${data.length === 1 ? '' : 's'}.` : 'No matching records.', data };
+    }
+    const data = await runApi(def, values, secret);
+    if (Buffer.byteLength(JSON.stringify(data ?? null)) > LIMIT) throw new Error('The result is larger than 64 KB; set a result path.');
+    return { ok: true, message: 'The API returned data.', data };
+  } catch (e) {
+    const detail = String(e?.message || e).slice(0, 300);
+    return { ok: false, message: kind === 'sql' ? 'The lookup could not be completed.' : 'The service could not be reached or returned an error.', data: null, error: detail };
+  }
+}
+
+function ownToolSpec(tool) {
+  const def = validateDefinition(tool.kind, tool.config);
+  return {
+    name: tool.name,
+    description: tool.description,
+    args: def.args,
+    required_args: def.required,
+    mutating: def.mutating,
+    custom: tool.kind,
+    handler: async (ctx = {}) => {
+      const r = await runOwnTool(tool.kind, def, { args: ctx.args || {}, secret: tool.secret, ctx });
+      if (!r.ok && r.error) console.error(`[custom-tools] ${tool.name}:`, r.error);
+      return r;
+    },
+  };
+}
+
+/** Tables (and their columns) a SQL tool can read, for the Studio editor. */
+export async function sqlCatalog() {
+  const rows = await q(
+    `SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ANY($1) ORDER BY table_name, ordinal_position`, [SQL_TABLES]);
+  const out = new Map();
+  for (const r of rows) out.set(r.table_name, [...(out.get(r.table_name) || []), r.column_name]);
+  return [...out].map(([table, columns]) => ({ table, columns: columns.filter((c) => c !== 'tenant_id') }));
+}
+
+export { ToolDefinitionError };

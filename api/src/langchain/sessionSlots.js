@@ -116,3 +116,52 @@ export function declinedSlots(intentRow = null, pendingArgs = {}) {
   const declared = (Array.isArray(schema) ? schema : []).map((s) => (typeof s === 'string' ? s : s?.name));
   return [...new Set([...declared, ...Object.keys(pendingArgs || {})])].filter((k) => k && !CUSTOMER_SLOTS.has(k));
 }
+
+/* ────────────────────────────────────────────────────────── */
+/*  Answers to the slot the agent asked for                    */
+/* ────────────────────────────────────────────────────────── */
+
+const FILLER = /\b(po|lang|naman|na|yung|ang|ng|sa|please|pls|mga|ko|ako|siguro|ata)\b/gi;
+const WHEN = /\b(sa makalawa|day after tomorrow|tomorrow|bukas|buwas|today|ngayon|mamaya|later|20\d{2}-\d{2}-\d{2})\b/i;
+const NUMBER_WORDS = { isa: 1, isang: 1, one: 1, dalawa: 2, dalawang: 2, two: 2, tatlo: 3, tatlong: 3, three: 3, apat: 4, four: 4, lima: 5, limang: 5, five: 5, anim: 6, six: 6, pito: 7, seven: 7, walo: 8, eight: 8, siyam: 9, nine: 9, sampu: 10, ten: 10 };
+
+/**
+ * Values for the slots the agent just asked for, read from the customer's reply by each
+ * slot's type, for when the classifier left them empty ("3 po", "yung slim", "bukas").
+ * Numbers take the first number (or number word); enums take the one option named; dates take
+ * today/tomorrow words; a yes/no takes oo/hindi. Free text is used only when exactly one slot
+ * was asked and the reply is a short answer, not a question. Returns { name: value }.
+ */
+export function awaitedSlotAnswers(text, defs = []) {
+  const out = {};
+  const s = String(text || '').trim();
+  if (!s || defs.length === 0) return out;
+  const lower = s.toLowerCase();
+  for (const def of defs) {
+    const name = def?.name;
+    if (!name) continue;
+    const type = String(def.type || 'string').toLowerCase();
+    const options = def.values || def.options || def.enum;
+    if (Array.isArray(options) && options.length) {
+      const named = options.filter((o) => new RegExp(`\\b${String(o).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower));
+      if (named.length === 1) out[name] = String(named[0]);
+    } else if (type === 'integer' || type === 'number') {
+      const digits = lower.match(/\b\d+(?:\.\d+)?\b/);
+      const word = lower.split(/\s+/).find((w) => NUMBER_WORDS[w]);
+      const n = digits ? Number(digits[0]) : word ? NUMBER_WORDS[word] : null;
+      if (n != null && (type === 'number' || Number.isInteger(n))) out[name] = n;
+    } else if (type === 'boolean') {
+      if (/^(oo|opo|yes|yup|sige|meron|mayroon)\b/.test(lower)) out[name] = true;
+      else if (/^(hindi|no|wala|nope|ayaw)\b/.test(lower)) out[name] = false;
+    } else if (type === 'date' || /date|schedule|when|kailan|araw|day/.test(name)) {
+      const m = lower.match(WHEN);
+      if (m) out[name] = m[1];
+    }
+  }
+  if (defs.length === 1 && out[defs[0].name] === undefined && String(defs[0].type || 'string').toLowerCase() === 'string') {
+    const answer = s.replace(FILLER, ' ').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,.!-]+$/g, '').trim();
+    const looksLikeQuestion = /\?|^(ano|magkano|paano|bakit|saan|kailan|pwede|can|what|how|why|where|when)\b/i.test(s);
+    if (answer && answer.length <= 80 && answer.split(' ').length <= 10 && !looksLikeQuestion) out[defs[0].name] = answer;
+  }
+  return out;
+}

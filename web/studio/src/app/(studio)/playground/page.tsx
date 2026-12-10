@@ -26,7 +26,7 @@ import { SessionPanel } from '@/components/playground/SessionPanel';
 import { ContextPanel } from '@/components/playground/ContextPanel';
 import { FeedbackBar, type Feedback } from '@/components/playground/FeedbackBar';
 import { cn } from '@/lib/cn';
-import { readPlaygroundOptions } from '@/lib/playgroundOptions';
+import { readPlaygroundOptions, savePlaygroundOptions } from '@/lib/playgroundOptions';
 import { Alternatives } from '@/components/playground/Alternatives';
 import { SlotCard } from '@/components/playground/cards/SlotCard';
 import { ConfirmCard, CONFIRM_REPLIES } from '@/components/playground/cards/ConfirmCard';
@@ -118,7 +118,11 @@ export default function PlaygroundPage() {
   });
   const turns = useMemo(() => history.data ?? [], [history.data]);
 
-  const [run, setRun] = useState<RunConfig>(DEFAULT_RUN);
+  // The AI mode and run options start from what this browser last used for the store.
+  const [run, setRunState] = useState<RunConfig>(() => (tenant ? readPlaygroundOptions(tenant) : DEFAULT_RUN));
+  const [runStore, setRunStore] = useState(tenant);
+  if (runStore !== tenant) { setRunStore(tenant); setRunState(tenant ? readPlaygroundOptions(tenant) : DEFAULT_RUN); }
+  const setRun = (next: RunConfig) => { setRunState(next); if (tenant) savePlaygroundOptions(tenant, next); };
   const [pending, setPending] = useState<{ text: string; since: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -166,7 +170,7 @@ export default function PlaygroundPage() {
     setPending({ text, since: eventTime() });
     abort.current = new AbortController();
     try {
-      const options = readPlaygroundOptions(tenant ?? '');
+      const options = run;
       const r = await playground.turn({
         message: text,
         session_id: sessionId,
@@ -197,7 +201,7 @@ export default function PlaygroundPage() {
     setPending({ text: turn.userText, since: eventTime() });
     abort.current = new AbortController();
     try {
-      const options = readPlaygroundOptions(tenant ?? '');
+      const options = run;
       const r = await playground.rerun(turn.view.messageId, { intent, overrides: overridesFor(options, canPickModels) }, abort.current.signal);
       if (r.ok === false && !r.reply) throw new ApiError(500, r.error || 'The agent could not answer');
       const at = eventTime();
@@ -238,7 +242,8 @@ export default function PlaygroundPage() {
 
   const setup = (
     <RunSetup value={run} onChange={setRun} sessionId={sessionId}
-      onNewSession={newSession} onReset={resetState} busy={Boolean(pending)} />
+      onNewSession={newSession} onReset={resetState} busy={Boolean(pending)}
+      canPickModels={canPickModels} canEditAgent={can(role, 'system.manage')} />
   );
 
   return (
@@ -250,6 +255,7 @@ export default function PlaygroundPage() {
           <Button size="sm" variant="ghost" className="xl:hidden" onClick={() => setShowSetup((v) => !v)} aria-expanded={showSetup}>
             <Settings2 size={14} /> Setup
           </Button>
+          <Badge tone="brand" title="AI mode for this Playground; change it in Setup">{AI_MODES[run.mode].label}</Badge>
           {run.customer && <><span className="text-muted">as</span><Badge className="font-mono">{run.customer.phone}</Badge></>}
 
           <Button size="sm" variant="ghost" className="lg:hidden" onClick={() => setShowInspector((v) => !v)} aria-expanded={showInspector}>

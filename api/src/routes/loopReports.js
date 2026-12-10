@@ -14,7 +14,12 @@
 //   GET /api/analytics/loop/turns/:id one turn with its inbound message and loop record
 //   GET /api/analytics/loop/export.csv the same turns as CSV, for spreadsheets
 import { Router } from 'express';
-import { q, one } from '../db.js';
+import { q as dbRows, one as dbOne } from '../db.js';
+
+// Reports always answer: a query that fails (an older database, a missing column) empties
+// its own section and is logged, instead of failing the whole report.
+const q = (text, params) => dbRows(text, params).catch((e) => { console.error('[loop-reports]', e.message); return []; });
+const one = (text, params) => dbOne(text, params).catch((e) => { console.error('[loop-reports]', e.message); return null; });
 
 export const loopReportsRouter = Router();
 
@@ -160,6 +165,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       ok: true,
       range: { from, to, bucket_ms: bucketMs },
       totals: {
+        turns: 0, sessions: 0, rated_good: 0, rated_bad: 0, corrected: 0,
         ...totals,
         avg_confidence: totals?.avg_confidence == null ? null : Math.round(Number(totals.avg_confidence) * 100) / 100,
         fallback_rate: pct(totals?.fallback, n),
@@ -178,7 +184,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       tools: tools.map((t) => ({ ...t, p50_ms: r(t.p50_ms), p95_ms: r(t.p95_ms), success_rate: pct(t.ok, t.calls) })),
       tool_errors: toolErrors,
       tool_latency: audit.map((a) => ({ ...a, p50_ms: r(a.p50_ms), p95_ms: r(a.p95_ms) })),
-      confirmation: confirm,
+      confirmation: confirm || { asked: 0, approved: 0 },
       language: {
         pairs: langs,
         mismatch: langs.filter((l) => l.lang_in && l.lang_in !== 'en' && l.lang_in !== 'unknown' && l.lang_out === 'en')

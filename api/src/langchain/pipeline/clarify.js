@@ -22,7 +22,7 @@ export async function clarify(state) {
       && !['ask', 'handoff'].includes(cls.action);
 
     /* ── 13. Strict tool scoping ── */
-    effectiveAction = injection || offScope || state.bareAnswer || pendingDecision === 'cancel'
+    effectiveAction = injection || offScope || state.bareAnswer || state.closing || pendingDecision === 'cancel'
       ? 'respond'
       : awaitingConfirmation
         ? 'confirm'
@@ -33,6 +33,7 @@ export async function clarify(state) {
         || injection
         || offScope
         || state.bareAnswer
+        || state.closing
         || pendingDecision === 'cancel'
         || ['ask', 'confirm', 'handoff'].includes(effectiveAction),
     });

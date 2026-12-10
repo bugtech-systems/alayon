@@ -84,6 +84,11 @@ export async function persistAndReturn({
   flowState.last_intent_prediction = { ...prediction, at: Date.now() };
 
   const finalAwaiting      = awaiting || null;
+  // The slots this reply asks for: next turn, a bare answer ("3", "slim", "bukas") fills them.
+  flowState.awaiting_slots = finalAwaiting === 'slot'
+    ? (composed?.awaitingDetail?.slots || composed?.trace?.missing_plan?.slots?.map((s) => s.name) || []).filter(Boolean)
+    : [];
+  flowState.awaiting_intent = finalAwaiting === 'slot' ? intentName : null;
   const finalPendingAction = finalAwaiting === 'confirmation'
     ? pendingAction
     : null;

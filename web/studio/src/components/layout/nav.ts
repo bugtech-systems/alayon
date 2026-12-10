@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   BookOpenText, Boxes, BrainCircuit, ChartNoAxesCombined, FlaskConical, Inbox,
-  MessagesSquare, Settings2,
+  MessagesSquare,
 } from 'lucide-react';
 import type { Capability } from '@/lib/auth/roles';
 
@@ -43,8 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Business',
     items: [
-      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Models by role and POS tools', needs: 'system.manage' },
-      { href: '/settings', label: 'Settings', icon: Settings2, hint: 'Agent and Playground settings', needs: 'chat.playground' },
+      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Models, tools, AI server and stores', needs: 'system.manage' },
     ],
   },
 ];

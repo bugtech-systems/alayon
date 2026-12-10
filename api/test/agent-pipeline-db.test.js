@@ -14,12 +14,14 @@ const T = 'tnt_pipeline_a';
 const TABLES = ['ai_messages', 'ai_sessions', 'ai_intents', 'ai_intent_proposals', 'ai_procedure_steps', 'ai_procedures', 'ai_settings'];
 
 // Recorded from the pipeline before it was split into stages (Studio v2 phase 3).
-// The yes turn's stage is 'fallback' because the fake composer's one-line reply does not pass
-// compose's checks after a write; what the record pins is that the write ran exactly once.
+// The fake composer answers "Sige po." every time. On the yes turn that repeats the reply before
+// it, so compose writes once more and then moves the talk forward ("May iba pa po ba…") instead
+// of repeating itself: stage 'respond' (it was 'fallback' before repeats were handled). What the
+// record pins is that the write ran exactly once.
 const GOLDEN = [
   {"text": "meron pa ba kayong slim?", "ok": true, "intent": "stock_check", "stage": "respond", "awaiting": null, "next_intent": "stock_check", "tools": ["fixture.stock:ok"], "slots": {"item": "slim"}, "pending_tool": null, "loop_route": "stock_check", "frames": ["1:stock_check"]},
   {"text": "pa-order po ng 2 slim", "ok": true, "intent": "order_create", "stage": "confirm", "awaiting": "confirmation", "next_intent": "order_create", "tools": [], "slots": {"item": "slim", "quantity": 2}, "pending_tool": "fixture.order", "loop_route": "order_create", "frames": ["1:order_create"]},
-  {"text": "oo, tuloy po", "ok": true, "intent": "order_create", "stage": "fallback", "awaiting": null, "next_intent": "order_create", "tools": ["fixture.order:ok"], "slots": {}, "pending_tool": null, "loop_route": "order_create", "frames": ["2:order_create", "1:order_create"]},
+  {"text": "oo, tuloy po", "ok": true, "intent": "order_create", "stage": "respond", "awaiting": null, "next_intent": "order_create", "tools": ["fixture.order:ok"], "slots": {}, "pending_tool": null, "loop_route": "order_create", "frames": ["2:order_create", "1:order_create"]},
   {"text": "gusto ko mag order", "ok": true, "intent": "order_create", "stage": "ask", "awaiting": "slot", "next_intent": "order_create", "tools": [], "slots": {}, "pending_tool": null, "loop_route": "order_create", "frames": ["1:order_create"]},
   {"text": "asdf qwerty", "ok": true, "intent": "fallback", "stage": "handoff", "awaiting": "handoff", "next_intent": "fallback", "tools": [], "slots": {}, "pending_tool": null, "loop_route": "fallback", "frames": ["1:fallback"]},
 ];

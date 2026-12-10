@@ -1,6 +1,7 @@
 'use client';
 // Models and tools. Models tab: one model picker per pipeline role (docs/studio-v2-design.md §8).
 // Tools tab: custom tools and the POS tool registry. Tool log: recent tool calls.
+// Server tab: the store's AI server, installing models on it, and the stores (was Settings).
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PencilLine } from 'lucide-react';
@@ -12,12 +13,23 @@ import { Badge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { Empty } from '@/components/ui/Empty';
 import { Loading, LoadError } from '@/components/ui/State';
-import { intentsApi, modelsApi, toolArgs } from '@/lib/api/studio';
+import { intentsApi, modelRolesApi, modelsApi, toolArgs } from '@/lib/api/studio';
 import { dateTime, duration } from '@/lib/format';
-import { CustomTools } from '@/components/settings/CustomTools';
+import { CustomTools } from '@/components/models/CustomTools';
 import { RolePickers } from '@/components/models/RolePickers';
+import { AiServerCard } from '@/components/models/AiServerCard';
+import { InstallModel } from '@/components/models/InstallModel';
+import { StoresCard } from '@/components/models/StoresCard';
 
-type Tab = 'models' | 'tools' | 'audit';
+type Tab = 'models' | 'tools' | 'audit' | 'server';
+
+/** Install from Ollama, under the AI server: the installed list comes from the role pickers' list. */
+function InstallOnServer() {
+  const roles = useQuery({ queryKey: ['model-roles'], queryFn: ({ signal }) => modelRolesApi.list(signal) });
+  const installed = [...(roles.data?.options.chat ?? []), ...(roles.data?.options.embed ?? [])]
+    .filter((o) => o.installed).map((o) => o.model_name);
+  return <InstallModel installed={[...new Set(installed)].sort()} />;
+}
 
 function ToolsTab() {
   const tools = useQuery({ queryKey: ['tool-specs'], queryFn: () => intentsApi.tools() });
@@ -95,11 +107,17 @@ export default function ModelsPage() {
   const [tab, setTab] = useState<Tab>('models');
   return (
     <Page>
-      <PageHeader title="Models and tools" description="Which model runs each step of the agent, and the tools it can call." />
-      <Tabs tabs={[{ key: 'models', label: 'Models' }, { key: 'tools', label: 'Tools' }, { key: 'audit', label: 'Tool log' }]} value={tab} onChange={setTab}>
+      <PageHeader title="Models and tools" description="Which model runs each step of the agent, the tools it can call, and the AI server it runs on." />
+      <Tabs tabs={[{ key: 'models', label: 'Models' }, { key: 'tools', label: 'Tools' }, { key: 'audit', label: 'Tool log' }, { key: 'server', label: 'Server and stores' }]} value={tab} onChange={setTab}>
         {tab === 'models' && <div className="pt-4 max-w-3xl"><RolePickers canEdit={canEdit} isOwner={isOwner} /></div>}
         {tab === 'tools' && <div className="space-y-4 pt-4">{canEdit && <CustomTools />}<ToolsTab /></div>}
         {tab === 'audit' && <Card className="mt-4"><AuditTab /></Card>}
+        {tab === 'server' && (
+          <div className="grid gap-4 pt-4 lg:grid-cols-2">
+            <div className="space-y-4 min-w-0"><AiServerCard canEdit={canEdit} />{canEdit && <InstallOnServer />}</div>
+            <div className="min-w-0">{canEdit && <StoresCard />}</div>
+          </div>
+        )}
       </Tabs>
     </Page>
   );

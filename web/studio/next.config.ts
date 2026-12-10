@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Keep page generation stable on Windows and small Docker builders.
   experimental: { cpus: 1 },
+  // Settings moved: the AI mode and agent profile live in the Playground, the AI server and stores under Models and tools.
+  async redirects() { return [{ source: '/settings', destination: '/playground', permanent: false }]; },
 };
 
 export default nextConfig;

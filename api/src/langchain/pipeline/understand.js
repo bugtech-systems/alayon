@@ -52,7 +52,7 @@ export async function understand(state) {
     };
     // A fixed reply (an override attempt, a bare yes/no with nothing pending) needs no intent:
     // skip the classifier, as the sandbox does, instead of spending a model call on it.
-    const fixedKind = !pendingDecision && (state.injection ? 'prompt_injection' : state.bareAnswer ? 'bare_answer' : null);
+    const fixedKind = !pendingDecision && (state.injection ? 'prompt_injection' : state.bareAnswer ? 'bare_answer' : state.closing ? 'closing' : null);
     cls = fixedKind ? skippedClassification(intentsByName.get('alayon_general_assistant') || intentsByName.get(DEFAULT_INTENT) || currentIntent || allIntents[0], fixedKind)
       : await classifyTurn(classifyInput);
 

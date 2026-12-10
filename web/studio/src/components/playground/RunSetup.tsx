@@ -1,5 +1,6 @@
 'use client';
-// Left column of the Playground: who the agent talks to and how it runs.
+// Left column of the Playground: who the agent talks to, which AI mode it runs in, and the
+// store's live agent switches and profile.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RotateCcw, Search, UserRound, X } from 'lucide-react';
@@ -8,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
+import { AgentControls } from './AgentControls';
 
 export type RunConfig = {
   mode: AiMode;
@@ -21,7 +23,7 @@ export type RunConfig = {
 export const DEFAULT_RUN: RunConfig = { mode: 'open', customer: null, skipTools: false, temperature: null, classifyModel: '', composeModel: '' };
 
 export function RunSetup({
-  value, onChange, sessionId, onNewSession, onReset, busy,
+  value, onChange, sessionId, onNewSession, onReset, busy, canPickModels, canEditAgent,
 }: {
   value: RunConfig;
   onChange: (v: RunConfig) => void;
@@ -29,6 +31,8 @@ export function RunSetup({
   onNewSession: () => void;
   onReset: () => void;
   busy: boolean;
+  canPickModels: boolean;
+  canEditAgent: boolean;
 }) {
   const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
   return (
@@ -45,6 +49,11 @@ export function RunSetup({
           </Button>
         </div>
       </section>
+
+      <RunOptions value={value} onChange={onChange} canPickModels={canPickModels} />
+      <p className="text-[11px] text-muted-2 -mt-3">The mode and options are remembered for this store in this browser.</p>
+
+      <AgentControls canEdit={canEditAgent} />
     </div>
   );
 }
@@ -136,7 +145,8 @@ export function RunOptions({ value, onChange, canPickModels }: {
   canPickModels: boolean;
 }) {
   const set = (patch: Partial<RunConfig>) => onChange({ ...value, ...patch });
-  return <div className="space-y-4">      <section aria-labelledby="ai-mode">
+  return <div className="space-y-4">
+      <section aria-labelledby="ai-mode">
         <h2 id="ai-mode" className="micro mb-2">AI mode</h2>
         <div role="radiogroup" aria-labelledby="ai-mode" className="space-y-1.5">
           {(Object.keys(AI_MODES) as AiMode[]).map((m) => (

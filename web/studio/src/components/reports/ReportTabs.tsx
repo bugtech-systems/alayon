@@ -1,13 +1,12 @@
 'use client';
 // The Reports tabs that answer "what should I train next?", "where do conversations go?"
 // and "what did each stage of the agent loop do?". Data: /analytics/loop/{training,flows,stages}.
-import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api/client';
 import { Card, CardBody, CardTitle } from '@/components/ui/Card';
 import { Stat, StatGrid } from '@/components/ui/Stat';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Loading, LoadError } from '@/components/ui/State';
+import { Loading } from '@/components/ui/State';
+import { daysOf, emptyRange, useReport } from './useReport';
 import { duration, words } from '@/lib/format';
 import { ConfidenceHistogram, HBars, OutcomeBar, STATUS, STORE_COLORS, StackedColumns, TransitionHeatmap, type Series } from './charts';
 import { FlowDiagram, type FlowLink, type FlowNode } from './FlowDiagram';
@@ -59,9 +58,10 @@ const FEEDBACK_SERIES: Series[] = [
 const SUGGESTION_KIND: Record<string, string> = { intent_example: 'Intent picks', preferred_reply: 'Preferred replies', reply_correction: 'Reply corrections' };
 
 export function TrainingTab({ query, onTrace, onTurns }: { query: string; onTrace: (intent: string) => void; onTurns: (intent: string) => void }) {
-  const r = useQuery({ queryKey: ['loop-reports', 'training', query], queryFn: ({ signal }) => api<Training>(`${endpoint}/training?${query}`, { signal }) });
-  if (r.isPending) return <Loading rows={4} />;
-  if (r.error) return <LoadError what="the training report" error={r.error} onRetry={() => void r.refetch()} />;
+  const r = useReport<Training>(['loop-reports', 'training', query], `${endpoint}/training?${query}`, {
+    range: emptyRange(daysOf(query)), feedback: [], suggestions: [], pending_review: 0, memory_added: [], memory: [], intents: [],
+  });
+  if (r.loading) return <Loading rows={4} />;
   const d = r.data;
   const fmt = bucketFormat(d.range.bucket_ms);
   const totals = d.feedback.reduce((a, f) => ({ good: a.good + f.good, bad: a.bad + f.bad, corrected: a.corrected + f.corrected }), { good: 0, bad: 0, corrected: 0 });
@@ -198,9 +198,10 @@ export function FlowsTab({ query, transitions, onIntent, onSession, lanes }: {
   onSession: (session: string) => void;
   lanes: React.ReactNode;
 }) {
-  const r = useQuery({ queryKey: ['loop-reports', 'flows', query], queryFn: ({ signal }) => api<Flows>(`${endpoint}/flows?${query}`, { signal }) });
-  if (r.isPending) return <Loading rows={4} />;
-  if (r.error) return <LoadError what="the intent flows" error={r.error} onRetry={() => void r.refetch()} />;
+  const r = useReport<Flows>(['loop-reports', 'flows', query], `${endpoint}/flows?${query}`, {
+    sessions: 0, paths: [], nodes: [], links: [], entries: [], exits: [],
+  });
+  if (r.loading) return <Loading rows={4} />;
   const d = r.data;
   const dropOffs = d.exits.filter((e) => e.outcome !== 'answered').slice(0, 8);
   return (
@@ -278,9 +279,10 @@ export function LoopTab({ query, latency, turns, onTurn }: {
   turns: number;
   onTurn: (id: string) => void;
 }) {
-  const r = useQuery({ queryKey: ['loop-reports', 'stages', query], queryFn: ({ signal }) => api<Stages>(`${endpoint}/stages?${query}`, { signal }) });
-  if (r.isPending) return <Loading rows={4} />;
-  if (r.error) return <LoadError what="the agent loop report" error={r.error} onRetry={() => void r.refetch()} />;
+  const r = useReport<Stages>(['loop-reports', 'stages', query], `${endpoint}/stages?${query}`, {
+    stages: [], routed_by: [], guards: [], tools: [], tool_errors: [], confidence: [],
+  });
+  if (r.loading) return <Loading rows={4} />;
   const d = r.data;
   const first = d.stages[0]?.runs || turns || 1;
   return (

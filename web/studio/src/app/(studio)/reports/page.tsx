@@ -6,8 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Page, PageHeader } from '@/components/layout/Page';
 import { Card, CardBody, CardTitle } from '@/components/ui/Card';
 import { Stat, StatGrid } from '@/components/ui/Stat';
-import { Loading, LoadError } from '@/components/ui/State';
-import { Empty } from '@/components/ui/Empty';
+import { Loading } from '@/components/ui/State';
 import { dateTime, duration, pct, words } from '@/lib/format';
 import { api } from '@/lib/api/client';
 import { Select } from '@/components/ui/Select';
@@ -16,6 +15,7 @@ import { FlowsTab, LoopTab, TrainingTab } from '@/components/reports/ReportTabs'
 import { Button } from '@/components/ui/Button';
 import { ActivityColumns, HBars, ModeComparison, STATUS, type ModeStats } from '@/components/reports/charts';
 import { IntentLanes } from '@/components/reports/IntentLanes';
+import { emptyRange, useReport } from '@/components/reports/useReport';
 import { TurnFlow as FlowChart } from '@/components/playground/TurnFlow';
 import { PipelinePanel } from '@/components/playground/PipelinePanel';
 import { viewTurn } from '@/lib/pipeline';
@@ -41,6 +41,11 @@ type Turn = {
   loop: (LoopRecord & { mode?: string | null }) | null;
 };
 const endpoint = '/analytics/loop';
+const emptySummary = (days: number): Summary => ({
+  totals: { turns: 0, sessions: 0, fallback_rate: null, guarded_rate: null, avg_confidence: null, rated_good: 0, rated_bad: 0, corrected: 0 },
+  latency: [], intents: [], transitions: [], series: [], range: { bucket_ms: emptyRange(days).bucket_ms }, confirmation: { asked: 0, approved: 0 },
+});
+const NO_TURNS = { turns: [] as Turn[], total: 0 };
 
 function ActivityTrend({ data }: { data: Summary }) {
   const rows = data.series ?? [];
@@ -144,19 +149,10 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
   if (intent) query.set('intent', intent);
   if (session) query.set('session_id', session);
   const range = query.toString();
-  const overview = useQuery({
-    queryKey: ['loop-reports', 'overview', days],
-    queryFn: ({ signal }) => api<Summary>(`${endpoint}/summary?days=${days}`, { signal }),
-  });
-  const summary = useQuery({
-    queryKey: ['loop-reports', 'summary', range],
-    queryFn: ({ signal }) => api<Summary>(`${endpoint}/summary?${range}`, { signal }),
-  });
-  const turns = useQuery({
-    queryKey: ['loop-reports', 'turns', range, offset],
-    queryFn: ({ signal }) => api<{ turns: Turn[]; total: number }>(`${endpoint}/turns?${range}&limit=25&offset=${offset}`, { signal }),
-    enabled: tab === 'turns' || Boolean(selected),
-  });
+  const overview = useReport<Summary>(['loop-reports', 'overview', days], `${endpoint}/summary?days=${days}`, emptySummary(days));
+  const summary = useReport<Summary>(['loop-reports', 'summary', range], `${endpoint}/summary?${range}`, emptySummary(days));
+  const turns = useReport(['loop-reports', 'turns', range, offset], `${endpoint}/turns?${range}&limit=25&offset=${offset}`, NO_TURNS,
+    tab === 'turns' || Boolean(selected));
   const modeKeys = ['strict', 'open', 'training'] as const;
   const modeSummaries = useQuery({
     queryKey: ['loop-reports', 'modes', days, intent, session],
@@ -165,23 +161,22 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
       return api<Summary>(`${endpoint}/summary?${q}`, { signal });
     })),
     enabled: tab === 'overview' && !mode,
+    retry: 2,
+    refetchInterval: (q) => (q.state.status === 'error' ? 20_000 : false),
   });
-  const laneTurns = useQuery({
-    queryKey: ['loop-reports', 'lanes', range],
-    queryFn: ({ signal }) => api<{ turns: Turn[]; total: number }>(`${endpoint}/turns?${range}&limit=300`, { signal }),
-    enabled: tab === 'flows' || Boolean(selected),
-  });
+  const laneTurns = useReport(['loop-reports', 'lanes', range], `${endpoint}/turns?${range}&limit=300`, NO_TURNS, tab === 'flows' || Boolean(selected));
   const single = useQuery({
     queryKey: ['loop-reports', 'turn', selected],
     queryFn: ({ signal }) => api<{ turn: Turn }>(`${endpoint}/turns/${encodeURIComponent(selected)}`, { signal }),
-    enabled: Boolean(selected) && !turns.data?.turns.some(({ id }) => id === selected) && !laneTurns.data?.turns.some(({ id }) => id === selected),
+    enabled: Boolean(selected) && !turns.data.turns.some(({ id }) => id === selected) && !laneTurns.data.turns.some(({ id }) => id === selected),
+    retry: 1,
   });
-  const modeStats: ModeStats[] = (modeSummaries.data ?? []).map((d, i) => ({
+  const modeStats: ModeStats[] = (modeSummaries.data ?? (modeSummaries.isError ? modeKeys.map(() => emptySummary(days)) : [])).map((d, i) => ({
     mode: modeKeys[i], label: { strict: 'Strict', open: 'Open', training: 'Training' }[modeKeys[i]],
     turns: d.totals.turns, confidence: d.totals.avg_confidence ?? null, fallbackRate: d.totals.turns ? d.totals.fallback_rate : null,
     guardedRate: d.totals.turns ? d.totals.guarded_rate ?? null : null, medianMs: d.latency.find((x) => x.stage === 'total')?.p50 ?? null,
   }));
-  const turn = turns.data?.turns.find(({ id }) => id === selected) ?? laneTurns.data?.turns.find(({ id }) => id === selected) ?? single.data?.turn;
+  const turn = turns.data.turns.find(({ id }) => id === selected) ?? laneTurns.data.turns.find(({ id }) => id === selected) ?? single.data?.turn;
   const data = summary.data;
 
   function resetPage() {
@@ -189,7 +184,7 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
     setSelected('');
   }
   const filterIntent = (name: string) => { setIntent(name); resetPage(); };
-  const lanes = laneTurns.data
+  const lanes = !laneTurns.loading
     ? <IntentLanes turns={laneTurns.data.turns} selected={selected} onSelect={setSelected} onSession={(sid) => { setSession(sid); resetPage(); }} />
     : <Loading rows={2} />;
 
@@ -208,35 +203,33 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
         <label className="space-y-1"><span className="block text-xs text-muted">Intent</span>
           <Select className="w-auto" value={intent} onChange={(event) => filterIntent(event.target.value)}>
             <option value="">All intents</option>
-            {overview.data?.intents.map(({ intent: name }) => <option key={name} value={name}>{words(name)}</option>)}
+            {overview.data.intents.map(({ intent: name }) => <option key={name} value={name}>{words(name)}</option>)}
           </Select></label>
         {intent && <Button size="sm" variant="secondary" onClick={() => filterIntent('')}>Clear intent: {words(intent)}</Button>}
         {session && <Button size="sm" variant="secondary" onClick={() => { setSession(''); resetPage(); }}>Clear session filter</Button>}
         {session && !session.startsWith('sess_sim_') && <a className="text-xs underline text-muted" href={`/review?tab=simulate&session=${encodeURIComponent(session)}`}>Replay in Review › Simulate</a>}
         <Button size="sm" variant="secondary" className="ml-auto" onClick={() => void downloadCsv(range)}>Download turns as CSV</Button>
       </div>
-      {summary.isPending && <Loading rows={4} />}
-      {summary.error && <LoadError what="the reports" error={summary.error} onRetry={() => void summary.refetch()} />}
-      {data && data.totals.turns === 0 && <Empty title="No turns in this range" description="Talk to the agent in Chat or the Playground, or widen the range." />}
-      {data && data.totals.turns > 0 && (
-        <Card className="overflow-hidden">
-          <Tabs tabs={TABS} value={tab} onChange={(t) => { setTab(t); }}>
-            <div className="space-y-3 p-3">
-              {turn && <div key={turn.id} className="scroll-mt-4" ref={revealOnMount}><TurnFlow turn={turn} onClose={() => setSelected('')} /></div>}
-              {tab === 'overview' && <OverviewTab data={data} modeStats={mode ? null : modeStats} />}
-              {tab === 'training' && <TrainingTab query={range}
-                onTrace={(name) => { filterIntent(name); setTab('flows'); }}
-                onTurns={(name) => { filterIntent(name); setTab('turns'); }} />}
-              {tab === 'flows' && <FlowsTab query={range} transitions={data.transitions ?? []} lanes={lanes}
-                onIntent={filterIntent} onSession={(sid) => { setSession(sid); resetPage(); }} />}
-              {tab === 'loop' && <LoopTab query={range} latency={data.latency} turns={data.totals.turns} onTurn={setSelected} />}
-              {tab === 'turns' && <TurnLog turns={turns.data} error={turns.error} offset={offset} selected={selected}
-                onSelect={setSelected} onSession={(sid) => { setSession(sid); resetPage(); }}
-                onPage={(o) => { setOffset(o); setSelected(''); }} />}
-            </div>
-          </Tabs>
-        </Card>
+      {!summary.loading && data.totals.turns === 0 && (
+        <p className="mb-3 text-sm text-muted">No turns in this range yet. Talk to the agent in Chat or the Playground, or widen the range; the reports fill in as it answers.</p>
       )}
+      <Card className="overflow-hidden">
+        <Tabs tabs={TABS} value={tab} onChange={(t) => { setTab(t); }}>
+          <div className="space-y-3 p-3">
+            {turn && <div key={turn.id} className="scroll-mt-4" ref={revealOnMount}><TurnFlow turn={turn} onClose={() => setSelected('')} /></div>}
+            {tab === 'overview' && (summary.loading ? <Loading rows={4} /> : <OverviewTab data={data} modeStats={mode ? null : modeStats} />)}
+            {tab === 'training' && <TrainingTab query={range}
+              onTrace={(name) => { filterIntent(name); setTab('flows'); }}
+              onTurns={(name) => { filterIntent(name); setTab('turns'); }} />}
+            {tab === 'flows' && <FlowsTab query={range} transitions={data.transitions ?? []} lanes={lanes}
+              onIntent={filterIntent} onSession={(sid) => { setSession(sid); resetPage(); }} />}
+            {tab === 'loop' && <LoopTab query={range} latency={data.latency} turns={data.totals.turns} onTurn={setSelected} />}
+            {tab === 'turns' && <TurnLog turns={turns.loading ? undefined : turns.data} offset={offset} selected={selected}
+              onSelect={setSelected} onSession={(sid) => { setSession(sid); resetPage(); }}
+              onPage={(o) => { setOffset(o); setSelected(''); }} />}
+          </div>
+        </Tabs>
+      </Card>
     </div>
   );
 }
@@ -272,16 +265,14 @@ function OverviewTab({ data, modeStats }: { data: Summary; modeStats: ModeStats[
   );
 }
 
-function TurnLog({ turns, error, offset, selected, onSelect, onSession, onPage }: {
+function TurnLog({ turns, offset, selected, onSelect, onSession, onPage }: {
   turns: { turns: Turn[]; total: number } | undefined;
-  error: unknown;
   offset: number;
   selected: string;
   onSelect: (id: string) => void;
   onSession: (sid: string) => void;
   onPage: (offset: number) => void;
 }) {
-  if (error) return <LoadError what="the turns" error={error} />;
   if (!turns) return <Loading rows={4} />;
   if (!turns.total) return <p className="text-sm text-muted">No turns match these filters.</p>;
   const outcome = (t: Turn) => (t.stage === 'fallback' || t.stage === 'handoff' ? 'fallback' : t.loop?.outcome?.awaiting ? 'asked' : 'answered') as keyof typeof STATUS;

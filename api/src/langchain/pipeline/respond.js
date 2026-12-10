@@ -2,6 +2,7 @@
 import { fixedReply } from './fixedReplies.js';
 import { composerContextSections } from '../turnContext.js';
 import { composeTurn } from '../compose.js';
+import { ratedReplies } from '../ratedReplies.js';
 import { buildResponsePlan, replyTemplateOf } from '../responsePlan.js';
 import { getTool } from '../../tools/index.js';
 import { buildConfirmationSummary, pickMeaningfulRun, buildToolContext, buildTurnContext } from './support.js';
@@ -17,12 +18,20 @@ export async function respond(state) {
     toolRuns = agentResult.toolRuns || [];
     lastRun = pickMeaningfulRun(toolRuns);
     t = Date.now();
-    const fixed = fixedReply({ userText, injection, bareAnswer: state.bareAnswer, declined: state.pendingDecision === 'cancel' });
+    const fixed = fixedReply({
+      userText, injection, bareAnswer: state.bareAnswer, closing: state.closing,
+      declined: state.pendingDecision === 'cancel', recentReplies: session.recent_replies || [],
+    });
+    // Replies staff rated for this intent: the composer writes like the good ones and never
+    // like the bad ones (or the ones a trainer passed over).
+    const rated = fixed || strictFallback || state.unsureReply || overrides.strict_grounding === true
+      ? null
+      : await ratedReplies({ intent: resolvedIntentRow?.name, userText }).catch(() => null);
     composed = fixed ? {
       reply: fixed.reply,
-      stage: fixed.kind === 'injection' ? 'fallback' : fixed.kind === 'declined' ? 'respond' : 'clarify',
+      stage: fixed.kind === 'injection' ? 'fallback' : ['declined', 'closing'].includes(fixed.kind) ? 'respond' : 'clarify',
       awaiting: null,
-      trace: { fixed_reply: fixed.kind },
+      trace: { fixed_reply: fixed.kind, ...(fixed.repeat ? { repeated: true } : {}) },
     } : strictFallback && !injection && !offScope ? {
       reply: 'Could you clarify what you need help with and share any relevant details?',
       stage: 'fallback',
@@ -78,6 +87,7 @@ export async function respond(state) {
       allToolRuns: toolRuns,
       fallbackModelRow: fallbackModel,
       procedure,
+      rated,
     });
     timings.compose = Date.now() - t;
     trace.stages.compose = {

@@ -4,8 +4,8 @@ import { draftInBackground } from '../../learning/propose.js';
 import { config } from '../../config.js';
 import { getTool } from '../../tools/index.js';
 import { getIntentPrimaryToolName, getIntentToolSequence, missingIntentToolInputs } from '../intentConfig.js';
-import { explicitOrderSlots, hydrateContactSlots, hasValue, slotsAnswered } from '../sessionSlots.js';
-import { missingRequiredSlots, mapIntentToolArguments, missingToolArguments } from '../slotTools.js';
+import { explicitOrderSlots, hydrateContactSlots, hasValue, slotsAnswered, declinedSlots, awaitedSlotAnswers } from '../sessionSlots.js';
+import { missingRequiredSlots, mapIntentToolArguments, missingToolArguments, normalizeSlotSchema, validateSlotValue } from '../slotTools.js';
 import { resolveModels } from '../models.js';
 import { activeProcedure } from '../../memory/store.js';
 import { isTypedProcedure, procedureTools, resolveStepArgs, walkProcedure } from '../procedureRun.js';
@@ -39,6 +39,19 @@ export async function plan(state) {
           mergedSlots[key] = value;
           (trace.stages.explicit_slots ||= {})[key] = value;
         }
+      }
+    }
+    // The slots the last reply asked for: a short answer ("3 po", "yung slim", "bukas") fills
+    // them by type when the classifier left them empty, so the agent does not ask again.
+    const asked = session.flow_state?.awaiting_slots;
+    if (!pendingDecision && Array.isArray(asked) && asked.length
+      && session.flow_state?.awaiting_intent === resolvedIntentRow?.name) {
+      const defs = normalizeSlotSchema(resolvedIntentRow.slot_schema).filter((d) => asked.includes(d.name) && !hasValue(mergedSlots[d.name]));
+      for (const [key, value] of Object.entries(awaitedSlotAnswers(userText, defs))) {
+        const ok = validateSlotValue(defs.find((d) => d.name === key), value);
+        if (!ok.ok) continue;
+        mergedSlots[key] = ok.value;
+        (trace.stages.awaited_slots ||= {})[key] = ok.value;
       }
     }
     // The classifier's "missing" list was made before the slots above were merged: a slot the
@@ -233,11 +246,21 @@ export async function plan(state) {
           .catch((e) => L.warn?.('learning.proposal_failed', { error: e?.message }));
       }
     }
-    if (injection || offScope || state.bareAnswer) {
+    if (injection || offScope || state.bareAnswer || state.closing) {
       cls.action = 'respond';
       cls.toolName = null;
       cls.toolArgs = {};
-      cls.reason = injection ? 'prompt_injection_deflection' : offScope ? 'off_scope_deflection' : 'bare_answer_nothing_pending';
+      cls.missingSlots = [];
+      cls.reason = injection ? 'prompt_injection_deflection' : offScope ? 'off_scope_deflection'
+        : state.closing ? 'customer_closing' : 'bare_answer_nothing_pending';
+    }
+    // Closing mid-question: the details of the request they walked away from are dropped, so
+    // the next conversation starts clean. Who the customer is stays.
+    if (state.closing && state.trace.closing?.awaiting_before) {
+      const left = intentsByName.get(state.turnBefore?.current_intent) || null;
+      for (const k of declinedSlots(left, {})) delete mergedSlots[k];
+      session.slots = mergedSlots;
+      state.trace.closing.dropped = declinedSlots(left, {});
     }
     if ((injection || offScope || state.bareAnswer || lowConfidence || strictFallback) && !pendingDecision) {
       const recoveryIntent = intentsByName.get('fallback')
