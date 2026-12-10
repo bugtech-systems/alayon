@@ -11,7 +11,10 @@ services:
     profiles: ["local-db"]
 
   api:
-    depends_on: !reset {}
+    # Wait for Redis only; the database is the POS one, outside this project.
+    depends_on: !override
+      redis:
+        condition: service_healthy
     networks: [default, pos]
 
 networks:
