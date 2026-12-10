@@ -7,12 +7,14 @@ import { Router } from 'express';
 import { startStream, withProgress } from '../runtime/progress.js';
 import { z } from 'zod';
 import { q, one, newId, nowMs } from '../db.js';
-import { annotateTurn } from '../turns/turnRecord.js';
 import { runTurn } from '../langchain/turn.js';
 import { rerunnableTurn, rewindTurn } from '../langchain/rewind.js';
 import { recordProposal } from '../learning/proposals.js';
 import { sanitizePhoneNumber } from '../utils/helpers.js';
 import { log } from '../logger.js';
+import { annotateTurn, turnSqlFor, turnFacts, ratingOf } from '../turns/turnRecord.js';
+
+const S = turnSqlFor('ai_messages');
 
 export const chatViewRouter = Router();
 
@@ -35,8 +37,8 @@ const publicMessage = (m) => m && ({
   direction: m.direction,
   message: m.message,
   created_at: Number(m.created_at),
-  rating: m.meta?.feedback === 'up' || m.meta?.feedback === 'down' ? m.meta.feedback : null,
-  follow_up: m.direction === 'out' ? m.meta?.loop?.outcome ?? null : null,
+  rating: { good: 'up', bad: 'down' }[ratingOf(m.meta)] || null,
+  follow_up: m.direction === 'out' ? turnFacts(m.meta).outcome : null,
 });
 
 chatViewRouter.get('/chat-view/session/:id/details', wrap(async (req, res) => {
@@ -111,7 +113,7 @@ chatViewRouter.post('/chat-view/messages/:id/rate', wrap(async (req, res) => {
   const { rating } = parsed.data;
 
   const msg = await one(
-    `SELECT id, session_id, parent_id, direction, meta->'loop'->>'channel' AS channel
+    `SELECT id, session_id, parent_id, direction, ${S.channel} AS channel
        FROM ai_messages WHERE id = $1 AND deleted_at IS NULL`,
     [req.params.id],
   );
