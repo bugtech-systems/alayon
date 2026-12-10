@@ -1,6 +1,7 @@
 // src/routes/messages.js
 import { Router } from 'express';
 import { q, one, nowMs, newId } from '../db.js';
+import { annotateTurn } from '../turns/turnRecord.js';
 import { embed } from '../ollama.js';
 import { buildRagDocument, buildRagPrefix, EMBED_SCHEMA_VERSION } from '../langchain/retrieve.js';
 
@@ -135,13 +136,8 @@ messagesRouter.post('/messages/:id/promote', async (req, res, next) => {
       ],
     );
 
-    // Tag the message
-    const meta = parseJson(msg.meta) || {};
-    meta.promoted = { id: rowId, kind };
-    await q(
-      `UPDATE ai_messages SET meta=$1::jsonb, updated_at=$2 WHERE id=$3`,
-      [JSON.stringify(meta), ts, msg.id],
-    );
+    // Tag the Turn as promoted into memory.
+    await annotateTurn(msg.id, { promoted: { id: rowId, kind } }, { updatedAt: ts });
 
     res.status(201).json({ id: rowId, kind, scope, intent });
   } catch (e) { next(e); }
@@ -213,8 +209,3 @@ messagesRouter.post('/playground/messages/:id/edit', async (req, res) => {
   return res.json({ ok: true, id: revisionId, revision_id: revisionId });
 });
 
-function parseJson(v) {
-  if (!v) return {};
-  if (typeof v === 'object') return v;
-  try { return JSON.parse(v); } catch { return {}; }
-}

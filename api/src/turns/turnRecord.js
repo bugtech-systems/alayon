@@ -45,7 +45,7 @@ export function turnMeta({ traceId = null, mode = 'langchain_agent', analysis, c
 
 const ANNOTATIONS = {
   rating: ({ value, at }) => ({ feedback: value, feedback_at: at }),
-  superseded: ({ by, reason }) => ({ superseded_by: by, superseded_reason: reason }),
+  superseded: ({ by, reason }) => (by ? { superseded_by: by, superseded_reason: reason } : {}),
   rerun: ({ of, fromIntent }) => ({ rerun_of: of, rerun_from_intent: fromIntent }),
   alternatives: (list) => ({ alternatives: list }),
   pickedAlternative: (id) => ({ picked_alternative: id }),
@@ -104,7 +104,7 @@ export const turnSql = Object.freeze({
              WHEN 'up' THEN 'good' WHEN 'like' THEN 'good' WHEN 'good' THEN 'good'
              WHEN 'down' THEN 'bad' WHEN 'dislike' THEN 'bad' WHEN 'bad' THEN 'bad'
              WHEN 'correction' THEN 'correction' END)`,
-  superseded: `(m.meta->'superseded_by') IS NOT NULL`,
+  superseded: `COALESCE(m.meta->>'superseded_by', '') <> ''`,
 });
 
 const DAY = 86_400_000;

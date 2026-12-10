@@ -207,3 +207,22 @@ test('a Turn is served as Studio shows it', { skip }, async () => {
   assert.equal(old.counted, true);
   assert.deepEqual(old.stages, []);
 });
+
+test('what happens to a sent Turn is recorded on it, and a Rating reaches the reports', { skip }, async () => {
+  const { annotateTurn } = await import('../src/turns/turnRecord.js');
+  await db.withTenant(T, async () => {
+    await annotateTurn('tr_sms', { rating: { value: 'up', at: RULES_FROM + 50_000 } }, { updatedAt: RULES_FROM + 50_000 });
+    // A rerun that produced no reply supersedes nothing.
+    await annotateTurn('tr_chat', { superseded: { by: null, reason: 'rerun_intent' }, alternatives: [{ id: 'a1', text: 'Hi po' }] });
+    await annotateTurn('tr_chat', { pickedAlternative: 'a1' });
+  });
+  await assert.rejects(annotateTurn('tr_sms', { colour: 'red' }), /unknown annotation colour/);
+  const { rows: [m] } = await admin.query(`SELECT meta FROM ai_messages WHERE id = 'tr_chat'`);
+  assert.equal(m.meta.superseded_by, undefined);
+  assert.equal(m.meta.picked_alternative, 'a1');
+  assert.ok(m.meta.loop, 'the record written at send time stays');
+  const summary = await get(`/analytics/loop/summary?${rules}`);
+  assert.equal(summary.totals.rated_good, 1);
+  assert.equal(summary.totals.turns, 5);
+  assert.equal((await get('/analytics/loop/turns/tr_sms/view')).turn.rating, 'good');
+});

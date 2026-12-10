@@ -3,6 +3,7 @@ import { startStream, withProgress } from '../runtime/progress.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, nowMs, newId } from '../db.js';
+import { annotateTurn } from '../turns/turnRecord.js';
 // import { runAgentChat } from '../langchain/langchainAgent.js';
 import { log } from '../logger.js';
 import { embed } from '../ollama.js';
@@ -279,12 +280,8 @@ playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => 
       returnTrace: true,
     });
     const newId = result.outbound?.id || null;
-    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('superseded_by', $2::text, 'superseded_reason', 'rerun_intent') WHERE id = $1`,
-      [out.id, newId]).catch(() => {});
-    if (newId) {
-      await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('rerun_of', $2::text, 'rerun_from_intent', $3::text) WHERE id = $1`,
-        [newId, out.id, fromIntent]).catch(() => {});
-    }
+    await annotateTurn(out.id, { superseded: { by: newId, reason: 'rerun_intent' } }).catch(() => {});
+    if (newId) await annotateTurn(newId, { rerun: { of: out.id, fromIntent } }).catch(() => {});
     if (suggestion && result.reply) {
       // The re-run's reply is the reply to learn for that intent.
       await q(`UPDATE ai_training_suggestions SET response_text = $2 WHERE id = $1 AND status = 'pending'`, [suggestion.id, result.reply]).catch(() => {});
@@ -326,8 +323,7 @@ playgroundRouter.post('/playground/turns/:messageId/alternatives', async (req, r
       alternatives.push({ id: `${msg.id}:${style.id}`, ...alt });
     }
     const all = [{ id: `${msg.id}:original`, style: 'original', label: 'Original', text: msg.message, ms: null, flags: [] }, ...alternatives];
-    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('alternatives', $2::jsonb) WHERE id = $1`,
-      [msg.id, JSON.stringify(all)]);
+    await annotateTurn(msg.id, { alternatives: all });
     res.json({ ok: true, message_id: msg.id, alternatives: all });
   } catch (e) {
     log.error('[playground.alternatives]', e.message);
@@ -362,7 +358,7 @@ playgroundRouter.post('/playground/turns/:messageId/pick', async (req, res) => {
       note: `Picked: ${picked.label || picked.style}`, by: who(req),
     });
     if (row?.error) return res.status(400).json({ ok: false, error: row.error });
-    await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('picked_alternative', $2::text) WHERE id = $1`, [msg.id, altId]).catch(() => {});
+    await annotateTurn(msg.id, { pickedAlternative: altId }).catch(() => {});
     res.status(201).json({ ok: true, suggestion: row });
   } catch (e) {
     log.error('[playground.pick]', e.message);

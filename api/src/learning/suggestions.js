@@ -15,6 +15,7 @@
 //                     and lowers the quality of the knowledge it used when it was corrected
 // and returns what changed, so the reviewer sees the effect.
 import { q, one, newId, nowMs, currentTenant } from '../db.js';
+import { annotateTurn } from '../turns/turnRecord.js';
 import { createMemory } from '../memory/store.js';
 import { learnedSnapshot, learnedDiff, memoryOfMessage } from '../memory/usage.js';
 import { invalidateTenant } from '../runtime/cache.js';
@@ -119,8 +120,7 @@ async function rateOriginal(s, rating, by) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$7)
      ON CONFLICT (tenant_id, message_id) DO UPDATE SET feedback = EXCLUDED.feedback, updated_at = EXCLUDED.updated_at`,
     [newId('fbk'), s.message_id, s.session_id, rating, `suggestion ${s.id}`, by, t]);
-  await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint) WHERE id = $3`,
-    [rating, t, s.message_id]).catch(() => {});
+  await annotateTurn(s.message_id, { rating: { value: rating, at: t } }).catch(() => {});
 }
 
 const LANG = { tagalog: 'tagalog', english: 'english', taglish: 'taglish' };

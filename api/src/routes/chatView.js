@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { startStream, withProgress } from '../runtime/progress.js';
 import { z } from 'zod';
 import { q, one, newId, nowMs } from '../db.js';
+import { annotateTurn } from '../turns/turnRecord.js';
 import { runTurn } from '../langchain/turn.js';
 import { rerunnableTurn, rewindTurn } from '../langchain/rewind.js';
 import { recordProposal } from '../learning/proposals.js';
@@ -134,11 +135,7 @@ chatViewRouter.post('/chat-view/messages/:id/rate', wrap(async (req, res) => {
       proposalId = await recordProposal({ utterance: inbound.message, sessionId: msg.session_id, messageId: msg.parent_id, source: 'chat_rating' });
     }
   }
-  await q(
-    `UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2
-      WHERE id = $3`,
-    [rating, t, msg.id],
-  ).catch(() => {});
+  await annotateTurn(msg.id, { rating: { value: rating, at: t } }, { updatedAt: t }).catch(() => {});
 
   res.json({ ok: true, rating, sent_to_review: Boolean(proposalId) });
 }));

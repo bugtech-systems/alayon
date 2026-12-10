@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, newId, nowMs, tx, currentTenant } from '../db.js';
+import { annotateTurn } from '../turns/turnRecord.js';
 import { listProposals, getProposal, rejectProposal, recordProposal } from '../learning/proposals.js';
 import { approveProposal, rollbackIntent, listVersions } from '../learning/activate.js';
 import { clusterProposals } from '../learning/cluster.js';
@@ -297,9 +298,8 @@ learningRouter.post('/messages/:id/feedback', wrap(async (req, res) => {
     const sg = await suggest({ kind: 'reply_correction', messageId: msg.id, intent: body.corrected_intent || undefined, responseText: body.corrected_reply, note: body.note || null, by: who(req) }).catch(() => null);
     if (sg?.id) suggestions.push(sg.id);
   }
-  // Mirror onto the message so lists and analytics that read meta.feedback stay in step.
-  await q(`UPDATE ai_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', $1::text, 'feedback_at', $2::bigint), updated_at = $2 WHERE id = $3`,
-    [body.feedback, t, msg.id]).catch(() => {});
+  // The Rating is part of the Turn record, so reports and lists see it.
+  await annotateTurn(msg.id, { rating: { value: body.feedback, at: t } }, { updatedAt: t }).catch(() => {});
   const after = before ? await learnedSnapshot(msg.id).catch(() => null) : null;
   res.status(201).json({ ok: true, id: row.id, proposal_id: proposalId, suggestion_ids: suggestions, learned: before && after ? learnedDiff(before, after) : [],
     annotation: { corrected_intent: row.corrected_intent, corrected_reply: row.corrected_reply, note: row.note } });
