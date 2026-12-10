@@ -1,4 +1,5 @@
 'use strict';
+import { profileFromSettings } from './agentProfile.js';
 
 /*
  * ai_settings is user-editable and older installations contain a mixture of
@@ -19,6 +20,8 @@ export function normalizeRuntimeSettings(raw = {}, rootConfig = {}) {
   const classifyModel = first(source.classify_model, metadata.classify_model,
     source.fallback_model_id, metadata.fallback_model_id,
     rootConfig.classifyModel, defaultModel);
+  // Unset: the classifier extracts slots itself (Studio v2 §8, Extract falls back to Classify).
+  const extractModel = first(source.extract_model, metadata.extract_model) || null;
   const composeModel = first(source.compose_model, metadata.compose_model,
     defaultModel, rootConfig.composeModel, rootConfig.chatModel);
   const fallbackModel = first(source.fallback_model_id, metadata.fallback_model_id,
@@ -32,6 +35,8 @@ export function normalizeRuntimeSettings(raw = {}, rootConfig = {}) {
     defaultModel,
     classify_model: classifyModel,
     classifyModel,
+    extract_model: extractModel,
+    extractModel,
     compose_model: composeModel,
     composeModel,
     fallback_model_id: fallbackModel,
@@ -54,6 +59,11 @@ export function normalizeRuntimeSettings(raw = {}, rootConfig = {}) {
     response_style: source.response_style || 'taglish',
     fallback_message: source.fallback_message ||
       'Sorry, I\'m not sure how to help with that. Let me connect you with a human.',
+    // The agent profile (§9): persona for the reply prompt and what to do when unsure.
+    profile: profileFromSettings(source).profile,
+    when_unsure: profileFromSettings(source).profile.when_unsure,
+    agent_model: first(source.agent_model, metadata.agent_model) || null,
+    agentModel: first(source.agent_model, metadata.agent_model) || null,
     slots: Array.isArray(source.slots) ? source.slots : [],
     kinds: Array.isArray(source.kinds) ? source.kinds : [],
   };

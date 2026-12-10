@@ -186,6 +186,10 @@ export function procedureRecord(p, steps = []) {
     preconditions: Array.isArray(p.preconditions) ? p.preconditions : [],
     steps: steps.map((s) => ({
       no: Number(s.step_no),
+      action: s.action || null,
+      slot: s.slot || null,
+      when: s.when_expr || null,
+      goto: s.goto_step ?? null,
       instruction: s.instruction || s.description || '',
       tool: s.tool_name || null,
       args_map: s.args_map && typeof s.args_map === 'object' ? s.args_map : {},
@@ -194,6 +198,7 @@ export function procedureRecord(p, steps = []) {
       on_failure: s.next_on_failure ?? null,
       next_intent: s.next_intent || null,
     })),
+    learned_as: p.learned_as || null,
     created_by: p.created_by || null,
     created_at: Number(p.created_at), updated_at: Number(p.updated_at),
   };
@@ -204,10 +209,11 @@ async function saveSteps(c, procedureId, steps) {
   for (const [i, s] of steps.entries()) {
     await c.query(
       `INSERT INTO ai_procedure_steps (id, procedure_id, step_no, description, instruction, tool_name, args_map, prerequisites,
-                                       next_on_success, next_on_failure, next_intent, created_at)
-       VALUES ($1,$2,$3,$4,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11)`,
+                                       next_on_success, next_on_failure, next_intent, created_at, action, slot, when_expr, goto_step)
+       VALUES ($1,$2,$3,$4,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [newId('pst'), procedureId, i + 1, s.instruction, s.tool || null, JSON.stringify(s.args_map || {}),
-        JSON.stringify(s.requires || []), s.on_success ?? null, s.on_failure ?? null, s.next_intent || null, nowMs()]);
+        JSON.stringify(s.requires || []), s.on_success ?? null, s.on_failure ?? null, s.next_intent || null, nowMs(),
+        s.action || null, s.slot || null, s.when || null, s.goto ?? null]);
   }
 }
 
@@ -238,16 +244,16 @@ export async function activeProcedure(intent) {
 }
 
 /** Create a draft (a new version of the intent's procedure). */
-export async function createProcedure(rec, { by = null, provenance = { source: 'studio' } } = {}) {
+export async function createProcedure(rec, { by = null, provenance = { source: 'studio' }, learnedAs = null } = {}) {
   const id = newId('proc');
   const t = nowMs();
   await tx(async (c) => {
     const v = (await c.query(`SELECT COALESCE(max(version),0)+1 AS v FROM ai_procedures WHERE intent_name = $1`, [rec.intent])).rows[0].v;
     await c.query(
-      `INSERT INTO ai_procedures (id, intent_name, version, status, goal, preconditions, backbone, created_by, provenance, created_at, updated_at)
-       VALUES ($1,$2,$3,'draft',$4,$5::jsonb,$6::jsonb,$7,$8::jsonb,$9,$9)`,
+      `INSERT INTO ai_procedures (id, intent_name, version, status, goal, preconditions, backbone, created_by, provenance, created_at, updated_at, learned_as)
+       VALUES ($1,$2,$3,'draft',$4,$5::jsonb,$6::jsonb,$7,$8::jsonb,$9,$9,$10)`,
       [id, rec.intent, v, rec.goal, JSON.stringify(rec.preconditions || []),
-        JSON.stringify(rec.steps.map((s, i) => ({ milestone: i + 1, description: s.instruction }))), by, JSON.stringify(provenance), t]);
+        JSON.stringify(rec.steps.map((s, i) => ({ milestone: i + 1, description: s.instruction }))), by, JSON.stringify(provenance), t, learnedAs]);
     await saveSteps(c, id, rec.steps);
   });
   return getProcedure(id);

@@ -3,12 +3,10 @@
 // intents, training and settings; these routes look across the stores the caller belongs to.
 //
 //   GET  /api/stores/overview   per store: agent on/off, train mode, intents, training rows,
-//                               last 7 days of turns (fallback rate, p50 latency, guards),
-//                               last scenario run
+//                               last 7 days of turns (fallback rate, p50 latency, guards)
 //   POST /api/stores/copy       { from_tenant, to_tenant, intents?: [names] | 'all', training?: boolean }
 //                               copy intents (by name, as new versions) and approved training
-//                               examples from one store to another; owner/manager in both;
-//                               scenarios: true also copies store scenarios and personas
+//                               examples from one store to another; owner/manager in both
 //   GET  /api/stores/templates  saved business-type templates (tpl_<business type>)
 //   POST /api/stores/templates  { from_tenant, replace? } save a store's setup as the template
 //                               new stores of its business type start from; owner/manager
@@ -34,7 +32,7 @@ storesRouter.get('/stores/overview', async (req, res, next) => {
       const t = tenants.find((x) => x.tenant_id === m.tenant_id) || { tenant_id: m.tenant_id, name: m.tenant_id };
       // eslint-disable-next-line no-await-in-loop
       const stats = await withTenant(m.tenant_id, async () => {
-        const [settings, intents, training, turns, run] = await Promise.all([
+        const [settings, intents, training, turns] = await Promise.all([
           one(`SELECT enabled, auto_respond, train_mode FROM ai_settings WHERE tenant_id = app_tenant() AND deleted_at IS NULL LIMIT 1`),
           one(`SELECT count(*) FILTER (WHERE is_active)::int AS active, count(*)::int AS total FROM ai_intents WHERE deleted_at IS NULL`),
           one(`SELECT count(*) FILTER (WHERE is_active)::int AS active, count(*) FILTER (WHERE kind = 'promoted' AND is_active)::int AS promoted
@@ -45,9 +43,8 @@ storesRouter.get('/stores/overview', async (req, res, next) => {
                       percentile_cont(0.5) WITHIN GROUP (ORDER BY (meta->'loop'->'timings'->>'total')::numeric) AS p50_ms
                  FROM ai_messages WHERE deleted_at IS NULL AND direction = 'out' AND created_at >= $1
                   AND COALESCE(meta->'loop'->>'channel', '') <> 'eval'`, [since]),
-          one(`SELECT id, status, summary, started_at FROM ai_eval_runs WHERE kind = 'scenarios' ORDER BY created_at DESC LIMIT 1`),
         ]);
-        return { settings, intents, training, turns, run };
+        return { settings, intents, training, turns };
       });
       stores.push({
         tenant_id: m.tenant_id,
@@ -70,10 +67,6 @@ storesRouter.get('/stores/overview', async (req, res, next) => {
           p50_ms: stats.turns?.p50_ms == null ? null : Math.round(Number(stats.turns.p50_ms)),
           fallback_rate: stats.turns?.turns ? Math.round((1000 * stats.turns.fallback) / stats.turns.turns) / 10 : null,
         },
-        last_scenario_run: stats.run ? {
-          id: stats.run.id, status: stats.run.status, started_at: Number(stats.run.started_at),
-          pass_rate: stats.run.summary?.pass_rate ?? null, hard_rate: stats.run.summary?.hard_checks?.rate ?? null,
-        } : null,
       });
     }
     res.json({ ok: true, stores });
@@ -85,8 +78,6 @@ const CopyBody = z.object({
   to_tenant: z.string().regex(/^[a-z0-9_-]{3,64}$/),
   intents: z.union([z.literal('all'), z.array(z.string().min(1)).max(200)]).optional(),
   training: z.boolean().optional(),
-  /** Also copy the store's own scenarios and personas (skipping titles/labels the target already has). */
-  scenarios: z.boolean().optional(),
 });
 
 const INTENT_COPY_COLUMNS = ['scope', 'description', 'priority', 'model_name', 'system_prompt', 'response_template', 'temperature',
@@ -106,7 +97,7 @@ storesRouter.post('/stores/copy', async (req, res, next) => {
     }
 
     const client = await pool.connect();
-    const summary = { intents_created: 0, intents_updated: 0, training_added: 0, training_skipped: 0, scenarios_added: 0, personas_added: 0 };
+    const summary = { intents_created: 0, intents_updated: 0, training_added: 0, training_skipped: 0 };
     try {
       await client.query('BEGIN');
       const as = (t) => client.query(`SELECT set_config('app.tenant_id', $1, true)`, [t]);
@@ -169,37 +160,6 @@ storesRouter.post('/stores/copy', async (req, res, next) => {
           // eslint-disable-next-line no-await-in-loop
           await client.query(`INSERT INTO ai_training (${names.join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})`, vals);
           summary.training_added += 1;
-        }
-      }
-      if (body.scenarios) {
-        await as(body.from_tenant);
-        const personas = (await client.query(`SELECT * FROM ai_personas WHERE deleted_at IS NULL`)).rows;
-        const scenarios = (await client.query(`SELECT * FROM ai_scenarios WHERE deleted_at IS NULL`)).rows;
-        await as(body.to_tenant);
-        // Persona ids differ per store: map the source ids to the target's.
-        const personaIds = new Map();
-        for (const p of personas) {
-          // eslint-disable-next-line no-await-in-loop
-          const have = (await client.query(`SELECT id FROM ai_personas WHERE label = $1 AND deleted_at IS NULL LIMIT 1`, [p.label])).rows[0];
-          if (have) { personaIds.set(p.id, have.id); continue; }
-          const pid = `per_${now.toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
-          // eslint-disable-next-line no-await-in-loop
-          await client.query(`INSERT INTO ai_personas (id, tenant_id, label, contact_number, answers, note, created_by, created_at, updated_at)
-                              VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$8)`,
-          [pid, body.to_tenant, p.label, p.contact_number, JSON.stringify(p.answers || {}), p.note, req.user.id, now]);
-          personaIds.set(p.id, pid);
-          summary.personas_added += 1;
-        }
-        for (const sc of scenarios) {
-          // eslint-disable-next-line no-await-in-loop
-          const have = (await client.query(`SELECT 1 FROM ai_scenarios WHERE title = $1 AND deleted_at IS NULL LIMIT 1`, [sc.title])).rows[0];
-          if (have) continue;
-          // eslint-disable-next-line no-await-in-loop
-          await client.query(`INSERT INTO ai_scenarios (id, tenant_id, title, category, description, persona_id, turns, goal, modes, template_id, created_by, created_at, updated_at)
-                              VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::text[],$10,$11,$12,$12)`,
-          [`scn_${now.toString(36)}_${crypto.randomBytes(5).toString('hex')}`, body.to_tenant, sc.title, sc.category, sc.description,
-            sc.persona_id ? personaIds.get(sc.persona_id) || null : null, JSON.stringify(sc.turns), JSON.stringify(sc.goal), sc.modes, sc.template_id, req.user.id, now]);
-          summary.scenarios_added += 1;
         }
       }
       await client.query('COMMIT');

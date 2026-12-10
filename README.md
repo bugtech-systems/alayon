@@ -5,7 +5,7 @@ The customer assistant for Alayon water-refill stores, and the studio used to tr
 | Folder | What it is |
 |---|---|
 | [`api/`](api) | AI API (Express, Postgres + pgvector, Ollama). Classifies Tagalog, Taglish, Hiligaynon and English messages, runs POS tools behind a confirmation guard, and learns from feedback. |
-| [`web/`](web) | Sandbox and custom prompt simulator (port 3100), plus [Agent Studio](web/studio) (Next.js, port 3101) with POS sign-in, chat, memory, scenarios, and reports. |
+| [`web/`](web) | Sandbox and custom prompt simulator (port 3100), plus [Agent Studio](web/studio) (Next.js, port 3101) with POS sign-in, chat, memory, review (with simulation), and reports. |
 | [`docs/`](docs) | How it works and how to run it. |
 
 ## Run it

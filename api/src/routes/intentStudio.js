@@ -5,12 +5,10 @@
 //   POST /learning/intents/:name/versions/:id/restore   put an intent back to any saved version (owners, managers)
 // The intent shape and its checks live in intents/draft.js.
 import { Router } from 'express';
-import { config } from '../config.js';
 import { q, one } from '../db.js';
-import { generate } from '../ollama.js';
 import { listToolSpecs } from '../tools/index.js';
-import { resolveModels } from '../langchain/models.js';
 import { checkIntent, draftIntentFromProposal } from '../intents/draft.js';
+import { draftModel } from '../learning/draftModel.js';
 import { restoreVersion } from '../learning/activate.js';
 
 export const intentStudioRouter = Router();
@@ -33,17 +31,8 @@ async function storeIntents() {
   return q(`SELECT name, scope, description FROM ai_intents WHERE deleted_at IS NULL ORDER BY name`);
 }
 
-/* The model call, swappable in tests. */
-let draftLlm = async ({ system, prompt }) => {
-  // The store's compose model; a store without registered models uses its default model,
-  // then the server's compose model (an empty name makes Ollama answer 404).
-  const settings = await one(`SELECT * FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`).catch(() => null);
-  const { compose } = await resolveModels({ settings: settings || {} });
-  const model = compose?.model_name || settings?.default_model || config.composeModel || config.ollama.chatModel;
-  const out = await generate({ model, system, prompt, temperature: 0.2, format: 'json', options: { num_predict: 1800 } });
-  return { text: out.text, model };
-};
-export function setDraftLlm(fn) { draftLlm = fn; }
+/* The model call lives in learning/draftModel.js, shared with Training turns. */
+export { setDraftLlm } from '../learning/draftModel.js';
 
 intentStudioRouter.post('/intents/check', wrap(async (req, res) => {
   const { editing = null, ...draft } = req.body || {};
@@ -64,7 +53,7 @@ intentStudioRouter.post('/learning/proposals/:id/draft', wrap(async (req, res) =
     : [{ utterance: p.utterance }];
   const utterances = [...new Set(cluster.map((r) => String(r.utterance || '').trim()).filter(Boolean))];
   const out = await draftIntentFromProposal({
-    utterances, suggestedName: p.suggested_name, tools: intentTools(), intents: await storeIntents(), llm: draftLlm,
+    utterances, suggestedName: p.suggested_name, tools: intentTools(), intents: await storeIntents(), llm: draftModel,
   });
   // Keep the draft on the proposal so the review screen reopens it without another model call.
   const saved = { draft: out.draft, checks: out.checks, model: out.model, drafted_by: out.drafted_by, by: who(req), at: Date.now() };

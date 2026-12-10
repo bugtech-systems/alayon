@@ -196,9 +196,10 @@ export async function retrieveContext({
   }
 
   /* ── Rerank each kind independently so one kind cannot crowd out another. */
-  const rerankedPromoted = rankContextRows(promoted, transitionFrom);
-  const rerankedKnowledge = rankContextRows(knowledge, transitionFrom);
-  const weights = await exampleFeedbackWeights(examples.map(({ id }) => id));
+  // Ratings of the replies each row shaped move it up or down within its own kind.
+  const weights = await memoryFeedbackWeights([...promoted, ...knowledge, ...examples].map(({ id }) => id));
+  const rerankedPromoted = rankContextRows(promoted, transitionFrom, weights);
+  const rerankedKnowledge = rankContextRows(knowledge, transitionFrom, weights);
   const rerankedExamples = rerankByIntentChain(examples, {
     currentIntent: transitionFrom,
   }).map((row) => ({
@@ -635,32 +636,41 @@ function shapeRow(r, transitionFrom) {
   };
 }
 
-export async function exampleFeedbackWeights(ids) {
+/**
+ * Retrieval weight per memory row from the ratings of the replies it shaped (last 90 days):
+ * examples, phrasings (promoted rows) and facts (knowledge) alike, 0.8 to 1.2.
+ */
+export async function memoryFeedbackWeights(ids) {
   if (!ids.length) return new Map();
   const rows = await q(
     `SELECT candidate.id, count(*) FILTER (WHERE f.feedback = 'up')::int AS good,
             count(*) FILTER (WHERE f.feedback IN ('down', 'correction'))::int AS bad
        FROM ai_message_feedback f
        JOIN ai_messages m ON m.id = f.message_id AND m.tenant_id = f.tenant_id
-       JOIN unnest($1::text[]) candidate(id) ON (m.meta #> '{loop,memory,examples}') ? candidate.id
+       JOIN unnest($1::text[]) candidate(id)
+         ON (m.meta #> '{loop,memory,examples}') ? candidate.id
+         OR (m.meta #> '{loop,memory,phrasings}') ? candidate.id
+         OR (m.meta #> '{loop,memory,facts}') ? candidate.id
       WHERE m.deleted_at IS NULL AND f.updated_at >= $2
       GROUP BY candidate.id`,
     [[...new Set(ids)], Date.now() - 90 * 86_400_000],
   );
   return new Map(rows.map(({ id, good, bad }) => [id, feedbackWeight(good, bad)]));
 }
+export const exampleFeedbackWeights = memoryFeedbackWeights;
 
-function rankContextRows(rows, transitionFrom) {
+export function rankContextRows(rows, transitionFrom, weights = new Map()) {
   return [...rows]
     .map((row) => {
       const vectorScore = Number(row.score) || 0;
       const quality = Math.max(0, Math.min(1, Number(row.quality ?? 1)));
       const chainMatch = Boolean(row.chain_match);
-      // Keep similarity dominant. Quality and transition matching are small,
-      // deterministic tie-breakers, not substitutes for semantic relevance.
+      // Keep similarity dominant. Quality, ratings and transition matching are small,
+      // deterministic tie-breakers, not substitutes for semantic relevance; thresholds
+      // read vector_score, so a well-rated row is ranked higher but never let through.
       const composite = Math.min(
         1,
-        vectorScore * (0.85 + quality * 0.15) * (chainMatch ? 1.12 : 1),
+        vectorScore * (0.85 + quality * 0.15) * (chainMatch ? 1.12 : 1) * (weights.get(row.id) ?? 1),
       );
       return {
         ...row,

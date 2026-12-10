@@ -42,6 +42,7 @@ export async function classifyTurn({
   allIntents = [],
   modelRow = null,  // pre-resolved ai_models row
   runtimeIntent = null, // selected intent used for its intent-specific classify model/prompt
+  contextLines = [], // recent intents and earlier tool results (turnContext.classifierContextLines)
 }) {
   const model       = modelRow?.model_name || modelRow?.name || settings?.classifyModel || settings?.model || 'qwen2.5:7b-instruct';
   const temperature = clampNum(
@@ -94,6 +95,7 @@ export async function classifyTurn({
   const missingSlots = missingRequiredSlots(activeIntent, session.slots);
   
   const payload = buildPayload({
+    contextLines,
     userText, session, allowedNames, entryName, flowMode,
     examples: fewShots, hints, tools: scoped.tools, customerSnapshot,
     currentIntent: activeIntent, allowedIntents, missingSlots, slotSchema,
@@ -448,13 +450,14 @@ function buildPayload({
   userText, session, allowedNames, entryName, flowMode,
   examples, hints, tools, customerSnapshot,
   currentIntent, allowedIntents, missingSlots, slotSchema, nextIntentCandidates,
-  requiresConfirmation, ambiguityGap,
+  requiresConfirmation, ambiguityGap, contextLines = [],
 }) {
   const L = [];
   L.push(`USER: ${oneLine(userText) || '(empty)'}`);
 
   const sess = sessionLine(session);
   if (sess) L.push(`SESSION: ${sess}`);
+  if (contextLines?.length) L.push(...contextLines);
 
   L.push(`FLOW_MODE: ${flowMode}`);
   L.push(`AMBIGUITY_GAP: ${ambiguityGap}`);

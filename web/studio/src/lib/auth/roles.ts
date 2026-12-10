@@ -22,14 +22,13 @@ export type Capability =
   | 'models.override'  // Pick models per role for a Playground turn
   | 'memory.edit'      // Procedures, knowledge, examples
   | 'intents.edit'
-  | 'review.work'      // Work the review queue (not approve)
+  | 'review.work'      // Work the review queue and run simulations (not approve)
   | 'review.approve'   // Approve proposals, roll back, activate procedures
   | 'reports.view'
-  | 'scenarios.run'    // Start scripted scenario runs against the POS
   | 'system.manage';   // Models, tools, settings, Train Mode
 
 const EDITOR: Capability[] = [
-  'chat.view', 'chat.playground', 'session.edit', 'memory.edit', 'intents.edit', 'review.work', 'reports.view', 'scenarios.run',
+  'chat.view', 'chat.playground', 'session.edit', 'memory.edit', 'intents.edit', 'review.work', 'reports.view',
 ];
 
 export const CAPABILITIES: Record<StudioRole, ReadonlySet<Capability>> = {

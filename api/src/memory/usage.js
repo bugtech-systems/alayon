@@ -3,8 +3,8 @@
 //
 // Every outbound message keeps the ids of the memory that shaped it in
 // meta.loop.memory (memory/prompt.js memoryUsed). Feedback on those messages is
-// the learning signal: an example's retrieval weight moves with it
-// (langchain/retrieve.js exampleFeedbackWeights), and the Studio shows the counts
+// the learning signal: the retrieval weight of each example, phrasing and fact moves with
+// it (langchain/retrieve.js memoryFeedbackWeights), and the Studio shows the counts
 // on each memory row and, after a rating, "what the agent learned".
 
 import { q, one } from '../db.js';
@@ -19,7 +19,7 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 /**
  * Usage for memory ids within the window: { [id]: { used, good, bad, weight, last_used_at } }.
  * `used` counts replies whose meta.loop.memory names the id (facts, examples, phrasings or
- * the procedure). `weight` is the retrieval weight; only examples are reweighted today.
+ * the procedure). `weight` is the retrieval weight (procedures are not reweighted).
  */
 export async function memoryUsage(ids, { since = Date.now() - USAGE_WINDOW_MS } = {}) {
   const list = [...new Set((ids || []).filter((x) => typeof x === 'string' && x))].slice(0, 500);
@@ -104,8 +104,8 @@ export function learnedDiff(before, after) {
     const a = after.usage[i.id] || { good: 0, bad: 0, weight: 1, used: 0 };
     return {
       ...i, used: a.used ?? 0, good: a.good, bad: a.bad,
-      weight_before: i.store === 'example' ? b.weight : null,
-      weight_after: i.store === 'example' ? a.weight : null,
+      weight_before: i.store === 'procedure' ? null : b.weight,
+      weight_after: i.store === 'procedure' ? null : a.weight,
       changed: a.good !== b.good || a.bad !== b.bad,
     };
   });

@@ -129,9 +129,14 @@ test('a saved turn annotation survives rating changes and can be edited or clear
   const path = `/messages/${message.id}/feedback`;
   const { exampleFeedbackWeights } = await import('../src/langchain/retrieve.js');
   const exampleId = 'feedback_example_test';
+  const factId = 'feedback_fact_test';
+  const phrasingId = 'feedback_phrasing_test';
   await admin.query(
-    `UPDATE ai_messages SET meta = jsonb_set(meta, '{loop}', (meta->'loop') || jsonb_build_object('memory', jsonb_build_object('examples', jsonb_build_array($2::text)))) WHERE id = $1`,
-    [message.id, exampleId]);
+    `UPDATE ai_messages SET meta = jsonb_set(meta, '{loop}', (meta->'loop') || jsonb_build_object('memory', jsonb_build_object(
+       'examples', jsonb_build_array($2::text), 'facts', jsonb_build_array($3::text), 'phrasings', jsonb_build_array($4::text)))) WHERE id = $1`,
+    [message.id, exampleId, factId, phrasingId]);
+  // Facts and phrasings the reply used are reweighted by its rating, as examples are.
+  const weightsOf = () => inT(() => exampleFeedbackWeights([exampleId, factId, phrasingId]));
   const save = (body) => api(path, { method: 'POST', body });
   const read = async () => {
     const response = await api(path);
@@ -142,10 +147,11 @@ test('a saved turn annotation survives rating changes and can be edited or clear
   const annotation = { corrected_intent: 'schedule_delivery', corrected_reply: 'Which day works for you?', note: 'Ask for a date.' };
   assert.equal((await save({ feedback: 'correction', ...annotation })).status, 201);
   assert.deepEqual(await read(), { feedback: 'correction', ...annotation });
-  assert.ok((await inT(() => exampleFeedbackWeights([exampleId]))).get(exampleId) < 1);
+  for (const [id, w] of await weightsOf()) assert.ok(w < 1, `${id} ${w}`);
+  assert.equal((await weightsOf()).size, 3);
   assert.equal((await save({ feedback: 'up' })).status, 201);
   assert.deepEqual(await read(), { feedback: 'up', ...annotation });
-  assert.ok((await inT(() => exampleFeedbackWeights([exampleId]))).get(exampleId) > 1);
+  for (const [id, w] of await weightsOf()) assert.ok(w > 1, `${id} ${w}`);
   const metrics = await api('/metrics');
   assert.equal(metrics.status, 200);
   assert.equal((await metrics.json()).feedback.like, 1);

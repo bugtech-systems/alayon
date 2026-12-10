@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { healthRouter } from './health.js';
 import { modelsRouter } from './models.js';
+import { modelRolesRouter } from './modelRoles.js';
 import { chatRouter } from './chat.js';
 import { sessionsRouter } from './sessions.js';
 import { messagesRouter } from './messages.js';
@@ -15,8 +16,9 @@ import { customersRouter } from './customers.js';
 import { playgroundRouter } from './playground.js';
 import agentRouter from './agent.js';
 import { learningRouter } from './learning.js';
+import { reviewRouter } from './review.js';
 import { loopReportsRouter } from './loopReports.js';
-import { scenariosRouter } from './scenarios.js';
+import { simulateRouter } from './simulate.js';
 import { storesRouter } from './stores.js';
 import { chatViewRouter } from './chatView.js';
 import { memoryRouter } from './memory.js';
@@ -27,6 +29,8 @@ import { customToolsRouter } from './customTools.js';
 export const apiRouter = Router();
 
 apiRouter.use(healthRouter);
+// Before modelsRouter: its GET /models/:id would take /models/roles.
+apiRouter.use(modelRolesRouter);
 apiRouter.use(modelsRouter);
 apiRouter.use(chatRouter);
 apiRouter.use(sessionsRouter);
@@ -41,8 +45,9 @@ apiRouter.use(ragRouter);
 apiRouter.use(customersRouter);
 apiRouter.use(playgroundRouter);
 apiRouter.use(learningRouter);
+apiRouter.use(reviewRouter);
 apiRouter.use(loopReportsRouter);
-apiRouter.use(scenariosRouter);
+apiRouter.use(simulateRouter);
 apiRouter.use(storesRouter);
 apiRouter.use(chatViewRouter);
 apiRouter.use(memoryRouter);

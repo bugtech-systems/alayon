@@ -35,8 +35,8 @@ the CPU-offloaded 7B model loses most.
 ## Recommendation
 
 1. **Classify with `qwen2.5:3b-instruct`.** Try it first in the Playground (owners and
-   managers can set the classify model per turn), run the store's scenarios and the
-   Reports → Simulation set, and compare accuracy before switching the store's classify row
+   managers can set the classify model per turn), replay a few real conversations in
+   Review → Simulate, and compare accuracy before switching the store's classify row
    in Models and tools.
 2. **Keep one compose model** (`qwen2.5:7b-instruct`) for every role that writes to the
    customer, so Ollama never swaps between two 7B-class models in one turn. Each swap

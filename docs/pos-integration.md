@@ -111,7 +111,7 @@ Each POS store has its own AI tenant (`tenants.settings.pos_store_id`, id `pos_<
 
 - The **store switcher** under the logo (and `POST /api/auth/switch`) opens any store on the user's POS token.
 - The first time an owner or admin opens a store without an agent, it is **provisioned**: a tenant is created and the template tenant's settings, SMS templates, intents, active training and procedures are copied into it (`src/pos/tenants.js`). Cashiers cannot provision. Login never provisions on its own: it opens a store that already has an agent.
-- Store overview API (`GET /api/stores/overview`): per store, agent on/off, intents, training, 7-day turns, median latency, fallback rate and last scenario run. **Copy training** (`POST /api/stores/copy`) pushes intents (as new versions) and approved examples from the open store to another store you manage.
+- Store overview API (`GET /api/stores/overview`): per store, agent on/off, intents, training, 7-day turns, median latency and fallback rate. **Copy training** (`POST /api/stores/copy`) pushes intents (as new versions) and approved examples from the open store to another store you manage.
 - The POS client refuses to call the POS for a tenant with no store (`POS_STORE_UNMAPPED`, 409), and refuses a POS session that opened a different store than asked (`POS_STORE_MISMATCH`), so a tenant never reads another store's data.
 
 ## Online (storefront) orders
@@ -131,12 +131,6 @@ Every agent reply stores `meta.loop` on its outbound message (`src/langchain/loo
 
 The **Agent Loop** page reads these through `/api/analytics/loop/summary`, `/turns` (filters: channel, intent, stage, routed_by, guard, tool, failed tools, language mismatch, fatal, slow turns, session, text), `/turns/:id` and `/export.csv`.
 
-## Scenario runs (real-world POS tests)
+## Simulations (no POS writes)
 
-`data/scenarios/*.json` holds end-to-end conversations against the live POS: price and balance inquiries, agent-placed orders (confirm, decline, slot filling, status, cancel), storefront order status and cancel, and safety cases (discount injection, bare "yes"). Each scenario runs in a fresh session with train mode off. It checks every turn (intent, stage, tools, reply text, language, latency), then verifies the POS: order created with the right quantity and day, no order on decline, order cancelled. Afterwards it cancels anything it created.
-
-- Studio: **Scenarios** page (owner, manager, trainer). Runs in the background; download the Markdown report.
-- CLI: `npm run scenarios -- [--tenant <id>] [--ids a,b] [--category orders] [--label text]`. This writes `reports/scenarios/<run>.json` and `.md`.
-- Online-order scenarios are skipped when the store has no storefront or it is closed.
-
-Intent metadata `complete_into` (set on `order_start` → `order_create`) moves a turn straight to the order step once every slot is known and the customer has said they want to order. Confirm questions are built from the POS quote, not by the model. Replies to Filipino or Taglish messages are asked to stay in that language.
+The scripted live-POS scenario runs (`npm run scenarios`, the Studio Scenarios page) were removed in Studio v2. To check the agent, use Agent Studio › **Review › Simulate**: it replays a real conversation, or typed messages, in each AI mode on fresh sessions and marks turns whose intent changed. A simulation stops at the confirmation question, so it never writes to the POS. The scenario files in `data/scenarios` stay only as seed data for the offline sandbox. A test that places and cancels real POS orders now has to be run by hand in Chat.

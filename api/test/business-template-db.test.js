@@ -87,7 +87,7 @@ test('a saved template holds the store setup; saving again needs replace', { ski
   assert.deepEqual(list.business_types, [{ business_type: 'TPL_TEST_KIOSK', template_tenant: TPL }]);
 });
 
-test('a new store of that business type starts from its template', { skip }, async () => {
+test('a new store takes its template settings and starts with only the general assistant', { skip }, async () => {
   assert.equal(await tenants.businessTemplateFor('TPL_TEST_KIOSK'), TPL);
   assert.equal(await tenants.businessTemplateFor('NO_SUCH_TYPE'), null);
   const out = await tenants.provisionTenantForStore({ id: '22222222-2222-4222-8222-222222222222', slug: 'tpl-test-new', name: 'New kiosk', type: 'TPL_TEST_KIOSK' });
@@ -95,7 +95,7 @@ test('a new store of that business type starts from its template', { skip }, asy
   const t = (await admin.query(`SELECT settings FROM tenants WHERE id = $1`, [NEW])).rows[0];
   assert.equal(t.settings.template_tenant, TPL);
   const intents = (await admin.query(`SELECT name, description FROM ai_intents WHERE tenant_id = $1`, [NEW])).rows;
-  assert.deepEqual(intents, [{ name: 'kiosk_hours', description: 'Opening hours and holidays' }]);
+  assert.deepEqual(intents.map((i) => i.name), ['alayon_general_assistant'], 'no intents copied from the template');
   const settings = (await admin.query(`SELECT train_mode FROM ai_settings WHERE tenant_id = $1`, [NEW])).rows[0];
   assert.equal(settings.train_mode, 'guided');
 });

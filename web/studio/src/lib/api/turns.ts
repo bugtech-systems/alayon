@@ -81,7 +81,7 @@ export type LoopRecord = {
     candidates?: Candidate[] | null; forced?: boolean; ambiguous?: boolean | null;
   };
   retrieval?: { promoted?: number; knowledge?: number; examples?: number; top_promoted_score?: number | null; top_hint?: string | null };
-  models?: { classify?: string | null; compose?: string | null; compose_primary?: string | null };
+  models?: { classify?: string | null; extract?: string | null; agent?: string | null; compose?: string | null; compose_primary?: string | null };
   tools?: Array<{ tool: string | null; ok: boolean; write: boolean; error: string | null; code?: string | null; ms?: number | null }>;
   agent_iterations?: number | null;
   confirmation?: { required?: boolean; awaiting?: boolean; approved?: boolean; decision?: string | null; tool?: string | null };
@@ -93,6 +93,23 @@ export type LoopRecord = {
   memory?: { procedure?: { id: string; intent: string; version: number } | null; facts?: string[]; examples?: string[]; phrasings?: string[] } | null;
   /** Catalog price check on the reply; replaced means the price list was sent instead. */
   price_check?: { ok: boolean; wrong: number; replaced: boolean } | null;
+  /** The pipeline stages that ran, each with its time and a short outcome (api langchain/pipeline). */
+  pipeline?: PipelineRun[] | null;
+  /** What the turn did and found, after the guard's source check (api langchain/responsePlan.js). */
+  plan?: ResponsePlanRecord | null;
+};
+
+export type PipelineStageName = 'context' | 'understand' | 'plan' | 'clarify' | 'process' | 'respond' | 'guard' | 'next';
+export type PipelineRun = { stage: PipelineStageName | string; ms: number | null; outcome: Record<string, unknown> | null };
+export type PlanFact = { label: string; value: string; source?: string };
+export type ResponsePlanRecord = {
+  did: string[];
+  found: PlanFact[];
+  needs: string[] | null;
+  confirm: { action: string; summary: Record<string, string> } | null;
+  next: string[] | null;
+  dropped: Array<PlanFact & { reason: string }>;
+  templated: boolean;
 };
 
 /** One intent the agent considered for a turn, scored 0..1, with where the score came from. */
@@ -202,6 +219,27 @@ export type IntentOption = {
 
 export type ModelOption = { id: string; name: string; model_name: string; role: string; is_active: boolean };
 
+/** The session context a turn reads (api src/langchain/turnContext.js, Studio v2 §4.1). */
+export type SlotSource = 'customer' | 'system' | 'agent' | 'unknown';
+export type TurnContext = {
+  v: number;
+  session: { id: string | null; turn: number; mode: string | null; channel: string | null };
+  customer: { id: string | null; name: string | null } | null;
+  message: { text: string; language: string | null };
+  history: { recent: Array<{ role: string; text: string; intent: string | null }> };
+  slots: {
+    values: Array<{ name: string; value: unknown; source: SlotSource; turn: number | null; intent: string | null; at?: number }>;
+    log: Array<{ turn: number; slot: string; op: 'set' | 'changed' | 'cleared'; from: unknown; to: unknown; intent: string | null }>;
+  };
+  intents: {
+    current: { name: string; required: Array<{ name: string; type: string; required: boolean; label: string | null }>; filled: string[]; missing: string[] } | null;
+    recent: Array<{ turn: number; intent: string; extracted: Record<string, unknown>; missing: string[]; outcome: string | null; at: number }>;
+  };
+  tool_results: Array<{ turn: number; tool: string; args: Record<string, unknown>; ok: boolean; write: boolean; error: string | null; summary: string; data: unknown; at: number; fresh_until: number | null; stale: boolean }>;
+  awaiting: { kind: string; detail: unknown } | null;
+};
+export type ContextSource = 'redis' | 'memory' | 'postgres' | 'empty';
+
 export const playground = {
   turn: (body: { message: string; session_id?: string | null; contact_number?: string | null; overrides?: Overrides }, signal?: AbortSignal) =>
     api<PlaygroundTurn>('/playground/turn', { method: 'POST', body: { ...body, return_trace: true }, signal }),
@@ -213,6 +251,9 @@ export const playground = {
     api<{ session: SessionRow; messages: ApiMessage[] }>(`/playground/session/${encodeURIComponent(sessionId)}/context`),
   patchSession: (sessionId: string, patch: Partial<Pick<SessionRow, 'current_intent' | 'current_scope' | 'awaiting' | 'slots' | 'pending_action'>>) =>
     api<{ session: SessionRow }>(`/playground/session/${encodeURIComponent(sessionId)}`, { method: 'PATCH', body: patch }),
+  /** The context the session's next turn starts from. */
+  sessionContext: (sessionId: string) =>
+    api<{ ok: true; source: ContextSource; context: TurnContext }>(`/sessions/${encodeURIComponent(sessionId)}/context`),
   reset: (sessionId: string) => api(`/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST', body: {} }),
   feedback: (messageId: string, body: { feedback: 'up' | 'down' | 'correction'; corrected_intent?: string | null; corrected_reply?: string | null; note?: string | null }) =>
     api<{ ok: true; id: string; proposal_id: string | null; suggestion_ids?: string[]; learned?: LearnedItem[]; annotation: { corrected_intent: string | null; corrected_reply: string | null; note: string | null } }>(`/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'POST', body }),

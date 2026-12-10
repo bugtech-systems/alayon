@@ -18,7 +18,11 @@ export function mount(root) {
   let poll = null;
   const picked = new Set();
 
+  // The API's live scenario runs were removed; Agent Studio › Review › Simulate replaces them.
+  const LIVE_MOVED = 'Live scenario runs moved to Agent Studio (port 3101) › Review › Simulate, which replays real conversations in each mode without writing to the POS.';
+
   async function loadLiveScenarios() {
+    if (isLive()) { liveList = []; liveRun = null; renderLive(); return; }
     try {
       liveList = (await api('/scenarios')).scenarios || [];
       const last = await api('/scenarios/runs?limit=1').catch(() => null);
@@ -53,6 +57,8 @@ export function mount(root) {
   function renderLive() {
     clear(liveBox);
     if (!isLive()) return;
+    liveBox.append(h('h2', null, 'Live scenarios'), h('p', { class: 'small muted' }, LIVE_MOVED));
+    return;
     liveBox.append(h('div', null, h('h2', null, 'Live scenarios', h('span', { class: 'chip live', style: { marginLeft: '10px', verticalAlign: 'middle' } }, 'AI API + POS')),
       h('p', { class: 'small muted' }, 'Runs scripted conversations through the real agent and checks the replies against the POS. Scenarios marked “writes” create real orders, then cancel them. Each turn takes one to two minutes on a CPU model.')));
     if (!liveList) { liveBox.append(h('p', { class: 'muted' }, 'Loading scenarios…')); return; }

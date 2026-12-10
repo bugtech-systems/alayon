@@ -7,7 +7,7 @@ import { Settings2, PanelRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { useChatSession } from '@/lib/useChatSession';
-import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn, type SessionRow, type SlotDef } from '@/lib/api/turns';
+import { AI_MODES, playground, type AiMode, type ApiMessage, type Overrides, type PlaygroundTurn, type SessionRow, type SlotDef, type TurnContext } from '@/lib/api/turns';
 import { viewTurn, type TurnView } from '@/lib/pipeline';
 import { ApiError } from '@/lib/api/client';
 import { Bubble } from '@/components/chat/Bubble';
@@ -23,6 +23,7 @@ import { duration } from '@/lib/format';
 import { TurnFlow } from '@/components/playground/TurnFlow';
 import { LogsPanel } from '@/components/playground/LogsPanel';
 import { SessionPanel } from '@/components/playground/SessionPanel';
+import { ContextPanel } from '@/components/playground/ContextPanel';
 import { FeedbackBar, type Feedback } from '@/components/playground/FeedbackBar';
 import { cn } from '@/lib/cn';
 import { readPlaygroundOptions } from '@/lib/playgroundOptions';
@@ -43,7 +44,7 @@ type Turn = {
   promoted?: boolean;
 };
 
-type InspectorTab = 'pipeline' | 'flow' | 'logs' | 'session';
+type InspectorTab = 'pipeline' | 'flow' | 'context' | 'logs' | 'session';
 
 const QUICK_CONFIRM = [
   { label: 'Yes, go ahead', text: CONFIRM_REPLIES.yes },
@@ -357,12 +358,16 @@ export default function PlaygroundPage() {
           tabs={[
             { key: 'pipeline', label: 'Pipeline' },
             { key: 'flow', label: 'Flow' },
+            { key: 'context', label: 'Context' },
             { key: 'logs', label: 'Logs' },
-            { key: 'session', label: 'Session context' },
+            { key: 'session', label: 'Session' },
           ]}
         >
           {tab === 'session' ? (
             <SessionPanel sessionId={sessionId} canEdit={canEditSession} version={ctxVersion} />
+          ) : tab === 'context' ? (
+            <ContextPanel sessionId={sessionId} version={ctxVersion}
+              turnContext={((current?.result.trace as { context?: { input?: TurnContext } } | undefined)?.context?.input) ?? null} />
           ) : !current ? (
             <Empty title="No turn selected" description="Send a message, then click a reply to see its details." />
           ) : tab === 'pipeline' ? (

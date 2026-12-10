@@ -18,7 +18,10 @@ export function renderProcedure(proc) {
   if (proc.goal) head.push(`Goal: ${oneLine(proc.goal)}`);
   if (proc.preconditions?.length) head.push(`Before starting: ${proc.preconditions.map((p) => oneLine(p, 120)).join('; ')}`);
   const steps = proc.steps.map((s, i) => {
-    const bits = [`${s.no || i + 1}. ${oneLine(s.instruction)}`];
+    const kind = s.action === 'ask' && s.slot ? `[ask ${s.slot}] `
+      : s.action === 'branch' && s.when ? `[if ${s.when} go to step ${s.goto}] `
+      : s.action ? `[${s.action}] ` : '';
+    const bits = [`${s.no || i + 1}. ${kind}${oneLine(s.instruction)}`];
     if (s.tool) bits.push(`tool ${s.tool}${s.args_map && Object.keys(s.args_map).length ? ` ${JSON.stringify(s.args_map)}` : ''}`);
     if (s.requires?.length) bits.push(`needs ${s.requires.join(', ')}`);
     if (s.on_failure) bits.push(`if it fails go to step ${s.on_failure}`);

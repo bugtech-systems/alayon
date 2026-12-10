@@ -88,3 +88,16 @@ export function explicitOrderSlots(text) {
   }
   return out;
 }
+
+/**
+ * The declared slots of `intentRow` that this turn gave a value to (new or changed), for
+ * telling a slot answer ("quantity: 2") from a new request. Contact details are left out:
+ * they come from the session, not from the customer's answer.
+ */
+export function slotsAnswered(before = {}, after = {}, intentRow = null) {
+  let schema = intentRow?.slot_schema;
+  if (typeof schema === 'string') { try { schema = JSON.parse(schema); } catch { schema = []; } }
+  const declared = (Array.isArray(schema) ? schema : [])
+    .map((s) => (typeof s === 'string' ? s : s?.name)).filter((n) => n && n !== 'contact_number');
+  return declared.filter((k) => hasValue(after?.[k]) && String(after[k]) !== String(before?.[k] ?? ''));
+}

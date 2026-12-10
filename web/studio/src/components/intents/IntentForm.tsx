@@ -29,7 +29,7 @@ export type IntentFormState = {
   tool_name: string; tool_names: string[]; tool_payload_map: Record<string, string>;
   confirmation_required: boolean; confirmation_template: string;
   system_prompt: string; response_template: string; exit_prompt: string; fallback_intent: string; fallback_message: string;
-  next_intents: string[]; complete_into: string;
+  next_intents: string[]; complete_into: string; reply_template: string;
   examples: string[];
 };
 
@@ -68,6 +68,7 @@ export function formFromRow(row: IntentRow | null): IntentFormState {
     fallback_message: row?.fallback_message ?? '',
     next_intents: row?.next_intents ?? [],
     complete_into: typeof m.complete_into === 'string' ? m.complete_into : '',
+    reply_template: typeof m.reply_template === 'string' ? m.reply_template : '',
     examples: examplesOf(row?.examples),
   };
 }
@@ -80,6 +81,7 @@ export function rowFromForm(f: IntentFormState, row: IntentRow | null): Partial<
   meta.title = f.title.trim() || humanize(f.name);
   meta.tool_names = f.tool_names;
   if (f.complete_into) meta.complete_into = f.complete_into; else delete meta.complete_into;
+  if (f.reply_template.trim()) meta.reply_template = f.reply_template; else delete meta.reply_template;
   return {
     name: f.name.trim(),
     description: f.description.trim(),
@@ -266,17 +268,23 @@ export function IntentForm({
               <Field label="Confidence threshold" hint="Below this the agent asks to clarify (Strict mode raises it)">
                 {(p) => <Input {...p} type="number" min={0} max={1} step={0.05} value={f.confidence_threshold} onChange={(e) => set({ confidence_threshold: e.target.value })} />}
               </Field>
-              <Field label="Reply temperature" hint="Empty: the store default">
-                {(p) => <Input {...p} type="number" min={0} max={1} step={0.05} value={f.temperature} onChange={(e) => set({ temperature: e.target.value })} />}
-              </Field>
-              <Field label="Reply model" hint="Empty: the store default">
-                {(p) => (
-                  <Select {...p} value={f.model_name} onChange={(e) => set({ model_name: e.target.value })}>
-                    <option value="">Store default</option>
-                    {[...new Set([f.model_name, ...models].filter(Boolean))].map((m) => <option key={m} value={m}>{m}</option>)}
-                  </Select>
-                )}
-              </Field>
+              {/* Models and creativity are set per store (Models and tools, Settings › Agent profile).
+                  An intent that still carries its own is shown so the override can be cleared. */}
+              {row?.model_name && (
+                <div className="sm:col-span-2 rounded-lg border border-warning/40 bg-warning/5 p-3 space-y-2">
+                  <p className="text-xs text-warning">This intent names its own model, used only for a role Models and tools leaves empty. Choose Store default to remove it.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Model (override)" hint="Store default: Models and tools">
+                      {(p) => (
+                        <Select {...p} value={f.model_name} onChange={(e) => set({ model_name: e.target.value })}>
+                          <option value="">Store default</option>
+                          {[...new Set([f.model_name, ...models].filter(Boolean))].map((m) => <option key={m} value={m}>{m}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                  </div>
+                </div>
+              )}
               <Field label="Conversation style" hint="Guided keeps the customer on this flow; Open lets any intent take over">
                 {(p) => (
                   <Select {...p} value={f.flow_mode} onChange={(e) => set({ flow_mode: e.target.value as 'guided' | 'open' })}>
@@ -346,8 +354,11 @@ export function IntentForm({
               <Field label="Instructions for the reply" hint="How to answer for this intent: what to say, what never to promise">
                 {(p) => <Textarea {...p} rows={4} value={f.system_prompt} onChange={(e) => set({ system_prompt: e.target.value })} />}
               </Field>
-              <Field label="Reply template (optional)" hint="Used as the shape of the reply. Placeholders: {{slots.x}}, {{tool.x}}, {{customer.name}}">
+              <Field label="Reply guidance for the model (optional)" hint="Describes the shape of the reply to the model. Placeholders: {{slots.x}}, {{tool.x}}, {{customer.name}}">
                 {(p) => <Textarea {...p} rows={3} value={f.response_template} onChange={(e) => set({ response_template: e.target.value })} />}
+              </Field>
+              <Field label="Answer template (optional)" hint={"Filled in by the agent after every answer: {{did}} what it did, {{#found}}{{label}}: {{value}}{{/found}} checked tool results, {{answer}} its reply, {{#next}}…{{/next}} follow-ups. Questions and confirmations keep the model's wording."}>
+                {(p) => <Textarea {...p} rows={4} className="font-mono text-xs" value={f.reply_template} placeholder={'{{did | join}}.\n{{#found}}• {{label}}: {{value}}\n{{/found}}{{answer}}'} onChange={(e) => set({ reply_template: e.target.value })} />}
               </Field>
               <Field label="When the agent cannot help (fallback message)">
                 {(p) => <Textarea {...p} rows={2} value={f.fallback_message} onChange={(e) => set({ fallback_message: e.target.value })} />}

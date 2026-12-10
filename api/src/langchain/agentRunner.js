@@ -22,6 +22,7 @@ export async function runAgentTurn({
   intent,
   customerSnapshot,
   ragHints = [],
+  contextSections = [],
   allowedToolNames = null,
   initialToolCall = null,
   model = 'qwen2.5:7b-instruct',
@@ -60,7 +61,8 @@ export async function runAgentTurn({
     session: toolSession,
     tools: catalog,
     toolRequest: initialToolCall,
-    system_prompt: modelRow?.system_prompt || null
+    system_prompt: modelRow?.system_prompt || null,
+    contextSections,
   });
 
   const history = new AlayonChatHistory({ sessionId: session.id, session: toolSession });

@@ -3,23 +3,31 @@
 //
 // A tenant's agent works in exactly one POS store (tenants.settings.pos_store_id) and has
 // its own intents, training examples, procedures and settings, so each store can be trained
-// and tuned on its own. A new store's tenant starts as a copy of a template tenant
-// (POS_TEMPLATE_TENANT_ID, default DEFAULT_TENANT_ID) and diverges from there.
+// and tuned on its own. A new store copies its settings from a template tenant (its business
+// type's template, else POS_TEMPLATE_TENANT_ID) and starts with one intent, the general
+// assistant (intents/starter.js); it trains its own intents from its conversations.
 'use strict';
 
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
 import { config } from '../config.js';
 import { log } from '../logger.js';
+import { GENERAL_ASSISTANT } from '../intents/starter.js';
+import { insertIntents } from '../intents/seedStore.js';
 import { posConfig, posStore, setTenantStores, setTenantStore, tenantForStore } from './client.js';
 
 export const TEMPLATE_TENANT_ID = process.env.POS_TEMPLATE_TENANT_ID || config.defaultTenantId;
 
-/* Tenant-scoped tables copied from the template, in insert order. */
+/* Tenant-scoped tables a new store copies from its template, in insert order: settings only.
+   Intents, training and procedures are each store's own (it starts with the general assistant). */
 const CLONE_TABLES = [
   { table: 'ai_settings', prefix: 'set' },
   { table: 'sms_settings', prefix: 'sms' },
   { table: 'sms_templates', prefix: 'tpl', where: 'deleted_at IS NULL' },
+];
+/* A saved business template keeps the whole agent setup of the store it was saved from. */
+const TEMPLATE_TABLES = [
+  ...CLONE_TABLES,
   { table: 'ai_intents', prefix: 'int', where: 'deleted_at IS NULL' },
   { table: 'ai_training', prefix: 'trn', where: 'deleted_at IS NULL AND is_active' },
   { table: 'ai_procedures', prefix: 'prc', where: "status <> 'retired'" },
@@ -96,11 +104,11 @@ const newRowId = (prefix) => `${prefix}_${Date.now().toString(36)}_${crypto.rand
  * Copy the template tenant's agent setup into `toTenant` inside one transaction.
  * Reads run as the template tenant and writes as the new one (RLS applies to both).
  */
-async function cloneAgentSetup(client, fromTenant, toTenant) {
+async function cloneAgentSetup(client, fromTenant, toTenant, tables = CLONE_TABLES) {
   const idMaps = {};
   const counts = {};
   const now = Date.now();
-  for (const spec of CLONE_TABLES) {
+  for (const spec of tables) {
     const cols = await columnsOf(client, spec.table);
     if (!cols.length) continue;
     await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [fromTenant]);
@@ -144,8 +152,8 @@ export async function provisionTenantForStore(store, { actor = null, template = 
   if (!store?.id || !store?.slug) throw new Error('store id and slug are required');
   const existing = tenantForStore(store.id);
   if (existing) return { tenant_id: existing, created: false };
-  // A store starts from its business type's template (tpl_water_refilling, tpl_restaurant…)
-  // when one was saved from the Stores screen, else from the default template.
+  // A store takes its settings from its business type's template (tpl_water_refilling,
+  // tpl_restaurant…) when one was saved from the Stores screen, else from the default template.
   template = template || (await businessTemplateFor(store.type || store.businessType)) || TEMPLATE_TENANT_ID;
 
   const tenantId = tenantIdForSlug(store.slug);
@@ -178,6 +186,7 @@ export async function provisionTenantForStore(store, { actor = null, template = 
       `INSERT INTO stores (id, tenant_id, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4) ON CONFLICT (id) DO NOTHING`,
       [`str_${tenantId}`.slice(0, 80), tenantId, store.name || store.slug, Date.now()]);
     const counts = await cloneAgentSetup(client, template, tenantId);
+    counts.ai_intents = await insertIntents(client, [GENERAL_ASSISTANT], { provenance: { source: 'starter', by: actor } });
     await client.query('COMMIT');
     setTenantStore(tenantId, store.id);
     log.info('[pos] provisioned tenant', tenantId, 'for store', store.slug, counts);
@@ -218,8 +227,8 @@ export async function listBusinessTemplates() {
 
 /**
  * Save a store's agent setup (settings, intents, approved training, procedures) as the
- * template every new store of its business type starts from. With replace, an existing
- * template's rows are removed first; without it, an existing template is left alone.
+ * template for its business type: new stores of that type take its settings (not its intents).
+ * With replace, an existing template's rows are removed first; without it, it is left alone.
  */
 export async function saveBusinessTemplate(fromTenant, businessType, { actor = null, replace = false } = {}) {
   const tplId = templateIdFor(businessType);
@@ -234,12 +243,12 @@ export async function saveBusinessTemplate(fromTenant, businessType, { actor = n
       if (!replace) { await client.query('ROLLBACK'); return { tenant_id: tplId, created: false, replaced: false, exists: true }; }
       await client.query(`SELECT app_tenant_set_pos($1, $2::jsonb)`, [tplId, JSON.stringify(settings)]);
       await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tplId]);
-      for (const spec of [...CLONE_TABLES].reverse()) {
+      for (const spec of [...TEMPLATE_TABLES].reverse()) {
         // eslint-disable-next-line no-await-in-loop
         await client.query(`DELETE FROM ${spec.table} WHERE tenant_id = $1`, [tplId]);
       }
     }
-    const counts = await cloneAgentSetup(client, fromTenant, tplId);
+    const counts = await cloneAgentSetup(client, fromTenant, tplId, TEMPLATE_TABLES);
     await client.query('COMMIT');
     log.info('[pos] saved business template', tplId, 'from', fromTenant, counts);
     return { tenant_id: tplId, created, replaced: !created, counts };

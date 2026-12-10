@@ -6,7 +6,8 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Trash2 } from 'lucide-react';
-import { catalog, memory, type Procedure, type ProcedureInput, type ProcedureStep, type ToolSpec } from '@/lib/api/memory';
+import { catalog, memory, STEP_ACTIONS, type Procedure, type ProcedureInput, type ProcedureStep, type StepAction, type ToolSpec } from '@/lib/api/memory';
+import { ACTION_META, StepSummary } from './StepSummary';
 import { ApiError } from '@/lib/api/client';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -22,7 +23,7 @@ import { FormStatus, Loading, LoadError } from '@/components/ui/State';
 const STATUS_TONE = { active: 'green', draft: 'yellow', retired: 'slate' } as const;
 const REQUIRE_HINTS = ['customer.id', 'customer.phone', 'confirmation', 'slots.quantity', 'slots.delivery_date', 'slots.contact_number', 'slots.order_id'];
 
-const blankStep = (): ProcedureStep => ({ instruction: '', tool: null, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null });
+export const blankStep = (): ProcedureStep => ({ action: null, slot: null, when: null, goto: null, instruction: '', tool: null, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null });
 
 export function ProceduresTab({ canEdit, canActivate }: { canEdit: boolean; canActivate: boolean }) {
   const [intent, setIntent] = useState('');
@@ -64,14 +65,11 @@ export function ProceduresTab({ canEdit, canActivate }: { canEdit: boolean; canA
                         </div>
                       </div>
                       <p className="text-sm mt-2">{p.goal}</p>
+                      {p.learned_as && <p className="text-xs text-muted mt-1"><span className="text-muted-2">Learned as:</span> {p.learned_as}</p>}
                       {p.status !== 'draft' && <UsageLine usage={usage[p.id]} />}
                       <ol className="mt-2 space-y-1 text-xs text-muted list-decimal pl-5">
                         {p.steps.map((s, i) => (
-                          <li key={i}>
-                            {s.instruction}
-                            {s.tool && <span className="font-mono text-info"> · {s.tool}</span>}
-                            {s.requires.length > 0 && <span className="text-muted-2"> · needs {s.requires.join(', ')}</span>}
-                          </li>
+                          <li key={i}><StepSummary step={s} /></li>
                         ))}
                       </ol>
                     </li>
@@ -143,7 +141,7 @@ function ProcedureEditor({ base, asNew, canEdit, defaultIntent, onClose }: {
   return (
     <Sheet open wide onClose={onClose}
       title={asNew ? (base ? `New draft from v${base.version}` : 'New procedure') : canEdit ? `Edit draft v${base?.version}` : `Procedure v${base?.version}`}
-      description="The agent reads the active version under # PROCEDURE and calls the tools in this order."
+      description="Typed steps run in order: ask a missing slot, call a tool, confirm, branch, respond. Steps without a type only guide the agent's prompt."
       footer={<>
         <FormStatus className="mr-auto" error={save.isError ? errs.message : null} />
         <Button variant="ghost" onClick={onClose}>{canEdit ? 'Cancel' : 'Close'}</Button>
@@ -180,7 +178,7 @@ function ProcedureEditor({ base, asNew, canEdit, defaultIntent, onClose }: {
   );
 }
 
-function StepEditor({ index, step, count, tools, intents, errors, canEdit, onChange, onMove, onRemove }: {
+export function StepEditor({ index, step, count, tools, intents, errors, canEdit, onChange, onMove, onRemove }: {
   index: number; step: ProcedureStep; count: number; tools: ToolSpec[]; intents: string[];
   errors: Record<string, string>; canEdit: boolean;
   onChange: (patch: Partial<ProcedureStep>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void;
@@ -212,11 +210,47 @@ function StepEditor({ index, step, count, tools, intents, errors, canEdit, onCha
           </div>
         )}
       </div>
+      <div className="grid sm:grid-cols-[180px_1fr] gap-3">
+        <Field label="Step type" hint={step.action ? ACTION_META[step.action].help : 'Guidance only: shown to the agent, never run.'} error={e('action')}>
+          {(p) => (
+            <Select {...p} value={step.action ?? ''} onChange={(ev) => {
+              const action = (ev.target.value || null) as StepAction | null;
+              onChange({ action, ...(action !== 'ask' ? { slot: null } : {}), ...(action !== 'branch' ? { when: null, goto: null } : {}),
+                ...(action && action !== 'tool' ? { tool: null, args_map: {} } : {}) });
+            }}>
+              <option value="">Guidance only</option>
+              {STEP_ACTIONS.map((a) => <option key={a} value={a}>{ACTION_META[a].label}</option>)}
+            </Select>
+          )}
+        </Field>
+        {step.action === 'ask' && (
+          <Field label="Slot it collects" hint="The turn asks for it only when it is missing." error={e('slot')}>
+            {(p) => <Input {...p} className="font-mono" value={step.slot ?? ''} maxLength={41} placeholder="quantity"
+              onChange={(ev) => onChange({ slot: ev.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') || null })} />}
+          </Field>
+        )}
+        {step.action === 'branch' && (
+          <div className="grid grid-cols-[1fr_130px] gap-3">
+            <Field label="When" hint='slots.x, !slots.x, slots.x == "a", slots.x > 3, tool.name.ok; and / or' error={e('when')}>
+              {(p) => <Input {...p} className="font-mono text-xs" value={step.when ?? ''} maxLength={200} placeholder="slots.quantity > 10"
+                onChange={(ev) => onChange({ when: ev.target.value || null })} />}
+            </Field>
+            <Field label="Go to" error={e('goto')}>
+              {(p) => (
+                <Select {...p} value={step.goto ?? ''} onChange={(ev) => onChange({ goto: ev.target.value ? Number(ev.target.value) : null })}>
+                  <option value="">Pick a step</option>
+                  {stepNos.filter((n) => n !== index + 1).map((n) => <option key={n} value={n}>Step {n}</option>)}
+                </Select>
+              )}
+            </Field>
+          </div>
+        )}
+      </div>
       <Field label="Instruction" error={e('instruction')}>
         {(p) => <Textarea {...p} rows={2} value={step.instruction} maxLength={600} onChange={(ev) => onChange({ instruction: ev.target.value })}
           placeholder="Ask for the quantity and delivery day if they are missing" />}
       </Field>
-      <div className="grid sm:grid-cols-2 gap-3">
+      {(!step.action || step.action === 'tool') && <div className="grid sm:grid-cols-2 gap-3">
         <Field label="POS tool" hint={tool?.description ?? 'Leave empty for a step without a tool.'} error={e('tool')}>
           {(p) => (
             <Select {...p} value={step.tool ?? ''} onChange={(ev) => pickTool(ev.target.value)}>
@@ -229,7 +263,7 @@ function StepEditor({ index, step, count, tools, intents, errors, canEdit, onCha
         <Field label="Needs first" hint="slots.x, customer.id, confirmation" error={e('requires')}>
           {(p) => <ChipInput {...p} value={step.requires} onChange={(v) => onChange({ requires: v })} suggestions={REQUIRE_HINTS} placeholder="slots.quantity" />}
         </Field>
-      </div>
+      </div>}
       {argNames.length > 0 && (
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium text-muted">Tool arguments: where each value comes from</legend>

@@ -328,6 +328,7 @@ export function buildSystemMessage({
   tools = [],
   toolRequest = null,
   system_prompt,
+  contextSections = [],
 }) {
   const lines = system_prompt ? [system_prompt] : [
     `You are "Alayon", the friendly assistant for Alayon Water Delivery and Refilling Station.`,
@@ -361,6 +362,7 @@ export function buildSystemMessage({
   if (session?.slots && Object.keys(session.slots).length) {
     lines.push(``, `# KNOWN SLOTS`, JSON.stringify(session.slots, null, 2));
   }
+  for (const section of contextSections || []) lines.push(``, section);
   if (ragHints?.length) {
     lines.push(
       ``,

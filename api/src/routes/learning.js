@@ -9,6 +9,8 @@ import { listDrafts, sendDraft, discardDraft } from '../learning/drafts.js';
 import { invalidateTenant } from '../runtime/cache.js';
 import { checkIntent } from '../intents/draft.js';
 import { createProcedure } from '../memory/store.js';
+import { Procedure, issues } from '../memory/schemas.js';
+import { isExcluded } from '../learning/inbox.js';
 import { intentTools } from './intentStudio.js';
 import { learnedSnapshot, learnedDiff } from '../memory/usage.js';
 import { suggest, listSuggestions, approveSuggestion, rejectSuggestion, KINDS } from '../learning/suggestions.js';
@@ -77,10 +79,20 @@ const ApproveBody = z.object({
   // The rest of the Studio intent form (intents/draft.js). When title is sent the whole
   // form is checked like POST /intents/check, and its procedure steps become a draft procedure.
   title: z.string().optional(),
+  // A typed procedure for the intent (Studio v2 §6.1) and the reviewed "Learned as" text (§7.5).
+  procedure: z.any().optional(),
+  learned_as: z.string().trim().max(1200).nullable().optional(),
 }).passthrough();
 learningRouter.post('/learning/proposals/:id/approve', wrap(async (req, res) => {
-  let edits = ApproveBody.parse(req.body || {});
+  const { procedure: typedRaw, learned_as: learnedText = null, ...parsedEdits } = ApproveBody.parse(req.body || {});
+  let edits = parsedEdits;
   let steps = [];
+  let typed = null;
+  if (typedRaw) {
+    const parsed = Procedure.safeParse({ ...typedRaw, intent: edits.name });
+    if (!parsed.success) return res.status(400).json({ ok: false, error: 'the procedure has errors', issues: issues(parsed.error) });
+    typed = parsed.data;
+  }
   if (edits.title !== undefined) {
     const intents = await q(`SELECT name, scope FROM ai_intents WHERE deleted_at IS NULL`);
     const checked = checkIntent(edits, { tools: intentTools(), intents, editing: edits.name });
@@ -90,12 +102,21 @@ learningRouter.post('/learning/proposals/:id/approve', wrap(async (req, res) => 
     edits = form;
   }
   const out = await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1' });
-  if (out.ok && steps.length) {
+  if (out.ok && typed) {
+    const procedure = await createProcedure(typed, {
+      by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id }, learnedAs: learnedText,
+    }).catch(() => null);
+    out.procedure_id = procedure?.id || null;
+  } else if (out.ok && steps.length) {
     const procedure = await createProcedure({
       intent: edits.name, goal: edits.description, preconditions: [],
       steps: steps.map((st, i) => ({ no: i + 1, instruction: st.instruction, tool: st.tool, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null })),
-    }, { by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id } }).catch(() => null);
+    }, { by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id }, learnedAs: learnedText }).catch(() => null);
     out.procedure_id = procedure?.id || null;
+  }
+  if (out.ok && learnedText) {
+    await q(`UPDATE ai_intent_proposals SET suggested = COALESCE(suggested, '{}'::jsonb) || jsonb_build_object('learned_as', $2::text) WHERE id = $1`,
+      [req.params.id, learnedText]).catch(() => {});
   }
   send(res, out);
 }));
@@ -310,6 +331,7 @@ learningRouter.get('/learning/suggestions', wrap(async (req, res) => {
 /** POST /messages/:id/suggestions { kind, intent?, response_text?, rejected_texts?, note? } */
 learningRouter.post('/messages/:id/suggestions', wrap(async (req, res) => {
   const body = SuggestBody.parse(req.body || {});
+  if (await isExcluded(req.params.id)) return res.status(409).json({ ok: false, error: 'this turn is removed from learning' });
   const row = await suggest({ kind: body.kind, messageId: req.params.id, intent: body.intent, responseText: body.response_text,
     rejectedTexts: body.rejected_texts, note: body.note || null, by: who(req) });
   if (row?.error) return res.status(row.error === 'reply not found' ? 404 : 400).json({ ok: false, error: row.error });

@@ -1,6 +1,8 @@
 // src/routes/sessions.js
 import { Router } from 'express';
 import { q, one, nowMs } from '../db.js';
+import { loadSessionContext, dropSessionContext } from '../runtime/sessionContext.js';
+import { buildTurnContext } from '../langchain/turnContext.js';
 
 export const sessionsRouter = Router();
 
@@ -59,6 +61,22 @@ sessionsRouter.get('/sessions/:id', async (req, res, next) => {
       session,
       messages: messages?.rows || messages || [],
     });
+  } catch (e) { next(e); }
+});
+
+/* ── GET /sessions/:id/context ───────────────────────────── */
+// The context the next turn of this session starts from (Studio v2 §4): slot values with
+// their source, recent intent frames, earlier tool results with freshness, and where the
+// context was read from (redis, memory, postgres or empty).
+sessionsRouter.get('/sessions/:id/context', async (req, res, next) => {
+  try {
+    const session = await one(`SELECT * FROM ai_sessions WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [req.params.id]);
+    if (!session) return res.status(404).json({ ok: false, error: 'not found' });
+    const { accum, source } = await loadSessionContext(session);
+    const intentRow = session.current_intent
+      ? await one(`SELECT name, scope, slot_schema FROM ai_intents WHERE name = $1 AND deleted_at IS NULL AND is_active ORDER BY version DESC NULLS LAST LIMIT 1`, [session.current_intent]).catch(() => null)
+      : null;
+    res.json({ ok: true, source, context: buildTurnContext({ session, accum, intentRow }) });
   } catch (e) { next(e); }
 });
 
@@ -182,8 +200,8 @@ sessionsRouter.delete('/sessions/:id', async (req, res, next) => {
 sessionsRouter.post('/sessions/:id/reset', async (req, res, next) => {
   try {
 
-    console.log('RESETING SESSION')
     const ts = nowMs();
+    await dropSessionContext(req.params.id);
     await q(
       `UPDATE ai_sessions
           SET current_intent = NULL,

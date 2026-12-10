@@ -6,6 +6,8 @@
 import crypto from 'node:crypto';
 import { q, one, newId, nowMs } from '../db.js';
 
+export const REJECT_SUPPRESS_MS = 30 * 24 * 3600 * 1000;
+
 const hashContact = (c) => (c ? crypto.createHash('sha256').update(String(c)).digest('hex').slice(0, 16) : null);
 
 export function suggestName(text) {
@@ -30,6 +32,17 @@ const STOP = new Set(['po', 'ang', 'mga', 'ako', 'ko', 'naman', 'lang', 'yung', 
 export async function recordProposal(p) {
   const utterance = String(p.utterance || '').trim();
   if (!utterance) return null;
+  // A reviewer rejected this message (or its cluster) in the last 30 days: do not propose it again (§7.5).
+  const suppressed = await one(
+    `SELECT id FROM ai_intent_proposals
+      WHERE status = 'rejected' AND lower(utterance) = lower($1) AND updated_at > $2 LIMIT 1`,
+    [utterance.slice(0, 1000), nowMs() - REJECT_SUPPRESS_MS]).catch(() => null);
+  if (suppressed) return null;
+  // A turn removed from learning never becomes a proposal (§7.1).
+  if (p.messageId) {
+    const excluded = await one(`SELECT 1 FROM ai_learning_exclusions WHERE message_id = $1`, [p.messageId]).catch(() => null);
+    if (excluded) return null;
+  }
   const id = newId('prp');
   const t = nowMs();
   await q(

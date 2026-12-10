@@ -132,14 +132,38 @@ export type AgentSettings = {
   default_model: string | null;
   embed_model: string | null;
   classify_model?: string | null;
+  extract_model?: string | null;
+  agent_model?: string | null;
   compose_model?: string | null;
   fallback_model_id?: string | null;
   metadata: Record<string, unknown> | null;
+  /** The agent profile (api langchain/agentProfile.js); inferred from the numbers until first saved. */
+  profile?: AgentProfile;
+  profile_inferred?: boolean;
+};
+
+export type AgentProfile = {
+  name: string; role: string;
+  tone: 'warm' | 'neutral' | 'formal';
+  language: 'match' | 'taglish' | 'filipino' | 'english';
+  length: 'short' | 'medium' | 'detailed';
+  creativity: 'precise' | 'balanced' | 'expressive';
+  understanding: 'strict' | 'balanced' | 'exploratory';
+  when_unsure: 'handoff' | 'ask' | 'fallback';
+  notes: string;
+};
+
+export type ProfilePreview = {
+  ok: boolean; message_id: string; customer_text: string | null; original: string; preview: string;
+  ms: number; flags: string[];
+  settings: { temperature: number; max_response_length: number; confidence_threshold: number; ambiguity_gap: number; rag_min_score: number; response_style: string };
 };
 
 export const settingsApi = {
   get: () => api<{ data?: AgentSettings } & Partial<AgentSettings>>('/settings'),
   patch: (body: Partial<AgentSettings>) => api('/settings', { method: 'PATCH', body }),
+  /** One stored reply written again with an unsaved profile; nothing is saved. */
+  preview: (profile: AgentProfile, messageId?: string) => api<ProfilePreview>('/settings/preview', { method: 'POST', body: { profile, message_id: messageId } }),
   trainMode: (mode: 'off' | 'guided' | 'free') => api('/learning/train-mode', { method: 'PUT', body: { train_mode: mode } }),
 };
 
@@ -184,6 +208,26 @@ export const modelsApi = {
       method: 'POST', signal, body: { model, system, messages: [{ role: 'user', content: message }] },
     }),
   toolAudit: (signal?: AbortSignal) => api<{ rows: ToolAuditRow[] }>('/tools/audit/recent?limit=100', { signal }),
+};
+
+/* ── Models by pipeline role (api/src/routes/modelRoles.js) ──────────── */
+
+export type ModelRoleKey = 'classify' | 'extract' | 'agent' | 'compose' | 'embed';
+export type ModelRole = {
+  key: ModelRoleKey; label: string; stage: string; empty_label: string; needs_tools: boolean; owner_only: boolean;
+  value: string | null;
+  /** The model the role runs on now, following the fallbacks when value is empty. */
+  effective: string | null;
+  median_ms: number | null; samples: number;
+};
+export type ModelOption = { name: string; model_name: string; registered: boolean; installed: boolean; tool_calling: boolean | null; size: number | null };
+export type ModelRoles = { roles: ModelRole[]; options: { chat: ModelOption[]; embed: ModelOption[] }; ollama_error: string | null };
+export type RoleTest = { ok: boolean; model: string; ms: number; reply?: string; error?: string };
+
+export const modelRolesApi = {
+  list: (signal?: AbortSignal) => api<ModelRoles>('/models/roles', { signal }),
+  set: (role: ModelRoleKey, model: string | null) => api<{ ok: boolean; value: string | null }>(`/models/roles/${role}`, { method: 'PUT', body: { model } }),
+  test: (role: ModelRoleKey, model?: string) => api<RoleTest>(`/models/roles/${role}/test`, { method: 'POST', body: model ? { model } : {} }),
 };
 
 /* ── Stores (copy training, business templates) ─────────────────────── */

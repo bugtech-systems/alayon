@@ -2,6 +2,8 @@
 import { Router } from 'express';
 import { q, one, nowMs } from '../db.js';
 import { listModels } from '../ollama.js';
+import { normalizeProfile, profileFromSettings, profileSettings } from '../langchain/agentProfile.js';
+import { previewProfileReply } from '../langchain/compose.js';
 
 export const settingsRouter = Router();
 
@@ -55,6 +57,8 @@ const MODEL_SLOT_KEYS = [
   'default_model',
   'fallback_model_id',
   'classify_model',
+  'extract_model',
+  'agent_model',
   'compose_model',
 ];
 
@@ -114,6 +118,10 @@ function normalizeOut(row) {
     const metaVal = meta[key];
     out[key] = columnVal ?? metaVal ?? null;
   }
+  // The agent profile (Studio v2 §9); a store that never saved one gets one read off its numbers.
+  const { profile, inferred } = profileFromSettings(row);
+  out.profile = profile;
+  out.profile_inferred = inferred;
   return out;
 }
 
@@ -130,14 +138,55 @@ settingsRouter.get('/settings', async (_req, res, next) => {
 });
 
 /* ────────────────────────────────────────────────────────── */
+/*  POST /settings/preview                                     */
+/* ────────────────────────────────────────────────────────── */
+
+/**
+ * POST /settings/preview { profile, message_id? }
+ * Re-writes one stored reply with an unsaved profile, from that turn's own compose prompt:
+ * nothing is classified, retrieved, run or saved. Without message_id, the store's latest
+ * composed reply that is not a confirmation question.
+ */
+settingsRouter.post('/settings/preview', async (req, res, next) => {
+  try {
+    const profile = normalizeProfile(req.body?.profile);
+    const params = [];
+    let where = `direction = 'out' AND deleted_at IS NULL
+         AND meta->'analysis'->'compose'->'trace'->>'system' IS NOT NULL
+         AND COALESCE(meta->'analysis'->'compose'->>'awaiting', '') <> 'confirmation'
+         AND COALESCE(meta->'loop'->>'mode', '') <> 'strict'`;
+    if (req.body?.message_id) { params.push(String(req.body.message_id)); where += ` AND id = $1`; }
+    const msg = await one(
+      `SELECT id, message, parent_id, meta FROM ai_messages WHERE ${where} ORDER BY created_at DESC LIMIT 1`, params);
+    if (!msg) return res.status(404).json({ ok: false, error: 'no stored reply to preview yet: send a message in the Playground first' });
+    const inbound = msg.parent_id ? await one(`SELECT message FROM ai_messages WHERE id = $1`, [msg.parent_id]) : null;
+    const preview = await previewProfileReply(msg.meta.analysis.compose.trace, profile);
+    res.json({
+      ok: true, message_id: msg.id, customer_text: inbound?.message ?? null, original: msg.message,
+      preview: preview.text, ms: preview.ms, flags: preview.flags, settings: profileSettings(profile),
+    });
+  } catch (e) { next(e); }
+});
+
+/* ────────────────────────────────────────────────────────── */
 /*  PATCH /settings                                            */
 /* ────────────────────────────────────────────────────────── */
 
 settingsRouter.patch('/settings', async (req, res, next) => {
   try {
-    const body = req.body || {};
+    let body = req.body || {};
     if (!body || typeof body !== 'object') {
       return res.status(400).json({ error: 'invalid body' });
+    }
+    // A profile writes the settings it drives; the profile itself lives in metadata.
+    if (body.profile && typeof body.profile === 'object') {
+      const profile = normalizeProfile(body.profile);
+      const { profile: _drop, ...rest } = body;
+      body = {
+        ...rest,
+        ...profileSettings(profile),
+        metadata: { ...(rest.metadata && typeof rest.metadata === 'object' ? rest.metadata : {}), profile },
+      };
     }
     if ('train_mode' in body && !['off', 'guided', 'free'].includes(body.train_mode)) {
       return res.status(400).json({ error: 'train_mode must be off, guided or free' });

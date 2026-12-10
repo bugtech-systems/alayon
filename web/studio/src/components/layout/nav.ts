@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   BookOpenText, Boxes, BrainCircuit, ChartNoAxesCombined, FlaskConical, Inbox,
-  MessagesSquare, Settings2, Target,
+  MessagesSquare, Settings2,
 } from 'lucide-react';
 import type { Capability } from '@/lib/auth/roles';
 
@@ -31,8 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/memory', label: 'Memory', icon: BookOpenText, hint: 'Procedures, knowledge and examples', needs: 'memory.edit' },
       { href: '/intents', label: 'Intents', icon: BrainCircuit, hint: 'Intent catalog and versions', needs: 'intents.edit' },
-      { href: '/review', label: 'Review', icon: Inbox, hint: 'Proposals, held replies and rated turns', needs: 'review.work' },
-      { href: '/scenarios', label: 'Scenarios', icon: Target, hint: 'Goals, personas and simulations per mode', needs: 'scenarios.run' },
+      { href: '/review', label: 'Review', icon: Inbox, hint: 'Inbox, conversations and simulations', needs: 'review.work' },
     ],
   },
   {
@@ -44,7 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Business',
     items: [
-      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Model registry and POS tools', needs: 'system.manage' },
+      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Models by role and POS tools', needs: 'system.manage' },
       { href: '/settings', label: 'Settings', icon: Settings2, hint: 'Agent and Playground settings', needs: 'chat.playground' },
     ],
   },

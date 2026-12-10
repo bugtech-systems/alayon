@@ -97,6 +97,7 @@ export function buildLoopRecord({
       customer: num(timings.customer),
       retrieve: num(timings.retrieve),
       classify: num(timings.classify),
+      extract: num(timings.extract),
       agent: num(timings.agent),
       compose: num(timings.compose),
       persist: num(timings.persist),
@@ -131,6 +132,8 @@ export function buildLoopRecord({
       : null,
     models: {
       classify: cls.model || null,
+      extract: st.extraction?.model || null,
+      agent: st.models?.agent || null,
       compose: compose.model || null,
       compose_primary: compose.primary_model || null,
     },
@@ -159,5 +162,19 @@ export function buildLoopRecord({
       requested_slots: awaiting === 'slot' ? (compose.awaiting_detail?.slots || []) : [],
     },
     language: { in: inLang, out: outLang, match: languageMatches(inLang, outLang) },
+    // The pipeline stages that ran (Studio v2 §3): time and a short outcome each.
+    pipeline: Array.isArray(trace.pipeline)
+      ? trace.pipeline.map((p) => ({ stage: p.stage, ms: num(p.ms), outcome: p.outcome || null }))
+      : null,
+    // The response contract (§10): what the turn did and found, after the guard's check.
+    plan: st.response_plan ? {
+      did: (st.response_plan.did || []).slice(0, 8),
+      found: (st.response_plan.found || []).slice(0, 12),
+      needs: st.response_plan.needs || null,
+      confirm: st.response_plan.confirm || null,
+      next: st.response_plan.next || null,
+      dropped: (st.guard?.dropped || []).map((d) => ({ label: d.label, value: d.value, reason: d.reason })).slice(0, 8),
+      templated: Boolean(st.guard?.rendered),
+    } : null,
   };
 }

@@ -19,8 +19,16 @@ const meta = {
   updated_at: z.number().optional(),
 };
 
+/** What a typed step does (Studio v2 §6.1); null is a prompt-only step. */
+export const STEP_ACTIONS = ['ask', 'tool', 'confirm', 'branch', 'respond'] as const;
+export type StepAction = (typeof STEP_ACTIONS)[number];
+
 export const ProcedureStep = z.object({
   no: z.number().optional(),
+  action: z.enum(STEP_ACTIONS).nullable().default(null),
+  slot: z.string().nullable().default(null),
+  when: z.string().nullable().default(null),
+  goto: z.number().nullable().default(null),
   instruction: z.string(),
   tool: z.string().nullable(),
   args_map: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
@@ -39,12 +47,13 @@ export const Procedure = z.object({
   goal: z.string(),
   preconditions: z.array(z.string()),
   steps: z.array(ProcedureStep),
+  learned_as: z.string().nullable().optional(),
   created_by: z.string().nullable().optional(),
   created_at: z.number().optional(),
   updated_at: z.number().optional(),
 });
 export type Procedure = z.infer<typeof Procedure>;
-export type ProcedureInput = Omit<Procedure, 'id' | 'version' | 'status' | 'created_by' | 'created_at' | 'updated_at'>;
+export type ProcedureInput = Omit<Procedure, 'id' | 'version' | 'status' | 'created_by' | 'created_at' | 'updated_at' | 'learned_as'>;
 
 export const Knowledge = z.object({
   ...meta,

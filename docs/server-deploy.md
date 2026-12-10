@@ -38,6 +38,7 @@ deploy by hand from GitHub: **Actions → Deploy dev → Run workflow**.
 | Sandbox / old Studio | http://192.168.1.120:3110 | open from any PC on the LAN |
 | AI API | 127.0.0.1:3210 | server only; the Studios proxy to it |
 | Postgres | `alayon-pos-db-1` (POS stack), database `alayon_ai` | shared with Alayon POS, see below |
+| Redis | `redis` service of this stack, no published port | session context, turn locks, config cache; nothing persisted (Postgres keeps the context copy) |
 | Ollama | http://192.168.1.140:11434 | another machine on the LAN (`OLLAMA_BASE_URL`) |
 | Alayon POS API | :4000 (`alayon-pos` stack) | POS sign-in and tools |
 

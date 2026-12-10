@@ -1,7 +1,7 @@
 // Turns an API turn response into the seven loop stages the Playground shows
 // (understand, plan, clarify, process, review, respond, next). The rules match
 // docs/architecture.md and the agent's meta.loop record (api/src/langchain/loopRecord.js).
-import type { Candidate, LoopRecord, PlaygroundTurn, RetrievalHit, ToolRun } from './api/turns';
+import type { Candidate, LoopRecord, PipelineRun, PlaygroundTurn, ResponsePlanRecord, RetrievalHit, ToolRun } from './api/turns';
 
 export type StageStatus = 'done' | 'warn' | 'fail' | 'ask' | 'skip';
 export type StageKey = 'understand' | 'plan' | 'clarify' | 'process' | 'review' | 'respond' | 'next';
@@ -40,6 +40,10 @@ export type TurnView = {
   totalMs: number | null;
   nextIntent: string | null;
   trainMode: string | null;
+  /** The stages the agent ran, when the turn recorded them (newer turns). */
+  pipeline: PipelineRun[];
+  /** What the turn did and found, after the guard's source check. */
+  plan: ResponsePlanRecord | null;
   loop: LoopRecord;
 };
 
@@ -55,7 +59,7 @@ export function awaitingKind(raw: string | null | undefined): Awaiting {
 }
 
 export const STAGE_LABEL: Record<StageKey, string> = {
-  understand: 'Understand', plan: 'Plan', clarify: 'Clarify', process: 'Process', review: 'Review', respond: 'Respond', next: 'Next',
+  understand: 'Understand', plan: 'Plan', clarify: 'Clarify', process: 'Process', review: 'Guard', respond: 'Respond', next: 'Next',
 };
 
 const n = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
@@ -71,6 +75,13 @@ const toHits = (arr: unknown): Hit[] => (Array.isArray(arr) ? (arr as RetrievalH
 const WRITE_TOOL = /\.(create|cancel|record|update|adjust|stop)$|^customer\.create$|^payment\.record$/;
 
 export function toolCalls(runs: ToolRun[] | undefined, loop: LoopRecord): ToolCall[] {
+  // A turn rebuilt from stored messages has no live results: meta.loop kept which tools ran.
+  if (!runs?.length && loop.tools?.length) {
+    return loop.tools.map((t) => ({
+      tool: t.tool || 'tool', args: {}, ok: t.ok, write: Boolean(t.write ?? WRITE_TOOL.test(t.tool || '')),
+      ms: n(t.ms), summary: t.ok ? 'ok' : 'failed', error: t.error, output: null,
+    }));
+  }
   return (runs || []).map((r, i) => {
     const name = r.tool || r.call?.name || 'tool';
     const ok = r.ok !== false && r.result?.ok !== false;
@@ -111,24 +122,35 @@ export function viewTurn(r: PlaygroundTurn): TurnView {
   const stage = (key: StageKey, status: StageStatus, detail: string, ms?: unknown): Stage =>
     ({ key, label: STAGE_LABEL[key], status, detail, ms: n(ms) });
 
+  // Newer turns record each stage's own time: prefer it to the coarse timings.
+  const pipeline = Array.isArray(loop.pipeline) ? loop.pipeline : [];
+  const ran = Object.fromEntries(pipeline.map((p) => [p.stage, p]));
+  const msOf = (...names: string[]) => {
+    const vals = names.map((s) => ran[s]?.ms).filter((v): v is number => typeof v === 'number');
+    return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
+  };
+  const plan = loop.plan ?? null;
+
   const list: Stage[] = [
     stage('understand', 'done',
       `Language ${lang?.in || r.session?.dialect || 'unknown'}${lang?.match === false ? ', reply language differs' : ''}; customer ${r.session?.contact_number ? 'looked up by phone' : 'not given'}`,
-      t.customer),
+      msOf('context') ?? t.customer),
     stage('plan', fallback ? 'warn' : 'done',
-      `${r.intent || 'No intent'} at ${confidence != null ? Number(confidence).toFixed(2) : 'n/a'}, routed by ${routedBy.replace(/_/g, ' ')}${loop.models?.classify ? ` (${loop.models.classify})` : ''}`,
-      (Number(t.classify) || 0) + (Number(t.retrieve) || 0) || null),
+      `${r.intent || 'No intent'} at ${confidence != null ? Number(confidence).toFixed(2) : 'n/a'}, routed by ${routedBy.replace(/_/g, ' ')}${loop.models?.classify ? ` (${loop.models.classify})` : ''}${loop.models?.extract ? `; slots by ${loop.models.extract}` : ''}`,
+      msOf('understand', 'plan') ?? ((Number(t.classify) || 0) + (Number(t.retrieve) || 0) || null)),
     awaiting
       ? stage('clarify', 'ask', awaiting === 'confirmation' ? `Waiting for a yes before ${conf.tool || 'the write'}`
         : awaiting === 'handoff' ? 'Handed to the store team'
           : awaiting === 'slots' ? `Asking for ${requestedSlots.join(', ') || 'missing details'}` : 'Waiting for the customer\'s answer')
-      : stage('clarify', 'done', 'Nothing missing'),
+      : stage('clarify', 'done', 'Nothing missing', msOf('clarify')),
     tools.length
-      ? stage('process', tools.some((c) => !c.ok) ? 'fail' : 'done', tools.map((c) => `${c.tool}${c.ok ? '' : ' (failed)'}`).join(', '), t.agent)
-      : stage('process', 'skip', 'No tool called', t.agent),
-    stage('review', unverified.length ? 'warn' : 'done',
-      [guards.length ? `Guards: ${guards.map((g) => g.replace(/_/g, ' ')).join(', ')}` : 'No guard fired', unverified.length ? `unverified: ${unverified.join(', ')}` : ''].filter(Boolean).join('; ')),
-    stage('respond', 'done', `${loop.models?.compose || 'Composer'}, ${loop.outcome?.reply_length ?? (r.reply || '').length} characters`, t.compose),
+      ? stage('process', tools.some((c) => !c.ok) ? 'fail' : 'done', tools.map((c) => `${c.tool}${c.ok ? '' : ' (failed)'}`).join(', '), msOf('process') ?? t.agent)
+      : stage('process', 'skip', 'No tool called', msOf('process') ?? t.agent),
+    stage('review', unverified.length || plan?.dropped.length ? 'warn' : 'done',
+      [guards.length ? `Guards: ${guards.map((g) => g.replace(/_/g, ' ')).join(', ')}` : 'No guard fired', unverified.length ? `unverified: ${unverified.join(', ')}` : '',
+        plan ? `${plan.found.length} tool fact${plan.found.length === 1 ? '' : 's'} checked${plan.dropped.length ? `, ${plan.dropped.length} dropped` : ''}${plan.templated ? ', answer template used' : ''}` : '',
+      ].filter(Boolean).join('; '), msOf('guard')),
+    stage('respond', 'done', `${loop.models?.compose || 'Composer'}, ${loop.outcome?.reply_length ?? (r.reply || '').length} characters`, msOf('respond') ?? t.compose),
     stage('next', r.next_intent ? 'done' : 'skip', r.next_intent ? `Expects ${r.next_intent} next` : 'No next intent predicted', t.persist),
   ];
 
@@ -155,6 +177,8 @@ export function viewTurn(r: PlaygroundTurn): TurnView {
     totalMs: n(t.total),
     nextIntent: r.next_intent ?? null,
     trainMode: r.train_mode ?? null,
+    pipeline,
+    plan,
     loop,
   };
 }

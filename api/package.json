@@ -14,7 +14,7 @@
     "tenant:create": "node src/scripts/tenant-create.js",
     "eval": "node src/scripts/eval.js",
     "learning:cluster": "node src/scripts/learning-cluster.js",
-    "scenarios": "node src/scripts/scenarios.js"
+    "intents:demo": "node src/scripts/demo-intents.js"
   },
   "keywords": [],
   "author": "",

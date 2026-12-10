@@ -19,6 +19,8 @@ export const LANGUAGES = ['tagalog', 'english', 'taglish', 'any'];
 export const EXAMPLE_STAGES = ['ask', 'confirm', 'respond', 'handoff', 'fallback'];
 export const KNOWLEDGE_SOURCES = ['policy', 'manual', 'pos'];
 export const PROCEDURE_STATUSES = ['draft', 'active', 'retired'];
+// What a typed step does (Studio v2 §6.1). A step without one is prompt-only guidance.
+export const STEP_ACTIONS = ['ask', 'tool', 'confirm', 'branch', 'respond'];
 export const MEMORY_TYPES = ['knowledge', 'example', 'phrasing'];
 
 const intentName = z.string().trim().regex(INTENT_NAME, 'an intent name is lower_snake_case');
@@ -36,8 +38,24 @@ const when = z.union([z.number().int().nonnegative(), z.string().trim().min(4)])
 
 /* ── Procedures ───────────────────────────────────────────── */
 
-export const ProcedureStep = z.object({
+const SLOT_NAME = /^[a-z][a-z0-9_]{0,40}$/;
+
+export const ProcedureStep = z.preprocess((raw) => {
+  // args_from is the design's name for args_map: accept either.
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'args_from' in raw) {
+    const { args_from: from, ...rest } = raw;
+    return { ...rest, args_map: rest.args_map ?? from };
+  }
+  return raw;
+}, z.object({
   no: z.number().int().min(1).max(50).optional(),
+  action: z.enum(STEP_ACTIONS).nullish().transform((v) => v || null),
+  // ask: the slot this step collects.
+  slot: z.string().trim().regex(SLOT_NAME, 'a slot name is lower_snake_case').nullish().transform((v) => v || null),
+  // branch: a condition over slots and tool results, e.g. "slots.quantity > 5", "tool.water.inventory.ok".
+  when: z.string().trim().max(200).nullish().transform((v) => v || null),
+  // branch: the step to go to when the condition holds.
+  goto: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
   instruction: text(600),
   tool: z.string().trim().regex(TOOL_NAME).nullish().transform((v) => v || null),
   // Tool argument → where its value comes from: "{{slots.quantity}}", "{{customer.id}}", a literal.
@@ -47,7 +65,15 @@ export const ProcedureStep = z.object({
   on_success: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
   on_failure: z.number().int().min(1).max(50).nullish().transform((v) => v ?? null),
   next_intent: intentName.nullish().transform((v) => v || null),
-}).strict();
+}).strict().superRefine((s, ctx) => {
+  if (s.action === 'ask' && !s.slot) ctx.addIssue({ code: 'custom', path: ['slot'], message: 'an ask step names the slot it collects' });
+  if (s.action === 'tool' && !s.tool) ctx.addIssue({ code: 'custom', path: ['tool'], message: 'a tool step names its tool' });
+  if (s.action === 'branch') {
+    if (!s.when) ctx.addIssue({ code: 'custom', path: ['when'], message: 'a branch step needs a condition' });
+    else if (!parseCondition(s.when)) ctx.addIssue({ code: 'custom', path: ['when'], message: 'write it as slots.x, !slots.x, slots.x == "value", slots.x > 3 or tool.name.ok, joined by and/or' });
+    if (s.goto == null) ctx.addIssue({ code: 'custom', path: ['goto'], message: 'a branch step says which step to go to' });
+  }
+}));
 
 export const Procedure = z.object({
   intent: intentName,
@@ -58,13 +84,41 @@ export const Procedure = z.object({
   steps: z.array(ProcedureStep).min(1).max(30),
 }).strict().superRefine((p, ctx) => {
   p.steps.forEach((s, i) => {
-    for (const key of ['on_success', 'on_failure']) {
+    for (const key of ['on_success', 'on_failure', 'goto']) {
       if (s[key] != null && s[key] > p.steps.length) {
         ctx.addIssue({ code: 'custom', path: ['steps', i, key], message: `step ${s[key]} does not exist` });
       }
     }
   });
 });
+
+/* ── Step conditions ──────────────────────────────────────── */
+
+const COND_TERM = /^(!)?\s*((?:slots|tool|customer)\.[a-z0-9_.]+)\s*(?:(==|!=|>=|<=|>|<)\s*(.+))?$/i;
+
+/** A branch condition as [[term, …] or-groups of and-terms], or null when it does not parse. */
+export function parseCondition(expr) {
+  const groups = String(expr || '').trim().split(/\s+or\s+|\s*\|\|\s*/i).map((g) => g.split(/\s+and\s+|\s*&&\s*/i));
+  const out = [];
+  for (const g of groups) {
+    const terms = [];
+    for (const raw of g) {
+      const m = COND_TERM.exec(raw.trim());
+      if (!m) return null;
+      let value = m[4] == null ? undefined : m[4].trim();
+      if (value !== undefined) {
+        if (/^(['"]).*\1$/.test(value)) value = value.slice(1, -1);
+        else if (/^-?\d+(?:\.\d+)?$/.test(value)) value = Number(value);
+        else if (/^(true|false)$/i.test(value)) value = value.toLowerCase() === 'true';
+        else if (/^null$/i.test(value)) value = null;
+        else return null;
+      }
+      terms.push({ not: Boolean(m[1]), path: m[2].toLowerCase(), op: m[3] || null, value });
+    }
+    out.push(terms);
+  }
+  return out.length ? out : null;
+}
 
 /* ── Knowledge ────────────────────────────────────────────── */
 

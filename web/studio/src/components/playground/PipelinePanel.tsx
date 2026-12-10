@@ -1,7 +1,7 @@
 'use client';
 // Pipeline tab: the seven loop stages of the selected turn and what drove them.
 import { AlertTriangle, CheckCircle2, CircleDashed, HelpCircle, RotateCcw, XCircle } from 'lucide-react';
-import type { Candidate } from '@/lib/api/turns';
+import type { Candidate, ResponsePlanRecord } from '@/lib/api/turns';
 import type { Hit, Stage, StageStatus, TurnView } from '@/lib/pipeline';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
@@ -64,6 +64,8 @@ export function PipelinePanel({ view, threshold = null, onRerun, rerunNote, busy
           </ul>
         </Section>
       )}
+
+      {view.plan && <PlanSection plan={view.plan} />}
 
       {(view.guards.length > 0 || view.unverified.length > 0) && (
         <Section title="Guards">
@@ -134,6 +136,58 @@ function MemoryUsed({ loop }: { loop: TurnView['loop'] }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** The turn's ResponsePlan: what it did, the tool facts that passed the guard, and what is next. */
+function PlanSection({ plan }: { plan: ResponsePlanRecord }) {
+  const empty = !plan.did.length && !plan.found.length && !plan.needs?.length && !plan.confirm && !plan.dropped.length;
+  return (
+    <Section title="Response plan">
+      {plan.templated && <Badge tone="purple" className="mb-2">answer template used</Badge>}
+      {empty ? <p className="text-xs text-muted">No tools ran and nothing is pending: the reply is the composed answer.</p> : (
+        <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2 text-xs">
+          {plan.did.length > 0 && (<>
+            <dt className="text-muted">Did</dt>
+            <dd><ul className="space-y-0.5">{plan.did.map((d, i) => <li key={i}>{d}</li>)}</ul></dd>
+          </>)}
+          {plan.found.length > 0 && (<>
+            <dt className="text-muted">Found</dt>
+            <dd>
+              <ul className="space-y-0.5">
+                {plan.found.map((f, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-1.5">
+                    <span className="text-muted">{f.label}:</span>
+                    <span className="font-medium tnum">{f.value}</span>
+                    {f.source && <span className="font-mono text-[10px] text-muted-2">{f.source}</span>}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>)}
+          {plan.needs && plan.needs.length > 0 && (<>
+            <dt className="text-muted">Needs</dt>
+            <dd>{plan.needs.join(' · ')}</dd>
+          </>)}
+          {plan.confirm && (<>
+            <dt className="text-muted">Confirm</dt>
+            <dd>
+              {plan.confirm.action}
+              {Object.keys(plan.confirm.summary).length > 0 && <Kv data={plan.confirm.summary} />}
+            </dd>
+          </>)}
+          {plan.next && plan.next.length > 0 && (<>
+            <dt className="text-muted">Next</dt>
+            <dd className="flex flex-wrap gap-1">{plan.next.map((x) => <Badge key={x} className="font-mono">{x}</Badge>)}</dd>
+          </>)}
+        </dl>
+      )}
+      {plan.dropped.length > 0 && (
+        <p className="mt-2 text-xs text-warning">
+          Dropped, no source: {plan.dropped.map((d) => `${d.label} (${d.value})`).join(', ')}
+        </p>
+      )}
+    </Section>
   );
 }
 

@@ -1,7 +1,9 @@
 'use client';
 // Settings: the open store's agent switches (on/off, auto-reply, Train Mode, default
-// model), its AI server URL, and how it talks (the same form the Playground's "Customize agent" opens).
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+// model), its AI server URL, and its agent profile (persona, tone, language, length, creativity, understanding, when unsure).
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { InstallModel } from '@/components/settings/InstallModel';
+import { modelRolesApi } from '@/lib/api/studio';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { Page, PageHeader } from '@/components/layout/Page';
@@ -70,11 +72,12 @@ export default function SettingsPage() {
             </CardBody>
           </Card>
           <AiServerCard canEdit={canEdit} />
+          {canEdit && <InstallOnServer />}
           {canEdit && <StoresCard />}
         </div>
         <div className="space-y-4 min-w-0">
           <Card>
-            <CardTitle title="How the agent replies" sub="The store's voice and thresholds. The Playground's Customize agent edits the same values." />
+            <CardTitle title="Agent profile" sub="Who the agent is and how it talks and understands. Preview shows the effect on a stored reply before you save." />
             <CardBody><AgentSettingsForm canEdit={canEdit} /></CardBody>
           </Card>
           {session?.user.tenant_id && (
@@ -87,4 +90,12 @@ export default function SettingsPage() {
       </div>
     </Page>
   );
+}
+
+/** Install from Ollama, under the AI server: the installed list comes from the role pickers' list. */
+function InstallOnServer() {
+  const roles = useQuery({ queryKey: ['model-roles'], queryFn: ({ signal }) => modelRolesApi.list(signal) });
+  const installed = [...(roles.data?.options.chat ?? []), ...(roles.data?.options.embed ?? [])]
+    .filter((o) => o.installed).map((o) => o.model_name);
+  return <InstallModel installed={[...new Set(installed)].sort()} />;
 }

@@ -8,6 +8,7 @@ import {
   renderProcedure, renderFacts, renderStyleExamples, memoryUsed,
   catalogProducts, checkPrices, priceListReply,
 } from '../memory/prompt.js';
+import { personaLine, profileSettings } from './agentProfile.js';
 
 const PROMPT_VERSION = 'compose.v10';
 
@@ -68,7 +69,7 @@ export async function composeTurn({
   userText, intent, session, mergedSlots, missingSlots, slotSchema,
   action, toolCall, toolResult, toolContext, pendingSummary,
   promoted, knowledge, examples, rag,
-  recentReplies, turnContext, turnRelation,
+  recentReplies, turnContext, turnRelation, contextSections = [],
   settings, notes, customerSnapshot, overrides, recovery, allToolRuns,
   fallbackModelRow = null,
   procedure = null,
@@ -102,7 +103,7 @@ export async function composeTurn({
     toolResult, toolContext, allToolRuns, pendingSummary,
     promoted: promotedList, knowledge: knowledgeList, examples: examplesList,
     recentReplies, turnContext, turnRelation: relation,
-    customerSnapshot, notes, recovery, procedure,
+    customerSnapshot, notes, recovery, procedure, contextSections,
   });
   const memory = memoryUsed({ procedure, knowledge: knowledgeList, examples: examplesList, promoted: promotedList });
 
@@ -355,8 +356,14 @@ function planMissingSlots({ missingSlots, slotSchema, intent, mergedSlots }) {
 /*  System + payload                                          */
 /* ────────────────────────────────────────────────────────── */
 
+/** Swaps the base prompt's first line for the store's persona, when the profile names one. */
+function withPersona(system, profile) {
+  const line = profile ? personaLine(profile) : null;
+  return line ? String(system).replace(/^You are[^\n]*/, line) : String(system);
+}
+
 function buildSystem(intent, settings = {}, modelSystemPrompt = null) {
-  const parts = [BASE_SYSTEM_PROMPT];
+  const parts = [withPersona(BASE_SYSTEM_PROMPT, settings?.profile)];
   const intentPrompt = intent?.metadata?.system_prompt || intent?.system_prompt;
   if (intentPrompt) {
     parts.push(`# INTENT DIRECTIVE (${intent.name || 'unknown'}, scope=${intent?.scope || 'general'})\n${String(intentPrompt).trim()}`);
@@ -378,7 +385,7 @@ function buildPayload({
   mergedSlots, missingSlots, slotSchema,
   toolResult, toolContext, allToolRuns, pendingSummary,
   promoted, knowledge, examples, recentReplies, turnContext,
-  turnRelation, customerSnapshot, notes, recovery, procedure = null,
+  turnRelation, customerSnapshot, notes, recovery, procedure = null, contextSections = [],
 }) {
   const S = [];
 
@@ -401,6 +408,7 @@ function buildPayload({
 
   const convo = buildConversation({ turnContext, recentReplies, userText });
   if (convo) S.push(`# CONVERSATION\n${convo}`);
+  if (contextSections?.length) S.push(...contextSections);
 
   const gathered = mergedSlots && Object.keys(mergedSlots).length
     ? formatSlots(mergedSlots) : null;
@@ -865,4 +873,34 @@ export async function composeAlternative(composeTrace, style, { generate: genera
   const grounding = reply ? groundCheck(reply, { slots: {}, contextBlock: [composeTrace.user_payload, original].filter(Boolean).join('\n') }) : { ok: true, unverified: [] };
   if (!grounding.ok) flags.push('unverified');
   return { style: style.id, label: style.label, text: reply, ms: Date.now() - t0, flags, unverified: grounding.unverified };
+}
+
+/** Replaces (or adds) one "# NAME" section of a stored system prompt. */
+function replaceSection(system, name, body) {
+  const text = String(system);
+  const section = `# ${name}\n${String(body).trim()}`;
+  const re = new RegExp(`(^|\\n\\n)# ${name}\\n[\\s\\S]*?(?=\\n\\n# |$)`);
+  if (re.test(text)) return text.replace(re, (_, lead) => `${lead}${section}`);
+  const at = text.indexOf('\n\n# FINAL GROUNDING CONTRACT');
+  return at >= 0 ? `${text.slice(0, at)}\n\n${section}${text.slice(at)}` : `${text}\n\n${section}`;
+}
+
+/**
+ * Agent profile preview (Settings): one stored reply written again with an unsaved profile,
+ * from the turn's own compose prompt. Only the persona, style, creativity and length change;
+ * the facts and tool results are the turn's. Nothing is run or saved.
+ */
+export async function previewProfileReply(composeTrace, profile, { generate: generateFn } = {}) {
+  const gen = generateFn || (await import('../ollama.js')).generate;
+  const settings = profileSettings(profile);
+  const system = replaceSection(withPersona(composeTrace.system, profile), 'RESPONSE STYLE', settings.response_style);
+  const t0 = Date.now();
+  const res = await gen({ model: composeTrace.model || composeTrace.primary_model, system, prompt: composeTrace.user_payload, temperature: settings.temperature });
+  const text = limitReply(cleanReply(res?.text || ''), settings.max_response_length);
+  const flags = [];
+  if (!text) flags.push('empty');
+  if (claimsCompletedWrite(text)) flags.push('claims_write');
+  const grounding = text ? groundCheck(text, { slots: {}, contextBlock: composeTrace.user_payload }) : { ok: true };
+  if (!grounding.ok) flags.push('unverified');
+  return { text, ms: Date.now() - t0, flags, system };
 }

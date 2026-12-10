@@ -54,7 +54,7 @@ export async function runTurn(p = {}) {
 
   const run = async () => {
     const t0 = Date.now();
-    const trainMode = (p.channel === 'eval' || p.channel === 'scenario')
+    const trainMode = p.channel === 'eval'
       ? 'off'
       : await resolveTrainMode({ sessionId: p.sessionId, contactNumber: p.contactNumber, override: p.overrides?.train_mode });
     const args = {
@@ -67,7 +67,7 @@ export async function runTurn(p = {}) {
       overrides: {
         ...(p.overrides || {}),
         train_mode: trainMode,
-        observe_learning: p.channel !== 'eval' && p.channel !== 'scenario' && p.overrides?.observe_learning !== false,
+        observe_learning: p.channel !== 'eval' && p.overrides?.observe_learning !== false,
       },
       returnTrace: p.returnTrace !== false,
       channel: p.channel || 'studio',

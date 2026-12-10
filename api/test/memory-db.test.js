@@ -14,7 +14,7 @@ const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_memory_a';
 const OTHER = 'tnt_memory_b';
-const TABLES = ['ai_training', 'ai_procedure_steps', 'ai_procedures', 'ai_eval_runs', 'ai_custom_tools', 'ai_settings'];
+const TABLES = ['ai_training', 'ai_procedure_steps', 'ai_procedures', 'ai_eval_runs', 'ai_custom_tools', 'ai_sessions', 'ai_settings'];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 let admin; let db; let server; let base; let signJwt; let store; let embedServer;
@@ -139,28 +139,52 @@ test('retrieval preview returns scored matches for the current tenant only', { s
   ]);
 });
 
-test('scenario reports export the transcript and goal checks only for the owning store', { skip }, async () => {
-  const runId = 'scenario_report_fixture';
-  const results = [{
-    id: 'delivery', title: 'Delivery time', status: 'passed', category: 'delivery',
-    turns: [{ n: 1, user: 'When do you deliver?', reply: 'We deliver on weekdays.', intent: 'delivery_info', stage: 'respond', ms: 25 }],
-    verify: [{ pass: true, name: 'delivery_hours', detail: 'Correct store schedule' }],
-  }];
-  for (const [id, kind] of [[runId, 'scenarios'], ['other_eval_fixture', 'intent-eval']]) {
+test('simulation runs are read only by the owning store, and only trainers and up start one', { skip }, async () => {
+  const runId = 'simulation_fixture';
+  const results = [{ title: 'What-if messages', mode: 'open', status: 'done',
+    turns: [{ n: 1, user: 'When do you deliver?', reply: 'We deliver on weekdays.', intent: 'delivery_info', expect_intent: 'delivery_info', matched: true, ms: 25 }] }];
+  for (const [id, kind] of [[runId, 'simulation'], ['other_eval_fixture', 'intent-eval']]) {
     await admin.query(
       `INSERT INTO ai_eval_runs (id, tenant_id, kind, status, results, started_at, created_at, updated_at)
        VALUES ($1,$2,$3,'passed',$4::jsonb,1,1,1)`, [id, T, kind, JSON.stringify(results)]);
   }
-  const path = `/scenarios/runs/${runId}/report.md`;
-  const response = await api(path, { role: 'trainer' });
+  const response = await api(`/review/simulations/${runId}`, { role: 'trainer' });
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-type'), /^text\/markdown/);
-  assert.match(response.headers.get('content-disposition'), /scenario-report-scenario_report_fixture\.md/);
-  const report = await response.text();
-  assert.match(report, /We deliver on weekdays/);
-  assert.match(report, /Correct store schedule/);
-  assert.equal((await api(path, { tenant: OTHER })).status, 404);
-  assert.equal((await api('/scenarios/runs/other_eval_fixture/report.md')).status, 404);
+  assert.equal((await response.json()).run.results[0].turns[0].reply, 'We deliver on weekdays.');
+  assert.equal((await api(`/review/simulations/${runId}`, { tenant: OTHER })).status, 404);
+  assert.equal((await api('/review/simulations/other_eval_fixture')).status, 404);
+  const start = { method: 'POST', body: { messages: [{ text: 'hi' }] } };
+  assert.equal((await api('/review/simulate', { ...start, role: 'cashier' })).status, 403);
+  assert.equal((await api('/review/simulate', { method: 'POST', body: { session_id: 'sess_nowhere' } })).status, 404);
+  assert.equal((await api('/review/simulate', { method: 'POST', body: {} })).status, 400);
+});
+
+test('session context reads the Postgres copy pruned to the turn count, per store, and a reset clears it', { skip }, async () => {
+  const accum = { v: 1, turn: 2,
+    slots: { quantity: { source: 'customer', turn: 1, intent: 'order_create', at: 1 }, size: { source: 'customer', turn: 2, intent: 'order_create', at: 2 } },
+    slot_log: [{ turn: 1, slot: 'quantity', op: 'set', from: null, to: 2, intent: 'order_create' }, { turn: 2, slot: 'size', op: 'set', from: null, to: 'slim', intent: 'order_create' }],
+    intents: [{ turn: 1, intent: 'order_create', extracted: { quantity: 2 }, missing: ['size'], outcome: 'awaiting slot', at: 1 },
+      { turn: 2, intent: 'order_create', extracted: { size: 'slim' }, missing: [], outcome: 'awaiting confirmation', at: 2 }],
+    tools: [{ turn: 1, tool: 'catalog.list', ok: true, write: false, args: {}, error: null, summary: 'items=3 items', data: null, at: 1, fresh_until: 2 }] };
+  // Turn 2 was rewound: the session is back at turn 1 and has no size.
+  await admin.query(
+    `INSERT INTO ai_sessions (id, tenant_id, turn_count, slots, flow_state, created_at, updated_at)
+     VALUES ('ses_ctx', $1, 1, $2::jsonb, $3::jsonb, 0, 0)`,
+    [T, JSON.stringify({ quantity: 2 }), JSON.stringify({ context: accum })]);
+  const response = await api('/sessions/ses_ctx/context', { role: 'trainer' });
+  assert.equal(response.status, 200);
+  const { source, context } = await response.json();
+  assert.equal(source, 'postgres');
+  assert.equal(context.session.turn, 2);
+  assert.deepEqual(context.slots.values.map((v) => [v.name, v.source]), [['quantity', 'customer']]);
+  assert.deepEqual(context.intents.recent.map((f) => f.turn), [1]);
+  assert.deepEqual(context.tool_results.map((r) => [r.tool, r.stale]), [['catalog.list', true]]);
+  assert.equal((await api('/sessions/ses_ctx/context', { tenant: OTHER })).status, 404);
+
+  assert.equal((await api('/sessions/ses_ctx/reset', { method: 'POST' })).status, 200);
+  const after = await (await api('/sessions/ses_ctx/context')).json();
+  assert.equal(after.source, 'empty');
+  assert.deepEqual([after.context.intents.recent, after.context.tool_results, after.context.slots.values], [[], [], []]);
 });
 
 test('m007 backfill types older rows and is safe to run again', { skip }, async () => {

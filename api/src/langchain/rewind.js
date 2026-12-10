@@ -5,6 +5,7 @@
 // (an order, a payment, a cancellation) is never rewound, so a re-run cannot repeat a write.
 import { q, one, nowMs } from '../db.js';
 import { updateSession } from './session.js';
+import { dropSessionContext } from '../runtime/sessionContext.js';
 
 /** The reply, its customer message and session, or { error, status } when it cannot be re-run. */
 export async function rerunnableTurn(messageId, { channel = null } = {}) {
@@ -54,6 +55,8 @@ export async function rewindTurn({ out, inbound, session }, extraMeta = null) {
     });
   }
   await updateSession(session.id, patch);
+  // The context copy in flow_state is pruned to the restored turn count on the next load.
+  await dropSessionContext(session.id);
   const t = nowMs();
   await q(
     `UPDATE ai_messages SET deleted_at = $1, updated_at = $1,

@@ -10,11 +10,8 @@ import { Loading, LoadError } from '@/components/ui/State';
 import { Empty } from '@/components/ui/Empty';
 import { dateTime, duration, pct, words } from '@/lib/format';
 import { api } from '@/lib/api/client';
-import { Tabs } from '@/components/ui/Tabs';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
-import { ScenarioRuns } from '@/components/reports/ScenarioRuns';
-import { Simulation } from '@/components/reports/Simulation';
 import { ActivityColumns, HBars, ModeComparison, TransitionHeatmap, STATUS, type ModeStats } from '@/components/reports/charts';
 import { IntentLanes } from '@/components/reports/IntentLanes';
 import { TurnFlow as FlowChart } from '@/components/playground/TurnFlow';
@@ -87,35 +84,18 @@ function TurnFlow({ turn }: { turn: Turn }) {
   </Card>;
 }
 
-type ReportTab = 'live' | 'simulation' | 'scenarios';
-
 export default function ReportsPage() {
   return <Suspense><Reports /></Suspense>;
 }
 
+// Simulations moved to Review › Simulate; old ?tab= links land here on the live report.
 function Reports() {
   const params = useSearchParams();
-  const [tab, setTab] = useState<ReportTab>(() => {
-    const t = params.get('tab');
-    return t === 'simulation' || t === 'scenarios' ? t : 'live';
-  });
   const [session, setSession] = useState(() => params.get('session') ?? '');
-  function pick(t: ReportTab) {
-    setTab(t);
-    const u = new URL(window.location.href);
-    if (t === 'live') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
-    window.history.replaceState(null, '', u);
-  }
   return (
     <Page>
-      <PageHeader title="Reports and simulation" description="How the live agent is doing, mode simulations side by side, and scripted scenario runs." />
-      <Tabs tabs={[{ key: 'live', label: 'Live agent' }, { key: 'simulation', label: 'Simulation' }, { key: 'scenarios', label: 'Scenarios' }]} value={tab} onChange={pick}>
-        <div className="pt-4">
-          {tab === 'live' && <LiveReports session={session} setSession={setSession} />}
-          {tab === 'simulation' && <Simulation />}
-          {tab === 'scenarios' && <ScenarioRuns key={params.get('run') ?? ''} initialRunId={params.get('run') ?? ''} />}
-        </div>
-      </Tabs>
+      <PageHeader title="Reports" description="How the live agent is doing: conversations, modes, intents, stage time and feedback." />
+      <LiveReports session={session} setSession={setSession} />
     </Page>
   );
 }
@@ -186,6 +166,7 @@ function LiveReports({ session, setSession }: { session: string; setSession: (s:
             {overview.data?.intents.map(({ intent: name }) => <option key={name}>{name}</option>)}
           </Select></label>
         {session && <Button size="sm" variant="secondary" onClick={() => { setSession(''); resetPage(); }}>Clear session filter</Button>}
+        {session && !session.startsWith('sess_sim_') && <a className="text-xs underline text-muted" href={`/review?tab=simulate&session=${encodeURIComponent(session)}`}>Replay in Review › Simulate</a>}
       </div>
       {summary.isPending && <Loading rows={4} />}
       {(summary.error || turns.error) && <LoadError what="the reports" error={summary.error || turns.error} onRetry={() => { void summary.refetch(); void turns.refetch(); }} />}
