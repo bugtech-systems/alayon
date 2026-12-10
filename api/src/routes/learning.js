@@ -15,6 +15,7 @@ import { isExcluded } from '../learning/inbox.js';
 import { intentTools } from './intentStudio.js';
 import { learnedSnapshot, learnedDiff } from '../memory/usage.js';
 import { suggest, listSuggestions, approveSuggestion, rejectSuggestion, KINDS } from '../learning/suggestions.js';
+import { turnSql } from '../turns/turnRecord.js';
 
 export const learningRouter = Router();
 const who = (req) => req.user?.username || req.user?.id || 'unknown';
@@ -246,13 +247,13 @@ learningRouter.get('/learning/feedback', wrap(async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
   const rows = await q(
     `SELECT f.id, f.message_id, f.session_id, f.feedback, f.corrected_intent, f.corrected_reply, f.note, f.created_by, f.updated_at,
-            m.message AS reply, m.intent, m.meta->'loop'->>'channel' AS channel, m.created_at AS replied_at,
+            m.message AS reply, m.intent, ${turnSql.channel} AS channel, m.created_at AS replied_at,
             (SELECT i.message FROM ai_messages i
               WHERE i.session_id = m.session_id AND i.direction = 'in' AND i.created_at <= m.created_at AND i.deleted_at IS NULL
               ORDER BY i.created_at DESC LIMIT 1) AS user_text
        FROM ai_message_feedback f
        JOIN ai_messages m ON m.id = f.message_id
-      WHERE ($1::text IS NULL OR f.feedback = $1) AND ($2::text IS NULL OR m.meta->'loop'->>'channel' = $2)
+      WHERE ($1::text IS NULL OR f.feedback = $1) AND ($2::text IS NULL OR ${turnSql.channel} = $2)
       ORDER BY f.updated_at DESC LIMIT $3`, [rating, channel, limit]);
   res.json({ ok: true, rows });
 }));

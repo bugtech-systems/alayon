@@ -11,6 +11,7 @@
 // Sessions (§7.1): a turn removed from learning is listed in ai_learning_exclusions; what was
 // learned only from it is switched off and its open proposals and picks are closed.
 import { q, one, nowMs, tx } from '../db.js';
+import { turnSql } from '../turns/turnRecord.js';
 
 export const SOURCES = ['training', 'unplaced', 'held', 'pick', 'rating'];
 export const STATUSES = ['open', 'done', 'approved', 'rejected'];
@@ -144,7 +145,7 @@ export async function setDone(ids, { done = true, by = null } = {}) {
 /** A session's turns with whether each is removed from learning. */
 export async function sessionTurns(sessionId) {
   const rows = await q(
-    `SELECT m.id, m.parent_id, m.direction, m.message, m.intent, m.created_at, m.meta->'loop'->>'channel' AS channel,
+    `SELECT m.id, m.parent_id, m.direction, m.message, m.intent, m.created_at, ${turnSql.channel} AS channel,
             (x.message_id IS NOT NULL) AS excluded, x.reason
        FROM ai_messages m LEFT JOIN ai_learning_exclusions x ON x.message_id = m.id
       WHERE m.session_id = $1 AND m.deleted_at IS NULL
@@ -159,11 +160,11 @@ export async function recentSessions({ limit = 50, channel = null } = {}) {
             count(*) FILTER (WHERE m.direction = 'in')::int AS turns,
             count(x.message_id) FILTER (WHERE m.direction = 'in')::int AS excluded,
             (array_agg(m.message ORDER BY m.created_at) FILTER (WHERE m.direction = 'in'))[1] AS first_message,
-            max(m.meta->'loop'->>'channel') AS channel
+            max(${turnSql.channel}) AS channel
        FROM ai_messages m LEFT JOIN ai_learning_exclusions x ON x.message_id = m.id
       WHERE m.session_id IS NOT NULL AND m.deleted_at IS NULL
       GROUP BY m.session_id
-     HAVING $2::text IS NULL OR max(m.meta->'loop'->>'channel') = $2
+     HAVING $2::text IS NULL OR max(${turnSql.channel}) = $2
       ORDER BY max(m.created_at) DESC LIMIT $1`, [Math.min(Number(limit) || 50, 200), channel]);
 }
 
