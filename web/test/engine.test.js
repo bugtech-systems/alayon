@@ -56,8 +56,8 @@ test('instruction override is refused in one step and writes nothing', () => {
 
 test('multi-intent messages proceed to the next intent in the same turn', () => {
   const s = fresh();
-  const t = runTurn(s, newSession({ mode: 'open' }), 'How do I refer a friend and also check my balance');
-  assert.deepEqual(t.iterations.map((i) => i.intent), ['referral_start', 'account_outstanding']);
+  const t = runTurn(s, newSession({ mode: 'open' }), 'How much is a slim refill and also check my balance');
+  assert.deepEqual(t.iterations.map((i) => i.intent), ['product_information', 'account_outstanding']);
 });
 
 test('bad feedback with a correction adds an example and lowers weights', () => {

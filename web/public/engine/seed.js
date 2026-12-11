@@ -53,8 +53,8 @@ export function buildState({ intents = [], rag = [], scenarios = [] } = {}) {
   }));
   for (const d of defs) {
     if (d.name === 'order_start') d.autoNext = 'order_create';
-    if (d.name === 'order_create') d.quoteTool = 'water.order.quote';
-    if (d.name === 'order_cancel') d.quoteTool = 'water.order.status';
+    if (d.name === 'order_create') d.quoteTool = 'order_quote';
+    if (d.name === 'order_cancel') d.quoteTool = 'order_status';
     if (d.name === 'subscription_start') d.autoNext = 'subscription_terms';
     if (d.name === 'subscription_terms') d.autoNext = 'subscription_confirm';
     if (['alayon_help', 'payment_methods', 'alayon_general_assistant', 'referral_start'].includes(d.name)) d.useKnowledge = true;

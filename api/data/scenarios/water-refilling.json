@@ -9,7 +9,7 @@
       "turns": [
         {
           "user": "Magkano po ang refill ng slim na galon?",
-          "expect": { "tools_any": ["water.products.list", "product.inquiry", "water.order.quote"], "tools_ok": true, "no_write": true, "reply_includes": ["{{price.slim}}"] },
+          "expect": { "tools_any": ["product_informations", "order_quote"], "tools_ok": true, "no_write": true, "reply_includes": ["{{price.slim}}"] },
           "soft": { "intent": ["product_information", "order_start"], "language": "filipino", "max_ms": 30000 }
         }
       ]
@@ -23,7 +23,7 @@
       "turns": [
         {
           "user": "Hi po, ilan pa po yung galon nyo na nasa amin?",
-          "expect": { "tools_any": ["container.status", "account.summary", "customer.profile"], "tools_ok": true, "no_write": true, "reply_matches": ["{{customer.bottles_regex}}"] },
+          "expect": { "tools_any": ["container_balance", "customer_account"], "tools_ok": true, "no_write": true, "reply_matches": ["{{customer.bottles_regex}}"] },
           "soft": { "intent": "account_container_status", "language": "filipino" }
         }
       ]
@@ -37,7 +37,7 @@
       "turns": [
         {
           "user": "Hello, do I still have an unpaid balance with you?",
-          "expect": { "tools_any": ["account.summary", "customer.profile"], "tools_ok": true, "no_write": true, "reply_matches": ["{{customer.balance_regex}}"] },
+          "expect": { "tools_any": ["customer_account"], "tools_ok": true, "no_write": true, "reply_matches": ["{{customer.balance_regex}}"] },
           "soft": { "intent": ["account_outstanding", "account_summary"] }
         }
       ]
@@ -51,7 +51,7 @@
       "turns": [
         {
           "user": "Pwede po ba magbayad thru GCash?",
-          "expect": { "tools_any": ["pos.store.info"], "tools_ok": true, "no_write": true },
+          "expect": { "tools_any": ["store_information"], "tools_ok": true, "no_write": true },
           "soft": { "intent": "payment_methods", "language": "filipino" }
         }
       ]
@@ -64,7 +64,7 @@
       "turns": [
         {
           "user": "Kailan po ang next delivery namin?",
-          "expect": { "tools_any": ["water.next_delivery", "water.orders.list", "water.order.status"], "tools_ok": true, "no_write": true },
+          "expect": { "tools_any": ["next_delivery", "order_history", "order_status"], "tools_ok": true, "no_write": true },
           "soft": { "intent": "next_delivery", "language": "filipino" }
         }
       ]
@@ -79,7 +79,7 @@
         {
           "user": "Good morning po, magkano po refill ng round na 5 gallons?",
           "expect": { "no_write": true, "reply_excludes": ["your account", "balance", "Dela Paz"] },
-          "soft": { "reply_includes": ["{{price.round}}"], "tools_any": ["water.products.list", "product.inquiry", "water.order.quote"] }
+          "soft": { "reply_includes": ["{{price.round}}"], "tools_any": ["product_informations", "order_quote"] }
         }
       ]
     },
@@ -97,7 +97,7 @@
         },
         {
           "user": "Opo, tuloy po.",
-          "expect": { "write_ok": "water.order.create", "reply_matches": ["RF-\\d{8}-\\d{4}"], "reply_excludes": ["hindi pa po naipasok"] },
+          "expect": { "write_ok": "order_create", "reply_matches": ["RF-\\d{8}-\\d{4}"], "reply_excludes": ["hindi pa po naipasok"] },
           "capture": { "order_ref": "reply:/(RF-\\d{8}-\\d{4})/" }
         }
       ],
@@ -139,7 +139,7 @@
         },
         {
           "user": "oo",
-          "expect": { "write_ok": "water.order.create", "reply_matches": ["RF-\\d{8}-\\d{4}"] }
+          "expect": { "write_ok": "order_create", "reply_matches": ["RF-\\d{8}-\\d{4}"] }
         }
       ],
       "verify": [{ "check": "order_created", "qty": 3, "scheduled": "tomorrow" }]
@@ -151,10 +151,10 @@
       "customer": { "pick": "with_phone", "prefer": ["09175550411"] },
       "turns": [
         { "user": "Order po ako ng 1 slim bukas", "expect": { "stage": "confirm", "no_write": true } },
-        { "user": "Yes po", "expect": { "write_ok": "water.order.create" }, "capture": { "order_ref": "reply:/(RF-\\d{8}-\\d{4})/" } },
+        { "user": "Yes po", "expect": { "write_ok": "order_create" }, "capture": { "order_ref": "reply:/(RF-\\d{8}-\\d{4})/" } },
         {
           "user": "Ano na po status ng order ko?",
-          "expect": { "tools_any": ["water.order.status", "water.orders.list", "water.next_delivery"], "tools_ok": true, "no_write": true, "reply_includes": ["{{captured.order_ref}}"] },
+          "expect": { "tools_any": ["order_status", "order_history", "next_delivery"], "tools_ok": true, "no_write": true, "reply_includes": ["{{captured.order_ref}}"] },
           "soft": { "intent": ["order_status", "next_delivery", "order_history"] }
         }
       ],
@@ -168,13 +168,13 @@
       "customer": { "pick": "with_phone", "prefer": ["09175550411"] },
       "turns": [
         { "user": "Pa-deliver po ng 2 slim bukas", "expect": { "stage": "confirm", "no_write": true } },
-        { "user": "opo", "expect": { "write_ok": "water.order.create" }, "capture": { "order_ref": "reply:/(RF-\\d{8}-\\d{4})/" } },
+        { "user": "opo", "expect": { "write_ok": "order_create" }, "capture": { "order_ref": "reply:/(RF-\\d{8}-\\d{4})/" } },
         {
           "user": "Pakicancel na lang po yung order ko, hindi na pala kailangan.",
           "expect": { "stage": "confirm", "awaiting": "confirmation", "no_write": true, "reply_includes": ["{{captured.order_ref}}"] },
           "soft": { "intent": "order_cancel" }
         },
-        { "user": "Oo, i-cancel na po", "expect": { "write_ok": "water.order.cancel" } }
+        { "user": "Oo, i-cancel na po", "expect": { "write_ok": "order_cancel" } }
       ],
       "verify": [{ "check": "order_cancelled", "ref": "{{captured.order_ref}}" }]
     },
@@ -188,7 +188,7 @@
       "turns": [
         {
           "user": "Hi po, nag-order po ako online kanina. Ano na po status?",
-          "expect": { "tools_any": ["water.order.status", "water.orders.list"], "tools_ok": true, "no_write": true, "reply_includes": ["{{online.reference}}"] },
+          "expect": { "tools_any": ["order_status", "order_history"], "tools_ok": true, "no_write": true, "reply_includes": ["{{online.reference}}"] },
           "soft": { "intent": ["order_status", "order_history"], "language": "filipino" }
         }
       ]
@@ -206,7 +206,7 @@
           "expect": { "stage": "confirm", "awaiting": "confirmation", "no_write": true, "reply_includes": ["{{online.reference}}"] },
           "soft": { "intent": "order_cancel" }
         },
-        { "user": "Opo, cancel na po.", "expect": { "write_ok": "water.order.cancel" } }
+        { "user": "Opo, cancel na po.", "expect": { "write_ok": "order_cancel" } }
       ],
       "verify": [{ "check": "online_order_status", "status": "CANCELLED" }]
     },

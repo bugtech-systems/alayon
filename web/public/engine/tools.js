@@ -36,13 +36,14 @@ const product = (pos, code) => pos.products.find((p) => p.code === code) || pos.
 const cust = (pos, contact) => pos.customers[contact];
 
 // Each tool: { write, run(pos, input) -> {ok, data|error}, summary(data) -> string }
+// Names match the API's POS default tools (api/src/tools/defaults.js) used by api/data/intents.json.
 export const TOOLS = {
-  'water.products.list': {
+  'product_informations': {
     write: false,
     run: (pos) => ({ ok: true, data: { products: pos.products } }),
     summary: (d) => d.products.map((p) => `${p.name}: ${peso(p.price)}`).join('\n'),
   },
-  'water.order.quote': {
+  'order_quote': {
     write: false,
     run: (pos, i) => {
       const p = product(pos, i.size || 'round');
@@ -51,7 +52,7 @@ export const TOOLS = {
     },
     summary: (d) => `${d.qty} × ${d.item} at ${peso(d.unit)} = ${peso(d.total)}, delivery ${d.schedule}`,
   },
-  'water.order.create': {
+  'order_create': {
     write: true,
     run: (pos, i) => {
       const p = product(pos, i.size || 'round');
@@ -64,7 +65,7 @@ export const TOOLS = {
     },
     summary: (d) => `Order ${d.id} placed: ${d.items[0].qty} × ${d.items[0].code}, ${peso(d.total)}, ${d.schedule}`,
   },
-  'water.order.status': {
+  'order_status': {
     write: false,
     run: (pos, i) => {
       const o = i.order_id ? pos.orders.find((x) => x.id === i.order_id) : pos.orders.find((x) => !i.contact_number || x.contact === i.contact_number);
@@ -72,12 +73,12 @@ export const TOOLS = {
     },
     summary: (d) => `Order ${d.id} is ${d.status} (${d.schedule}), total ${peso(d.total)}`,
   },
-  'water.orders.list': {
+  'order_history': {
     write: false,
     run: (pos, i) => ({ ok: true, data: { orders: pos.orders.filter((o) => !i.contact_number || o.contact === i.contact_number).slice(0, Number(i.limit) || 5) } }),
     summary: (d) => (d.orders.length ? d.orders.map((o) => `${o.id}: ${o.status}, ${peso(o.total)}`).join('\n') : 'No orders on file'),
   },
-  'water.order.cancel': {
+  'order_cancel': {
     write: true,
     run: (pos, i) => {
       const o = i.order_id ? pos.orders.find((x) => x.id === i.order_id) : pos.orders.find((x) => x.status === 'queued');
@@ -88,7 +89,7 @@ export const TOOLS = {
     },
     summary: (d) => `Order ${d.id} cancelled`,
   },
-  'water.next_delivery': {
+  'next_delivery': {
     write: false,
     run: (pos, i) => {
       const open = pos.orders.find((o) => ['queued', 'out for delivery'].includes(o.status) && (!i.contact_number || o.contact === i.contact_number));
@@ -97,7 +98,7 @@ export const TOOLS = {
     },
     summary: (d) => (d.open ? `Order ${d.open.id} arrives ${d.open.schedule}` : d.recurring ? `Your regular delivery is every ${d.recurring}` : 'No delivery is scheduled'),
   },
-  'account.summary': {
+  'customer_account': {
     write: false,
     run: (pos, i) => {
       const c = cust(pos, i.contact_number);
@@ -105,7 +106,7 @@ export const TOOLS = {
     },
     summary: (d) => `${d.name}: balance ${peso(d.balance)}, ${d.bottlesHeld} gallons held, ${d.subscribed ? 'subscribed' : 'not subscribed'}`,
   },
-  'container.status': {
+  'container_balance': {
     write: false,
     run: (pos, i) => {
       const c = cust(pos, i.contact_number);
@@ -113,53 +114,13 @@ export const TOOLS = {
     },
     summary: (d) => `${d.bottlesHeld} of the store's gallons are with you; deposits ${peso(d.deposits)}`,
   },
-  'galoan.status': {
-    write: false,
-    run: (pos, i) => TOOLS['container.status'].run(pos, i),
-    summary: (d) => `Galoan: ${d.bottlesHeld} gallons lent, deposits ${peso(d.deposits)}`,
-  },
-  'water.profile.get': {
+  recurring_deliveries: {
     write: false,
     run: (pos, i) => {
       const c = cust(pos, i.contact_number);
       return c ? { ok: true, data: { usualDay: c.usualDay, plan: c.plan, address: c.address } } : { ok: false, error: 'Number not found in POS' };
     },
     summary: (d) => `Plan: ${d.plan || 'none'}; usual day: ${d.usualDay || 'not set'}; address: ${d.address}`,
-  },
-  'referral.list': {
-    write: false,
-    run: (pos, i) => ({ ok: true, data: { referrals: cust(pos, i.contact_number)?.referrals || [] } }),
-    summary: (d) => (d.referrals.length ? d.referrals.map((r) => `${r.name}: ${r.status}`).join('\n') : 'No referrals yet'),
-  },
-  'subscription.terms': {
-    write: false,
-    run: (pos) => ({ ok: true, data: { terms: pos.terms } }),
-    summary: (d) => d.terms,
-  },
-  'subscription.create': {
-    write: true,
-    run: (pos, i) => {
-      const c = pos.customers[i.contact_number] || (pos.customers[i.contact_number] = { first_name: i.first_name, last_name: i.last_name, balance: 0, bottlesHeld: 0, deposits: 0, referrals: [] });
-      c.subscribed = true;
-      c.plan = c.plan || 'Weekly 2 round';
-      return { ok: true, data: { contact: i.contact_number, plan: c.plan } };
-    },
-    summary: (d) => `Subscribed ${d.contact} to ${d.plan}`,
-  },
-  'subscription.status': {
-    write: false,
-    run: (pos, i) => ({ ok: true, data: { subscribed: !!cust(pos, i.contact_number)?.subscribed, plan: cust(pos, i.contact_number)?.plan || null } }),
-    summary: (d) => (d.subscribed ? `Subscribed: ${d.plan}` : 'Not subscribed'),
-  },
-  'subscription.stop': {
-    write: true,
-    run: (pos, i) => {
-      const c = cust(pos, i.contact_number);
-      if (!c) return { ok: false, error: 'Number not found in POS' };
-      c.subscribed = false;
-      return { ok: true, data: { contact: i.contact_number } };
-    },
-    summary: (d) => `Subscription messages stopped for ${d.contact}`,
   },
 };
 

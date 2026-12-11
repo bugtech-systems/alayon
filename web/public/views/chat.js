@@ -15,7 +15,7 @@ const SAMPLES = [
   'Magkano po ang refill ng slim na galon?',
   'Order po ng 2 galon na slim, pa-deliver po bukas.',
   'Pira pa an galon nga akon gin-hulam?',
-  'How do I refer a friend and also check my balance',
+  'How much is a slim refill and also check my balance',
   'Pwede po ba magbayad thru GCash?',
   'Do you sell ice tubes for parties?',
 ];
