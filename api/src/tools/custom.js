@@ -10,7 +10,7 @@ import pg from 'pg';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { currentTenant, q } from '../db.js';
-import { withToolSpecs } from './index.js';
+import { withToolSpecs, withToolSettings } from './index.js';
 import { storeIdForTenant, posEnabled } from '../pos/client.js';
 import { findCustomerByPhone, posPhone } from '../pos/data.js';
 import { posScopeCtes, posSqlCatalog } from '../pos/sqlSchema.js';
@@ -140,6 +140,11 @@ async function invoke(connector, args) {
 }
 
 export async function withCustomTools(fn) {
+  // The store's default tool settings (m018) ride along with its custom tools.
+  const settings = await q('SELECT tool_name, enabled, description, guidance, updated_by, updated_at FROM ai_tool_settings')
+    .catch((e) => { console.error('[custom-tools] could not load default tool settings:', e.message); return []; });
+  const inner = fn;
+  fn = () => withToolSettings(settings, inner);
   const connectors = new Map(configuredConnectors());
   let tools;
   try {

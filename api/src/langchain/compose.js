@@ -10,6 +10,7 @@ import {
 } from '../memory/prompt.js';
 import { personaLine, profileSettings } from './agentProfile.js';
 import { isRepeat } from './repeatGuard.js';
+import { listLines } from './toolData.js';
 
 const PROMPT_VERSION = 'compose.v10';
 
@@ -467,6 +468,9 @@ function buildPayload({
     if (toolResult.ok !== false && isEmptyResult(toolResult)) lines.push('found: nothing (say so plainly; do not make up a result)');
     const flat = formatSlots(toolContext?.fields || toolResult.data || {});
     if (flat) lines.push(`result:\n${flat}`);
+    // The store's own note on describing this tool's results (Studio, ai_tool_settings).
+    const guidance = toolResult.tool ? getTool(toolResult.tool)?.guidance : null;
+    if (guidance) lines.push(`store guidance: ${oneLine(guidance)}`);
     S.push(`# TOOL RESULT\n${lines.join('\n')}`);
   } else if (action === 'proceed' || baseAction === 'proceed') {
     S.push(`# TOOL RESULT\n(none — answer from knowledge and slots)`);
@@ -476,7 +480,7 @@ function buildPayload({
     S.push(`# TOOL CHAIN\n${allToolRuns
       .map((r, i) => {
         const result = r.result || r.data || {};
-        const data = formatSlots(result?.data || r.data || {}).slice(0, 1200);
+        const data = formatSlots(result?.data || r.data || {}).slice(0, 3000);
         return `- step ${i + 1} ${r.tool}: ${r.ok ? 'ok' : `fail (${oneLine(r.error || 'error')})`}`
           + (data ? `\n  result:\n${data}` : '');
       })
@@ -660,7 +664,11 @@ function formatSlots(obj, prefix = '', out = [], depth = 0) {
     if (v == null || v === '') continue;
     const key = prefix ? `${prefix}.${k}` : k;
     if (typeof v === 'object' && !Array.isArray(v)) formatSlots(v, key, out, depth + 1);
-    else if (Array.isArray(v)) out.push(`${key}: [${v.length} item${v.length === 1 ? '' : 's'}]`);
+    // A list shows its items (toolData.js), not just how many: the reply answers from them.
+    else if (Array.isArray(v)) {
+      if (!v.length) out.push(`${key}: none`);
+      else { out.push(`${key} (${v.length}):`); out.push(...listLines(v)); }
+    }
     else out.push(`${key}: ${oneLine(v)}`);
   }
   return out.join('\n');

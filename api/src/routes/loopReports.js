@@ -21,7 +21,7 @@
 import { Router } from 'express';
 import { q as dbRows, one as dbOne } from '../db.js';
 import {
-  turnFilter as turnWhere, turnFilterFromQuery, turnSql, turnSqlFor, TURN_COLUMNS, readTurn, turnView, turnsCsv, stageOutcomeLabel, outcomeOf,
+  turnFilter as turnWhere, turnFilterFromQuery, turnSql, turnSqlFor, bucketSql, TURN_COLUMNS, readTurn, turnView, turnsCsv, stageOutcomeLabel, outcomeOf,
 } from '../turns/turnRecord.js';
 
 // Reports always answer: a query that fails (an older database, a missing column) empties
@@ -35,8 +35,8 @@ const DAY = 86_400_000;
 const STAGES = ['total', 'customer', 'retrieve', 'classify', 'agent', 'compose', 'persist'];
 
 function range(req) {
-  const { from, to } = turnFilterFromQuery(req.query);
-  return { from, to };
+  const { from, to, tzMinutes } = turnFilterFromQuery(req.query);
+  return { from, to, tz: tzMinutes };
 }
 
 /** WHERE clause for the Turns a report covers (the Turn record module's filter). */
@@ -48,7 +48,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);
-    const { from, to } = range(req);
+    const { from, to, tz } = range(req);
     const span = to - from;
     const bucketMs = span <= 2 * DAY ? 3_600_000 : DAY;
 
@@ -98,8 +98,8 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
                   count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(${turnSql.tools}) t
                                                   WHERE (t->>'write')::boolean AND NOT (t->>'ok')::boolean))::int AS writes_failed
              FROM ai_messages m WHERE ${where}`, params),
-      q(`SELECT ${turnSql.language('in')} AS lang_in, ${turnSql.language('out')} AS lang_out, count(*)::int AS n
-           FROM ai_messages m WHERE ${where} GROUP BY 1, 2 ORDER BY 3 DESC`, params),
+      q(`SELECT ${turnSql.language('in')} AS lang_in, ${turnSql.language('out')} AS lang_out, ${turnSql.language('match')} AS match, count(*)::int AS n
+           FROM ai_messages m WHERE ${where} GROUP BY 1, 2, 3 ORDER BY 4 DESC`, params),
       q(`SELECT COALESCE(m.intent,'?') AS intent, count(*)::int AS turns,
                 avg(${turnSql.confidence}) AS avg_confidence,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY ${turnSql.timing('total')}) AS p50_ms,
@@ -111,7 +111,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
                 count(*) FILTER (WHERE ${turnSql.routedBy} = 'promoted_override')::int AS overrides,
                 count(*) FILTER (WHERE ${turnSql.language('match')} = 'false')::int AS lang_mismatch
            FROM ai_messages m WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`, params),
-      q(`SELECT (m.created_at / ${bucketMs}) * ${bucketMs} AS bucket, count(*)::int AS turns,
+      q(`SELECT ${bucketSql('m.created_at', bucketMs, tz)} AS bucket, count(*)::int AS turns,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY ${turnSql.timing('total')}) AS p50_ms,
                 count(*) FILTER (WHERE m.stage = 'fallback' OR ${turnSql.fatal})::int AS failures,
                 count(*) FILTER (WHERE jsonb_array_length(${turnSql.guards}) > 0)::int AS guarded
@@ -122,8 +122,9 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
                 count(*) FILTER (WHERE ok)::int AS ok,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS p50_ms,
                 percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms
-           FROM ai_tool_audit WHERE created_at >= $1 AND created_at <= $2 AND duration_ms IS NOT NULL
-          GROUP BY 1 ORDER BY 2 DESC`, [from, to]).catch(() => []),
+           FROM ai_tool_audit a WHERE a.created_at >= ${from} AND a.created_at <= ${to} AND a.duration_ms IS NOT NULL
+            AND a.session_id IN (SELECT m.session_id FROM ai_messages m WHERE ${where})
+          GROUP BY 1 ORDER BY 2 DESC`, params).catch(() => []),
       one(`SELECT count(*)::int AS n FROM ai_messages m
             WHERE m.deleted_at IS NULL AND m.direction = 'out' AND NOT (${turnSql.hasRecord})
               AND m.created_at >= $1 AND m.created_at <= $2`, [from, to]),
@@ -132,7 +133,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
            JOIN LATERAL (
              SELECT p.intent FROM ai_messages p
               WHERE p.session_id = m.session_id AND p.direction = 'out'
-                AND p.deleted_at IS NULL AND ${turnSqlFor('p').hasRecord} AND p.created_at >= $1
+                AND p.deleted_at IS NULL AND ${turnSqlFor('p').hasRecord} AND NOT (${turnSqlFor('p').superseded}) AND p.created_at >= $1
                 AND (p.created_at, p.id) < (m.created_at, m.id)
               ORDER BY p.created_at DESC, p.id DESC LIMIT 1
            ) previous ON true
@@ -170,9 +171,9 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
       tool_latency: audit.map((a) => ({ ...a, p50_ms: r(a.p50_ms), p95_ms: r(a.p95_ms) })),
       confirmation: confirm || { asked: 0, approved: 0 },
       language: {
-        pairs: langs,
-        mismatch: langs.filter((l) => l.lang_in && l.lang_in !== 'en' && l.lang_in !== 'unknown' && l.lang_out === 'en')
-          .reduce((a, b) => a + b.n, 0),
+        pairs: langs.map(({ match, ...pair }) => pair),
+        // The turn record's own verdict (loopRecord.js languageMatches), as the intents table counts it.
+        mismatch: langs.filter((l) => l.match === 'false').reduce((a, b) => a + b.n, 0),
       },
       intents: intents.map((i) => ({
         ...i,
@@ -308,19 +309,21 @@ loopReportsRouter.get('/analytics/loop/flows', async (req, res, next) => {
 /* ── Training: feedback, Review decisions and memory, over time and per intent ── */
 loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
   try {
-    const { from, to } = range(req);
+    const { from, to, tz } = range(req);
     const bucketMs = to - from <= 2 * DAY ? 3_600_000 : DAY;
     const params = [];
     const where = turnFilter(req, params);
     const [feedback, suggestions, memoryAdded, memory, intents, procedures, pendingInbox] = await Promise.all([
-      q(`SELECT (f.created_at / ${bucketMs}) * ${bucketMs} AS bucket,
+      // Ratings of the Turns this report covers (same Conversations, mode and intent filters).
+      q(`SELECT ${bucketSql('f.created_at', bucketMs, tz)} AS bucket,
                 count(*) FILTER (WHERE f.feedback IN ('up','like','good'))::int AS good,
                 count(*) FILTER (WHERE f.feedback IN ('down','dislike','bad'))::int AS bad,
                 count(*) FILTER (WHERE f.feedback = 'correction' OR f.corrected_intent IS NOT NULL OR f.corrected_reply IS NOT NULL)::int AS corrected
-           FROM ai_message_feedback f WHERE f.created_at >= $1 AND f.created_at <= $2 GROUP BY 1 ORDER BY 1`, [from, to]).catch(() => []),
+           FROM ai_message_feedback f JOIN ai_messages m ON m.id = f.message_id
+          WHERE ${where} GROUP BY 1 ORDER BY 1`, params),
       q(`SELECT kind, status, count(*)::int AS n FROM ai_training_suggestions
           WHERE created_at >= $1 AND created_at <= $2 GROUP BY 1, 2`, [from, to]).catch(() => []),
-      q(`SELECT (created_at / ${bucketMs}) * ${bucketMs} AS bucket, COALESCE(memory_type, kind) AS store, count(*)::int AS n
+      q(`SELECT ${bucketSql('created_at', bucketMs, tz)} AS bucket, COALESCE(memory_type, kind) AS store, count(*)::int AS n
            FROM ai_training WHERE deleted_at IS NULL AND created_at >= $1 AND created_at <= $2 GROUP BY 1, 2 ORDER BY 1`, [from, to]).catch(() => []),
       q(`SELECT COALESCE(memory_type, kind) AS store, count(*)::int AS n, count(*) FILTER (WHERE is_active)::int AS active,
                 avg(quality) AS avg_quality, count(*) FILTER (WHERE quality < 0.9)::int AS demoted, count(*) FILTER (WHERE quality > 1.05)::int AS boosted

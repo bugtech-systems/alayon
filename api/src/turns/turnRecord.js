@@ -146,7 +146,16 @@ export function turnFilterFromQuery(query = {}) {
     toolFailed: query.tool_failed === 'true', langMismatch: query.lang_mismatch === 'true', fatal: query.fatal === 'true',
     slowMs: Number(query.slow_ms) || null, sessionId: str(query.session_id),
     text: query.q ? String(query.q).slice(0, 100) : null,
+    // Minutes east of UTC, from the viewer's browser: day buckets follow their local day.
+    tzMinutes: Math.max(-840, Math.min(840, Math.round(Number(query.tz) || 0))),
   };
+}
+
+/** SQL for the start of the bucket a millisecond timestamp falls in, on the viewer's clock. */
+export function bucketSql(column, bucketMs, tzMinutes = 0) {
+  const off = Math.round(Number(tzMinutes) || 0) * 60_000;
+  const b = Math.max(1, Math.round(Number(bucketMs) || 1));
+  return off ? `(((${column} + ${off}) / ${b}) * ${b} - ${off})` : `((${column} / ${b}) * ${b})`;
 }
 
 /**

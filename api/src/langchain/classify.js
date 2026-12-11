@@ -122,7 +122,7 @@ export async function classifyTurn({
   // An answer without a confidence ({"intent":"subscription_status"}) is no better: the turn
   // would go ahead at 0. The short pick gives the confidence (and may correct the intent).
   let retried = false;
-  const noConfidence = allowedNames.includes(parsed?.intent) && !Number.isFinite(Number(parsed?.confidence ?? NaN));
+  const noConfidence = pickedWithoutConfidence(parsed, allowedNames);
   if ((!allowedNames.includes(parsed?.intent) || noConfidence) && allowedNames.length && !rawText.startsWith('GENERATE_ERROR')) {
     try {
       const res = await generate({
@@ -457,7 +457,7 @@ ACTIVE_FLOW_MODE: ${flowMode}
 ACTIVE_INTENT_DIRECTIVE: ${oneLine(directive) || '(none)'}
 
 SCHEMA
-{"intent":"<allowed>","next_intent":"<allowed-or-null>","turn_relation":"answering_question|new_topic|continuation|correction","confidence":0.0,"action":"proceed|ask|confirm|handoff|respond","tool_name":null,"tool_args":{},"slots_update":{},"slots_remove":[],"reason":""}`;
+{"intent":"<allowed>","next_intent":"<allowed-or-null>","turn_relation":"answering_question|new_topic|continuation|correction","confidence":<how sure you are, 0.05 to 1>,"action":"proceed|ask|confirm|handoff|respond","tool_name":null,"tool_args":{},"slots_update":{},"slots_remove":[],"reason":""}`;
 }
 
 
@@ -856,6 +856,18 @@ export function pickPromotedOverride(promoted, allowedNames, session, modelInten
 }
 
 /** A minimal intent-picking prompt for the retry: names and one-line descriptions only. */
+/**
+ * True when the model picked an allowed intent but gave no real confidence: none, not a
+ * number, or exactly 0. A 0 next to a picked intent is the schema's placeholder copied back,
+ * not a judgement (a model with no idea would not have picked one), and it would send the
+ * turn to the fallback. The short pick then supplies the confidence.
+ */
+export function pickedWithoutConfidence(parsed, allowedNames = []) {
+  if (!allowedNames.includes(parsed?.intent)) return false;
+  const c = Number(parsed?.confidence ?? NaN);
+  return !Number.isFinite(c) || c === 0;
+}
+
 export function shortPickPrompt(intents = []) {
   const list = intents.filter((i) => i?.name).map((i) => `- ${i.name}: ${String(i.description || i.metadata?.description || '').replace(/\s+/g, ' ').slice(0, 140)}`).join('\n');
   return `Pick the one intent that matches the customer's message. Reply with JSON only: {"intent": "<name from the list>", "confidence": <0 to 1>}.\nIntents:\n${list}`;

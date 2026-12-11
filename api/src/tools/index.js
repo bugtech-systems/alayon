@@ -21,15 +21,62 @@ export const withToolSpecs = (specs, fn) => scopedTools.run(new Map(specs.map((s
  *  A store whose type is not known yet sees every tool. */
 const servesStore = (spec, type = businessTypeForTenant()) =>
   !spec.business_types || !type || spec.business_types.includes(type);
+
+/* The open store's settings for the default tools (ai_tool_settings, migration m018): a tool
+ * switched off is gone for that store; a rewritten description and the store's guidance
+ * replace what the agent and the composer read. Loaded per request and per turn by
+ * withCustomTools (custom.js). */
+const storeSettings = new AsyncLocalStorage();
+export const withToolSettings = (rows, fn) =>
+  storeSettings.run(new Map((rows || []).map((row) => [row.tool_name, row])), fn);
+const settingOf = (name) => storeSettings.getStore()?.get(name) || null;
+
+/** A default tool as the open store set it, or undefined when the store removed it. */
+function asStoreSet(spec) {
+  if (!spec || spec.source !== 'default') return spec;
+  const setting = settingOf(spec.name);
+  if (!setting) return spec;
+  if (setting.enabled === false) return undefined;
+  if (!setting.description && !setting.guidance) return spec;
+  return Object.freeze({ ...spec, description: setting.description || spec.description, guidance: setting.guidance || null });
+}
+
 const lookup = (name) => {
   const spec = REGISTRY.get(name);
-  if (spec) return servesStore(spec) ? spec : undefined;
+  if (spec) return servesStore(spec) ? asStoreSet(spec) : undefined;
   return scopedTools.getStore()?.get(name);
 };
 const available = () => {
   const type = businessTypeForTenant();
-  return [...[...REGISTRY.values()].filter((spec) => servesStore(spec, type)), ...(scopedTools.getStore()?.values() ?? [])];
+  return [
+    ...[...REGISTRY.values()].filter((spec) => servesStore(spec, type)).map(asStoreSet).filter(Boolean),
+    ...(scopedTools.getStore()?.values() ?? []),
+  ];
 };
+
+/**
+ * Every default tool this store's business type is offered, removed ones included, each with
+ * the store's setting: what Studio lists so an owner can edit, remove or restore one.
+ */
+export function defaultToolsForStore() {
+  const type = businessTypeForTenant();
+  return [...REGISTRY.values()]
+    .filter((spec) => spec.source === 'default' && servesStore(spec, type))
+    .map((spec) => {
+      const setting = settingOf(spec.name);
+      return {
+        spec,
+        enabled: setting?.enabled !== false,
+        description: setting?.description || null,
+        guidance: setting?.guidance || null,
+        updated_at: setting?.updated_at == null ? null : Number(setting.updated_at),
+        updated_by: setting?.updated_by || null,
+      };
+    });
+}
+
+/** True when the open store switched this default tool off. */
+export const isRemovedForStore = (name) => REGISTRY.get(name)?.source === 'default' && settingOf(name)?.enabled === false;
 
 export function register(spec) {
   if (!spec?.name || typeof spec.handler !== 'function') {
@@ -78,6 +125,7 @@ export function listToolSpecs() {
     source: t.source || (t.custom ? 'custom' : t.learning ? 'training' : 'platform'),
     business_types: t.business_types || null,
     endpoints: t.endpoints || [],
+    guidance: t.guidance || null,
     handler: t.handler
   }));
 }
@@ -156,6 +204,7 @@ export async function run(name, ctx) {
 export async function runTool(name, argsOrCtx, extra = {}) {
   const tool = lookup(name);
   if (!tool) {
+    if (isRemovedForStore(name)) return { ok: false, message: `${name} is switched off for this store.`, data: null, error: 'tool_removed' };
     return { ok: false, message: `Unknown tool: ${name}`, data: null };
   }
 
@@ -295,6 +344,8 @@ function normalizeSpec(raw) {
     parameters,
     // Read-only tool that shows what a write would do (price, totals) before the customer confirms.
     preview: raw.preview || null,
+    // The store's own note on when to use the tool and how to describe its results.
+    guidance: raw.guidance || null,
     handler: raw.handler,
   });
 }
@@ -329,6 +380,7 @@ export function toolsCatalog() {
       parameters: n.parameters,
       requires: n.requires,
       write: n.write,
+      guidance: n.guidance,
     });
   }
   return out.sort(

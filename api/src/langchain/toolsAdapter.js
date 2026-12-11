@@ -65,6 +65,7 @@ export function wrapTool(toolDef, { session, provenance = null } = {}) {
   const isWrite = isWriteTool(toolDef.name);
   const description = [
     toolDef.description || `Tool: ${toolDef.name}`,
+    toolDef.guidance ? `Store guidance: ${toolDef.guidance}` : null,
     toolDef.requires?.length ? `Required args: ${toolDef.requires.join(', ')}` : null,
     isWrite ? 'WRITE OPERATION — confirmation may be required.' : null,
   ]

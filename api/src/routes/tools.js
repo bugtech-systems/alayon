@@ -1,7 +1,7 @@
 // src/routes/tools.js
 import { Router } from 'express';
 import { q, nowMs, newId } from '../db.js';
-import { listToolSpecs, getTool, runTool, isWriteTool } from '../tools/index.js';
+import { listToolSpecs, getTool, runTool, isWriteTool, defaultToolsForStore } from '../tools/index.js';
 import { log } from '../logger.js';
 import { guardedCall, GuardError } from '../tools/guard.js';
 import { ADMIN_ROLES } from '../auth/middleware.js';
@@ -33,6 +33,89 @@ toolsRouter.get('/tools', (_req, res) => {
   }
 });
 
+/* ── GET /tools/registry ─────────────────────────────────── */
+toolsRouter.get('/tools/registry', (_req, res) => {
+  const tools = listToolSpecs().map((t) => ({
+    name: t.name,
+    mutating: !!t.mutating,
+    requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
+  }));
+  res.json({ ok: true, tools });
+});
+
+/* ── Default tools: per-store settings (ai_tool_settings, migration m018) ──
+ * GET    /tools/defaults          every default tool this store is offered, removed ones too
+ * PUT    /tools/defaults/:name    { enabled?, description?, guidance? } (owner or manager)
+ * DELETE /tools/defaults/:name    back to the shipped tool (owner or manager)
+ */
+const defaultView = ({ spec, enabled, description, guidance, updated_at, updated_by }) => ({
+  name: spec.name,
+  enabled,
+  description: description || spec.description || '',
+  shipped_description: spec.description || '',
+  customized: Boolean(description || guidance),
+  guidance,
+  mutating: !!spec.mutating,
+  args: spec.args || null,
+  requires: Array.isArray(spec.required_args) ? spec.required_args : (spec.mutating && spec.args ? Object.keys(spec.args) : []),
+  business_types: spec.business_types || null,
+  endpoints: spec.endpoints || [],
+  preview: spec.preview || null,
+  updated_at, updated_by,
+});
+
+toolsRouter.get('/tools/defaults', (_req, res) => {
+  res.json({ ok: true, business_type: businessTypeForTenant(), tools: defaultToolsForStore().map(defaultView) });
+});
+
+const text = (v, max) => {
+  if (v === undefined) return undefined;
+  const s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
+  if (s.length > max) throw Object.assign(new Error(`keep it under ${max} characters`), { status: 400 });
+  return s || null;
+};
+
+toolsRouter.put('/tools/defaults/:name', async (req, res, next) => {
+  try {
+    if (!ADMIN_ROLES.includes(req.user?.role)) return res.status(403).json({ ok: false, error: 'an owner or manager edits tools' });
+    const current = defaultToolsForStore().find((t) => t.spec.name === req.params.name);
+    if (!current) return res.status(404).json({ ok: false, error: 'not a default tool of this store' });
+    const body = req.body || {};
+    if (body.enabled !== undefined && typeof body.enabled !== 'boolean') return res.status(400).json({ ok: false, error: 'enabled is true or false' });
+    let description; let guidance;
+    try { description = text(body.description, 600); guidance = text(body.guidance, 1000); } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
+    // The shipped wording saved back is no customization.
+    if (description && description === current.spec.description) description = null;
+    const saved = {
+      enabled: body.enabled ?? current.enabled,
+      description: description === undefined ? current.description : description,
+      guidance: guidance === undefined ? current.guidance : guidance,
+    };
+    const by = req.user?.username || req.user?.sub || null;
+    if (saved.enabled && !saved.description && !saved.guidance) {
+      await q(`DELETE FROM ai_tool_settings WHERE tool_name = $1`, [current.spec.name]);
+    } else {
+      await q(`INSERT INTO ai_tool_settings (tool_name, enabled, description, guidance, updated_by, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (tenant_id, tool_name) DO UPDATE SET enabled = EXCLUDED.enabled, description = EXCLUDED.description,
+                 guidance = EXCLUDED.guidance, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+        [current.spec.name, saved.enabled, saved.description, saved.guidance, by, nowMs()]);
+    }
+    log.info('[tools/defaults]', current.spec.name, saved.enabled ? 'on' : 'removed', by);
+    res.json({ ok: true, tool: defaultView({ spec: current.spec, ...saved, updated_at: nowMs(), updated_by: by }) });
+  } catch (e) { next(e); }
+});
+
+toolsRouter.delete('/tools/defaults/:name', async (req, res, next) => {
+  try {
+    if (!ADMIN_ROLES.includes(req.user?.role)) return res.status(403).json({ ok: false, error: 'an owner or manager edits tools' });
+    const current = defaultToolsForStore().find((t) => t.spec.name === req.params.name);
+    if (!current) return res.status(404).json({ ok: false, error: 'not a default tool of this store' });
+    await q(`DELETE FROM ai_tool_settings WHERE tool_name = $1`, [current.spec.name]);
+    res.json({ ok: true, tool: defaultView({ spec: current.spec, enabled: true, description: null, guidance: null, updated_at: null, updated_by: null }) });
+  } catch (e) { next(e); }
+});
+
 /* ── GET /tools/:name ────────────────────────────────────── */
 toolsRouter.get('/tools/:name', (req, res) => {
   const spec = getTool(req.params.name);
@@ -44,16 +127,6 @@ toolsRouter.get('/tools/:name', (req, res) => {
     requires: spec.requires,
     parameters: spec.parameters,
   });
-});
-
-/* ── GET /tools/registry ─────────────────────────────────── */
-toolsRouter.get('/tools/registry', (_req, res) => {
-  const tools = listToolSpecs().map((t) => ({
-    name: t.name,
-    mutating: !!t.mutating,
-    requires: Array.isArray(t.required_args) ? t.required_args : (t.mutating && t.args ? Object.keys(t.args) : []),
-  }));
-  res.json({ ok: true, tools });
 });
 
 /* ── POST /tools/:name/check ─────────────────────────────── */

@@ -73,6 +73,27 @@ export type ToolSpec = {
   preview?: string | null;
 };
 
+/** A default tool as this store set it (api GET /tools/defaults, ai_tool_settings). */
+export type DefaultTool = ToolSpec & {
+  /** False when the store removed it: the agent and intents cannot call it until restored. */
+  enabled: boolean;
+  /** The description the agent reads; the store's rewrite or the shipped one. */
+  description: string;
+  shipped_description: string;
+  customized: boolean;
+  /** The store's note on when to use the tool and how to describe its results. */
+  guidance: string | null;
+  updated_at: number | null;
+  updated_by: string | null;
+};
+
+export const defaultToolsApi = {
+  list: (signal?: AbortSignal) => api<{ tools: DefaultTool[]; business_type: string | null }>('/tools/defaults', { signal }),
+  save: (name: string, body: { enabled?: boolean; description?: string | null; guidance?: string | null }) =>
+    api<{ tool: DefaultTool }>(`/tools/defaults/${encodeURIComponent(name)}`, { method: 'PUT', body }),
+  reset: (name: string) => api<{ tool: DefaultTool }>(`/tools/defaults/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+};
+
 /** Slot list from the stored column, which older rows keep as strings or a JSON string. */
 export function slotsOf(raw: unknown): SlotDef[] {
   let v = raw;

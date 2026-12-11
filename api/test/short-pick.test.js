@@ -10,3 +10,13 @@ test('the retry prompt lists every allowed intent with its description and asks 
   assert.match(p, /"intent"/);
   assert.equal(p.split('\n- ').length, 3);
 });
+
+test('a picked intent with confidence 0 (the schema placeholder copied back) gets a short pick', async () => {
+  const { pickedWithoutConfidence } = await import('../src/langchain/classify.js');
+  const allowed = ['greeting', 'product_information'];
+  assert.equal(pickedWithoutConfidence({ intent: 'greeting', confidence: 0 }, allowed), true);
+  assert.equal(pickedWithoutConfidence({ intent: 'greeting', confidence: '0.0' }, allowed), true);
+  assert.equal(pickedWithoutConfidence({ intent: 'greeting' }, allowed), true);
+  assert.equal(pickedWithoutConfidence({ intent: 'greeting', confidence: 0.82 }, allowed), false);
+  assert.equal(pickedWithoutConfidence({ intent: 'unknown', confidence: 0 }, allowed), false);
+});

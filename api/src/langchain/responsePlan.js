@@ -6,6 +6,8 @@
 // ResponsePlan = { did: string[], found: {label, value, source}[], answer: string,
 //                  needs?: string[], confirm?: {action, summary}, next?: string[] }
 
+import { itemName, itemFields } from './toolData.js';
+
 const MAX_FOUND = 12;
 const MAX_VALUE = 160;
 
@@ -26,7 +28,7 @@ export function describeRun(run, spec = null) {
 }
 
 /**
- * Facts a tool run returned: scalar fields, one level of nesting, and list sizes.
+ * Facts a tool run returned: scalar fields, one level of nesting, list sizes and list items.
  * A tool spec may name its fields (output.fields), which then come first and alone.
  */
 export function factsOf(run, spec = null) {
@@ -46,7 +48,19 @@ export function factsOf(run, spec = null) {
   for (const [key, value] of Object.entries(Array.isArray(data) ? { results: data } : data)) {
     if (key.startsWith('_') || (/(^|_)(id|ids)$/.test(key) && !/order|reference/.test(key))) continue;
     if (scalar(value)) add(humanize(key), value);
-    else if (Array.isArray(value)) add(humanize(key), `${value.length}`);
+    else if (Array.isArray(value)) {
+      add(humanize(key), `${value.length}`);
+      // Each item as "name: its first quoted field" (or the name alone), so {{found}} lists
+      // the products or orders themselves. Every value is quoted from the data, so the
+      // source check below keeps it.
+      for (const item of value.slice(0, 8)) {
+        if (scalar(item)) { add(humanize(key), item); continue; }
+        const name = itemName(item);
+        const [field] = itemFields(item, 1);
+        if (name && field) add(name.value, field[1]);
+        else if (name) add(humanize(key), name.value);
+      }
+    }
     else if (value && typeof value === 'object') {
       for (const [inner, v] of Object.entries(value)) if (scalar(v)) add(humanize(`${key} ${inner}`), v);
     }

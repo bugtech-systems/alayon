@@ -226,3 +226,31 @@ test('what happens to a sent Turn is recorded on it, and a Rating reaches the re
   assert.equal(summary.totals.turns, 5);
   assert.equal((await get('/analytics/loop/turns/tr_sms/view')).turn.rating, 'good');
 });
+
+test('day buckets follow the viewer\'s clock', { skip }, async () => {
+  const utc = await get(`/analytics/loop/summary?${pin}`);
+  assert.deepEqual(utc.series.map((s) => s.bucket), [PIN_FROM, PIN_FROM + 86_400_000, PIN_FROM + 2 * 86_400_000]);
+  // UTC-10: the first Turn (00:00:01 UTC on Jan 1) was 14:00 on Dec 31 there.
+  const hawaii = await get(`/analytics/loop/summary?${pin}&tz=-600`);
+  const localMidnight = (y, m, d) => Date.UTC(y, m, d) + 600 * 60_000;
+  assert.equal(hawaii.series[0].bucket, localMidnight(2000, 11, 31));
+  assert.equal(hawaii.series.reduce((n, s) => n + s.turns, 0), 6);
+});
+
+test('a rerun\'s replaced reply is not the intent a transition came from', { skip }, async () => {
+  const summary = await get(`/analytics/loop/summary?${rules}`);
+  assert.deepEqual(summary.transitions, []);
+});
+
+test('the Training report rates only the Turns its filters cover', { skip }, async () => {
+  const rate = (id, feedback, at) => admin.query(
+    `INSERT INTO ai_message_feedback (id, tenant_id, message_id, session_id, feedback, created_by, created_at, updated_at)
+     SELECT $1, tenant_id, id, session_id, $2, 'u_owner', $3, $3 FROM ai_messages WHERE id = $4`, [`fb_${id}`, feedback, at, id]);
+  await admin.query(`DELETE FROM ai_message_feedback WHERE tenant_id = $1`, [T]);
+  await rate('tr_playground', 'up', RULES_FROM + 60_000);
+  await rate('tr_sms', 'down', RULES_FROM + 60_000);
+  const count = (r) => r.feedback.reduce((a, b) => ({ good: a.good + b.good, bad: a.bad + b.bad }), { good: 0, bad: 0 });
+  assert.deepEqual(count(await get(`/analytics/loop/training?${rules}`)), { good: 0, bad: 1 });
+  assert.deepEqual(count(await get(`/analytics/loop/training?${rules}&channel=all`)), { good: 1, bad: 1 });
+  await admin.query(`DELETE FROM ai_message_feedback WHERE tenant_id = $1`, [T]);
+});

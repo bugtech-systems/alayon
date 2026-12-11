@@ -194,12 +194,14 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
   const [intent, setIntent] = useState('');
   const [selected, setSelected] = useState('');
   const [offset, setOffset] = useState(0);
-  const query = new URLSearchParams({ days: String(days), channel });
+  // Minutes east of UTC: the API buckets days and hours on this browser's clock.
+  const tz = String(-new Date().getTimezoneOffset());
+  const query = new URLSearchParams({ days: String(days), channel, tz });
   if (mode) query.set('mode', mode);
   if (intent) query.set('intent', intent);
   if (session) query.set('session_id', session);
   const range = query.toString();
-  const overview = useReport<Summary>(['loop-reports', 'overview', days, channel], `${endpoint}/summary?days=${days}&channel=${channel}`, emptySummary(days));
+  const overview = useReport<Summary>(['loop-reports', 'overview', days, channel, tz], `${endpoint}/summary?days=${days}&channel=${channel}&tz=${tz}`, emptySummary(days));
   const summary = useReport<Summary>(['loop-reports', 'summary', range], `${endpoint}/summary?${range}`, emptySummary(days));
   const turns = useReport(['loop-reports', 'turns', range, offset], `${endpoint}/turns?${range}&limit=25&offset=${offset}`, NO_TURNS,
     tab === 'turns' || Boolean(selected));
