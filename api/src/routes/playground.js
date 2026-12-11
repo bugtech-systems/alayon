@@ -29,6 +29,7 @@ import {
   summarizeToolArguments,
 } from '../langchain/slotTools.js';
 import { runTurn } from '../langchain/turn.js';
+import { withSessionEdit, staffEditSlots } from '../session/edit.js';
 import { rerunnableTurn, rewindTurn } from '../langchain/rewind.js';
 import { composeAlternative, REPLY_STYLES } from '../langchain/compose.js';
 import { groundCheck } from '../ai/guards/grounding.js';
@@ -257,7 +258,7 @@ playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => 
       overrides: z.record(z.string(), z.any()).optional(),
     }).strict().safeParse(req.body || {});
     if (!body.success) return res.status(400).json({ ok: false, error: 'intent is required' });
-    const known = await one(`SELECT name FROM ai_intents WHERE name = $1 AND is_active AND deleted_at IS NULL`, [body.data.intent]).catch(() => null);
+    const known = await one(`SELECT name FROM ai_intents WHERE name = $1 AND status IN ('active','draft') AND deleted_at IS NULL`, [body.data.intent]).catch(() => null);
     if (!known) return res.status(400).json({ ok: false, error: `unknown intent ${body.data.intent}` });
     const turn = await rerunnableTurn(req.params.messageId);
     if (turn.error) return res.status(turn.status).json({ ok: false, error: turn.error });
@@ -285,7 +286,7 @@ playgroundRouter.post('/playground/turns/:messageId/rerun', async (req, res) => 
     if (newId) await annotateTurn(newId, { rerun: { of: out.id, fromIntent } }).catch(() => {});
     if (suggestion && result.reply) {
       // The re-run's reply is the reply to learn for that intent.
-      await q(`UPDATE ai_training_suggestions SET response_text = $2 WHERE id = $1 AND status = 'pending'`, [suggestion.id, result.reply]).catch(() => {});
+      await q(`UPDATE ai_intent_proposals SET response_text = $2 WHERE id = $1 AND pick IS NOT NULL AND status = 'pending'`, [suggestion.id, result.reply]).catch(() => {});
     }
     res.json({
       ...result,
@@ -1153,14 +1154,8 @@ playgroundRouter.post('/playground/session/:id/state', async (req, res) => {
   let i = 1;
 
   if (clear_pending) updates.push(`pending_action = NULL`);
-  if (clear_slots?.length) {
-    updates.push(`slots = (slots - $${i++}::text[])`);
-    vals.push(clear_slots);
-  }
-  if (slots !== undefined) {
-    updates.push(`slots = $${i++}::jsonb`);
-    vals.push(JSON.stringify(slots));
-  }
+  // Slots go through the ledger, as a staff edit (session/edit.js).
+  const slotEdit = clear_slots?.length || slots !== undefined;
   if (awaiting !== undefined) {
     updates.push(`awaiting = $${i++}`);
     vals.push(awaiting);
@@ -1174,16 +1169,20 @@ playgroundRouter.post('/playground/session/:id/state', async (req, res) => {
     vals.push(current_scope);
   }
 
-  if (!updates.length) return res.json({ ok: true, session: null });
+  if (!updates.length && !slotEdit) return res.json({ ok: true, session: null });
 
   updates.push(`updated_at = $${i++}`);
   vals.push(now, id);
 
-  const updated = await one(
-    `UPDATE ai_sessions SET ${updates.join(', ')}
-      WHERE id = $${i} AND deleted_at IS NULL RETURNING *`,
-    vals,
-  );
+  const updated = await withSessionEdit(id, async (s) => {
+    if (!s) return null;
+    if (slotEdit) await staffEditSlots(id, { slots: slots === undefined ? undefined : (slots || {}), remove: clear_slots || [] });
+    return one(
+      `UPDATE ai_sessions SET ${updates.join(', ')}
+        WHERE id = $${i} AND deleted_at IS NULL RETURNING *`,
+      vals,
+    );
+  });
   return res.json({ ok: true, session: updated });
 });
 
@@ -1210,11 +1209,11 @@ playgroundRouter.patch('/playground/session/:id', async (req, res) => {
   sets.push(`updated_at = $${i++}`);
   vals.push(nowMs(), id);
 
-  const updated = await one(
+  const updated = await withSessionEdit(id, (s) => (s ? one(
     `UPDATE ai_sessions SET ${sets.join(', ')}
       WHERE id = $${i} AND deleted_at IS NULL RETURNING *`,
     vals,
-  );
+  ) : null));
   return res.json({ ok: true, session: updated });
 });
 

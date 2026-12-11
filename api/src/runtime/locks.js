@@ -61,3 +61,20 @@ async function withLocalLock(key, fn) {
     if (local.get(key) === tail) local.delete(key);
   }
 }
+
+/**
+ * Every key a Turn of this session can be locked under: turn.js locks on the contact number,
+ * else the session id, else the conversation id, whichever its caller has. Sorted, so two edits
+ * take them in the same order.
+ */
+export function sessionLockKeys(tenant, session) {
+  return [...new Set([session?.contact_number, session?.id, session?.conversation_id].filter(Boolean).map(String))]
+    .sort().map((k) => `${tenant}:${k}`);
+}
+
+/** Run fn while no Turn (and no other edit) of this session can run. */
+export async function withSessionLock(tenant, session, fn, opts) {
+  const keys = sessionLockKeys(tenant, session);
+  const run = (i) => (i >= keys.length ? fn() : withContactLock(keys[i], () => run(i + 1), opts));
+  return run(0);
+}

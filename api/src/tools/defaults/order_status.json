@@ -1,0 +1,37 @@
+{
+  "format": "alayon.tool/1",
+  "name": "order_status",
+  "description": "Status of one order from the POS, by its reference or receipt number (e.g. RF-20261205-0003), or the customer's latest open order.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "order_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {
+    "order_id": "reference"
+  },
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "order_status",
+    "endpoints": [
+      "GET /service-orders",
+      "GET /online-orders",
+      "GET /sales"
+    ]
+  }
+}

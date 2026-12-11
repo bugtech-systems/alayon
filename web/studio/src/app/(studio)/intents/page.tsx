@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Input } from '@/components/ui/Input';
 import { IntentForm } from '@/components/intents/IntentForm';
+import { IntentBundleActions } from '@/components/intents/IntentBundleActions';
 import { FlowMap, type FlowNode } from '@/components/intents/FlowMap';
 import { cn } from '@/lib/cn';
 import { LoadError } from '@/components/ui/State';
@@ -71,6 +72,7 @@ export default function IntentsPage() {
               </button>
             ))}
           </div>
+          <IntentBundleActions canImport={canEdit} />
           {canEdit && <Button size="sm" onClick={() => { setCreating(true); setSelected(null); }}><Plus size={13} /> New</Button>}
         </div>
 
@@ -93,6 +95,7 @@ export default function IntentsPage() {
                         className={cn('w-full text-left px-3 py-2.5 border-b border-border/40 hover:bg-surface-2', sel && 'bg-brand-500/10')}>
                         <div className="flex items-center gap-2">
                           <span className={cn('font-mono text-xs truncate', !r.is_active && 'text-muted line-through')}>{r.name}</span>
+                          {r.status === 'draft' && <Badge tone="purple" title="Only the Playground and Simulate may use a draft">draft</Badge>}
                           {r.tool_name && <Badge tone={writeTools.has(r.tool_name) ? 'yellow' : 'blue'} className="font-mono">{r.tool_name}</Badge>}
                           {slots.length > 0 && <Badge>{slots.length} slot{slots.length === 1 ? '' : 's'}</Badge>}
                           <span className="ml-auto text-[10px] text-muted-2 tnum">v{r.version ?? 1}</span>

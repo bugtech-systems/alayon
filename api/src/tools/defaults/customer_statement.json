@@ -1,0 +1,37 @@
+{
+  "format": "alayon.tool/1",
+  "name": "customer_statement",
+  "description": "The customer's account statement from the POS: recent charges, payments and returns, and what they owe.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "customer_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "limit": {
+        "type": "number"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "customer_statement",
+    "endpoints": [
+      "GET /customers",
+      "GET /customers/:id/statement"
+    ]
+  }
+}

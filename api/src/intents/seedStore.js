@@ -5,6 +5,9 @@
 //                                      soft-deleted (restorable in Intents › Versions), the phrasings
 //                                      and examples that taught them are switched off, their
 //                                      procedures retired; then the new intents and their phrasings.
+import { canonicalArgMap } from '../session/slots.js';
+
+const slotNamesOf = (schema) => (Array.isArray(schema) ? schema : []).map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean);
 import { withTenant, tx, newId } from '../db.js';
 import { createMemory } from '../memory/store.js';
 import { invalidateTenant } from '../runtime/cache.js';
@@ -26,6 +29,7 @@ export async function insertIntents(client, defs, { provenance = { source: 'star
   const now = Date.now();
   for (const def of defs) {
     const row = { ...DEFAULTS, ...def, system_prompt: def.system_prompt || def.description || '', examples: def.examples ?? def.phrasings ?? [] };
+    row.tool_payload_map = canonicalArgMap(row.tool_payload_map || {}, slotNamesOf(row.slot_schema));
     const vals = COLUMNS.map((c) => (JSON_COLS.has(c) ? JSON.stringify(row[c] ?? DEFAULTS[c]) : row[c] ?? DEFAULTS[c]));
     // eslint-disable-next-line no-await-in-loop
     await client.query(

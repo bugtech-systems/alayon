@@ -10,7 +10,7 @@ const ADMIN = process.env.TEST_ADMIN_DATABASE_URL;
 const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_review_inbox';
-const TABLES = ['ai_review_done', 'ai_learning_exclusions', 'ai_training', 'ai_training_suggestions', 'ai_message_feedback', 'ai_reply_drafts',
+const TABLES = ['ai_review_done', 'ai_learning_exclusions', 'ai_training', 'ai_message_feedback', 'ai_reply_drafts',
   'ai_procedure_steps', 'ai_procedures', 'ai_intent_versions', 'ai_intent_proposals', 'ai_messages', 'ai_sessions', 'ai_intents', 'ai_settings'];
 
 const MODEL_DRAFT = {
@@ -55,8 +55,8 @@ before(async () => {
                      VALUES ('trn_rv_1', $1, 'order_create', 'pwede po magpa-schedule ng refill', 'Sige po', 'review', 'm_rv_out1', 0, 0)`, [T]);
   await admin.query(`INSERT INTO ai_intent_proposals (id, tenant_id, status, utterance, session_id, message_id, created_at, updated_at)
                      VALUES ('prp_rv_turn', $1, 'pending', 'pwede po magpa-schedule ng refill sa Sabado', 'ses_rv', 'm_rv_in1', 10, 10)`, [T]);
-  await admin.query(`INSERT INTO ai_training_suggestions (id, tenant_id, kind, message_id, session_id, utterance, intent, created_at, updated_at)
-                     VALUES ('sug_rv', $1, 'intent_example', 'm_rv_out2', 'ses_rv', '3 galon po', 'order_create', 20, 20)`, [T]);
+  await admin.query(`INSERT INTO ai_intent_proposals (id, tenant_id, source, origin, kind, pick, message_id, session_id, utterance, intent_name, created_at, updated_at)
+                     VALUES ('sug_rv', $1, 'suggestion', 'person', 'phrasing', 'intent_example', 'm_rv_out2', 'ses_rv', '3 galon po', 'order_create', 20, 20)`, [T]);
   await admin.query(`INSERT INTO ai_reply_drafts (id, tenant_id, user_text, draft_reply, predicted_intent, created_at, updated_at)
                      VALUES ('drf_rv', $1, 'may delivery ba bukas?', 'Opo, meron.', 'order_create', 30, 30)`, [T]);
   await admin.query(`INSERT INTO ai_message_feedback (id, tenant_id, message_id, session_id, feedback, created_at, updated_at)

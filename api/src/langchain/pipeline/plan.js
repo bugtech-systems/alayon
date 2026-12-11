@@ -1,15 +1,16 @@
 // Pipeline stage: plan. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { policyOf } from '../turnPolicy.js';
 import { recordProposal } from '../../learning/proposals.js';
 import { draftInBackground } from '../../learning/propose.js';
 import { config } from '../../config.js';
 import { getTool } from '../../tools/index.js';
-import { getIntentPrimaryToolName, getIntentToolSequence, missingIntentToolInputs } from '../intentConfig.js';
-import { explicitOrderSlots, hydrateContactSlots, hasValue, slotsAnswered, declinedSlots, awaitedSlotAnswers } from '../sessionSlots.js';
+import { getIntentPrimaryToolName } from '../intentConfig.js';
+import { explicitOrderSlots, hasValue, slotsAnswered, declinedSlots, awaitedSlotAnswers } from '../sessionSlots.js';
 import { missingRequiredSlots, mapIntentToolArguments, missingToolArguments, normalizeSlotSchema, validateSlotValue } from '../slotTools.js';
 import { resolveModels } from '../models.js';
 import { activeProcedure } from '../../memory/store.js';
 import { isTypedProcedure, procedureTools, resolveStepArgs, walkProcedure } from '../procedureRun.js';
-import { DEFAULT_INTENT, ORDER_WORDS, normalizeSlotNames, DEFAULT_SCOPE, restrictToolArguments, intentRequiresTool, uniqueMissingSlots, synthIntent } from './support.js';
+import { ledgerOf, DEFAULT_INTENT, ORDER_WORDS, normalizeSlotNames, DEFAULT_SCOPE, restrictToolArguments, intentRequiresTool, uniqueMissingSlots, synthIntent } from './support.js';
 
 /**
  * Plan the turn: merge slots, settle the intent (complete_into), build tool arguments,
@@ -23,11 +24,11 @@ export async function plan(state) {
     resolvedIntentRow = cls.intentRow || currentIntent || synthIntent(DEFAULT_INTENT, scope);
 
     slotsBefore = { ...(session.slots || {}) };
-    mergedSlots = {
-      ...hydrateContactSlots(session.slots, session, contactNumber, customer),
-      ...(cls.slotsUpdate || {}),
-    };
-    for (const k of cls.slotsRemove || []) delete mergedSlots[k];
+    // The slot ledger decides what a value replaces (session/slots.js): the customer's words first.
+    const ledger = ledgerOf(state).hydrate({ customer });
+    ledger.setMany(cls.slotsUpdate || {}, 'customer', { reason: 'classifier' });
+    ledger.remove(cls.slotsRemove || [], { reason: 'taken back' });
+    mergedSlots = ledger.view();
     // A count or size the customer states outright beats any stored or model-extracted value
     // ("Order po ulit ako ng 3 galon" must not reuse quantity=2 from the last order).
     if (!pendingDecision) {
@@ -36,7 +37,8 @@ export async function plan(state) {
       const stated = explicitOrderSlots(userText);
       for (const [key, value] of Object.entries(stated)) {
         if (declared.has(key) && mergedSlots[key] !== value) {
-          mergedSlots[key] = value;
+          ledger.set(key, value, 'customer', { reason: 'stated in the message' });
+          mergedSlots = ledger.view();
           (trace.stages.explicit_slots ||= {})[key] = value;
         }
       }
@@ -50,7 +52,8 @@ export async function plan(state) {
       for (const [key, value] of Object.entries(awaitedSlotAnswers(userText, defs))) {
         const ok = validateSlotValue(defs.find((d) => d.name === key), value);
         if (!ok.ok) continue;
-        mergedSlots[key] = ok.value;
+        ledger.set(key, ok.value, 'customer', { reason: 'answer to the question asked' });
+        mergedSlots = ledger.view();
         (trace.stages.awaited_slots ||= {})[key] = ok.value;
       }
     }
@@ -80,8 +83,9 @@ export async function plan(state) {
         cls.toolArgs = {};
         const declared = new Set(normalizeSlotNames(target.slot_schema));
         for (const [key, value] of Object.entries(explicitOrderSlots(userText))) {
-          if (declared.has(key)) mergedSlots[key] = value;
+          if (declared.has(key)) ledger.set(key, value, 'customer', { reason: 'stated in the message' });
         }
+        mergedSlots = ledger.view();
         cls.missingSlots = missingRequiredSlots(target, mergedSlots);
         if (cls.missingSlots.length) cls.action = 'ask';
       }
@@ -107,27 +111,10 @@ export async function plan(state) {
       cls.toolName,
       mapIntentToolArguments(resolvedIntentRow, cls.toolArgs, mergedSlots, userText),
     );
-    configuredSequence = getIntentToolSequence(resolvedIntentRow);
-    if (configuredSequence.length) {
-      const producedSlotNames = new Set(configuredSequence.flatMap((step) =>
-        Object.keys(step.save_slots || step.output_slots || {})));
-      const beforeFilter = cls.missingSlots || [];
-      cls.missingSlots = beforeFilter.filter((slot) =>
-        !producedSlotNames.has(typeof slot === 'string' ? slot : slot?.name));
-      if (cls.action === 'ask' && beforeFilter.length && !cls.missingSlots.length) {
-        cls.action = 'proceed';
-        cls.reason = 'required_slots_available_from_tool_sequence';
-      }
-    }
-    cls.missingToolArgs = configuredSequence.length
-      ? missingIntentToolInputs(resolvedIntentRow, cls.toolArgs, mergedSlots, {
-        customer: snapshot || customer,
-        session,
-        userText,
-      })
-      : cls.toolName
-        ? missingToolArguments(resolvedIntentRow, getTool(cls.toolName), cls.toolArgs, mergedSlots)
-        : [];
+    configuredSequence = [];
+    cls.missingToolArgs = cls.toolName
+      ? missingToolArguments(resolvedIntentRow, getTool(cls.toolName), cls.toolArgs, mergedSlots)
+      : [];
     if (cls.missingToolArgs.length && !['cancel', 'handoff'].includes(cls.action)) {
       cls.action = 'ask';
       cls.reason = 'missing_tool_arguments';
@@ -191,7 +178,7 @@ export async function plan(state) {
     answeredSlotAsk = session.awaiting === 'slot' && !pendingDecision
       && slotsAnswered(slotsBefore, mergedSlots, resolvedIntentRow).length > 0;
     trace.stages.classification.answered_slot_ask = answeredSlotAsk || undefined;
-    strictFallback = overrides.strict_grounding === true && !pendingDecision && !answeredSlotAsk
+    strictFallback = policyOf(state).grounding === 'strict' && !pendingDecision && !answeredSlotAsk
       && (Number(cls.confidence || 0) < strictThreshold || !strictGrounded);
     if (strictFallback) {
       cls.action = 'handoff';
@@ -223,7 +210,7 @@ export async function plan(state) {
         }
       }
       // Observe → Propose: keep the message as a draft intent proposal for review.
-      if (overrides.observe_learning !== false && overrides.train_mode !== 'off_no_learning' && !injection && !offScope) {
+      if (policyOf(state).mayPropose && !injection && !offScope) {
         recordProposal({
           utterance: userText,
           sessionId: session?.id,
@@ -234,13 +221,15 @@ export async function plan(state) {
             ...(cls.intent ? [{ intent: cls.intent, score: cls.confidence }] : []),
             ...((ragResult.nextIntentCandidates || []).slice(0, 4).map((c) => ({ intent: c.intent || c.name || c, score: c.score ?? null }))),
           ],
-          source: overrides.train_mode === 'free' ? 'free_mode' : 'low_confidence',
+          source: policyOf(state).learning === 'free' ? 'free_mode' : 'low_confidence',
+          // The Intent the conversation was in: the new one is suggested as its next Intent.
+          prevIntent: state.turnBefore?.current_intent || null,
         }).then((pid) => {
           trace.recovery.proposal_id = pid;
           // Training Mode drafts the proposal (intent, procedure, template) after the reply (§5).
-          if (pid && ['guided', 'free'].includes(overrides.train_mode)) {
+          if (pid && policyOf(state).draftProposals) {
             trace.recovery.proposal_drafting = true;
-            draftInBackground(pid);
+            draftInBackground(pid, { tryDraft: policyOf(state).tryDrafts });
           }
         })
           .catch((e) => L.warn?.('learning.proposal_failed', { error: e?.message }));
@@ -258,7 +247,8 @@ export async function plan(state) {
     // the next conversation starts clean. Who the customer is stays.
     if (state.closing && state.trace.closing?.awaiting_before) {
       const left = intentsByName.get(state.turnBefore?.current_intent) || null;
-      for (const k of declinedSlots(left, {})) delete mergedSlots[k];
+      ledgerOf(state).remove(declinedSlots(left, {}), { reason: 'conversation closed' });
+      mergedSlots = ledgerOf(state).view();
       session.slots = mergedSlots;
       state.trace.closing.dropped = declinedSlots(left, {});
     }

@@ -13,15 +13,12 @@
 import crypto from 'node:crypto';
 import { q, one, nowMs, withTenant, currentTenant } from '../db.js';
 import { runTurn } from '../langchain/turn.js';
+import { AI_MODES } from '../langchain/turnPolicy.js';
 import { log } from '../logger.js';
 import { turnFacts } from '../turns/turnRecord.js';
 
-export const MODES = {
-  strict: { train_mode: 'off', strict_grounding: true, observe_learning: false, temperature: 0 },
-  open: { train_mode: 'off', observe_learning: false },
-  // Training explores, but a simulation never records proposals.
-  training: { train_mode: 'free', observe_learning: false, temperature: 0.7 },
-};
+// The Playground's AI modes (turnPolicy.js), except that a simulation never records Proposals.
+export const MODES = Object.fromEntries(Object.entries(AI_MODES).map(([k, v]) => [k, { ...v, observe_learning: false }]));
 export const MAX_MESSAGES = 20;
 export const MAX_REPLAYS = 10;
 

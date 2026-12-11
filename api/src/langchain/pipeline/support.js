@@ -1,14 +1,16 @@
 // Constants and helpers shared by the pipeline stages (moved from langchainAgent.js).
+import { openLedger, storedLedger } from '../../session/slots.js';
 import { turnMeta } from '../../turns/turnRecord.js';
 import { q, nowMs, currentTenant } from '../../db.js';
 import { cached } from '../../runtime/cache.js';
+import { intentRows } from '../../intents/intent.js';
 import { id } from '../../utils/ids.js';
 import { config } from '../../config.js';
 import { log } from '../logger.js';
 import { updateSession } from '../session.js';
 import { SCOPES } from '../scopeRouter.js';
 import { toolsCatalog, getTool } from '../../tools/index.js';
-import { getIntentPrimaryToolName, getIntentToolNames, getIntentToolSequence } from '../intentConfig.js';
+import { getIntentPrimaryToolName, getIntentToolNames } from '../intentConfig.js';
 import { normalizeRuntimeSettings } from '../runtimeSettings.js';
 import { summarizeToolArguments } from '../slotTools.js';
 
@@ -38,6 +40,21 @@ export const KEEP_AFTER_WRITE = new Set([
   'phone', 'contact_number', 'customer_id', 'first_name', 'last_name', 'name',
   'is_subscribed', 'address', 'barangay', 'municipality', 'landmark',
 ]);
+
+/** The Turn's slot ledger (session/slots.js); opened from the session when a stage runs on its own. */
+export function ledgerOf(state) {
+  if (!state.ledger) {
+    state.ledger = openLedger(storedLedger(state.session || {}), { session: state.session, contactNumber: state.contactNumber, customer: state.customer });
+  }
+  return state.ledger;
+}
+
+/** The slots a write ends: the intent's own details, not who the customer is or where they live. */
+export function requestSlots(intentRow) {
+  return (Array.isArray(intentRow?.slot_schema) ? intentRow.slot_schema : [])
+    .map((slot) => (typeof slot === 'string' ? slot : slot?.name))
+    .filter((key) => key && !KEEP_AFTER_WRITE.has(key));
+}
 
 export function dropRequestSlots(slots = {}, intentRow) {
   const declared = (Array.isArray(intentRow?.slot_schema) ? intentRow.slot_schema : [])
@@ -140,6 +157,14 @@ export function synthIntent(name, scope) {
   };
 }
 
+/**
+ * An Intent row the Turn may route to: not deleted or retired. Which statuses were loaded at all
+ * (live only, or drafts too) is the Turn policy's call, so a draft in the table is usable.
+ */
+export function usableIntent(row) {
+  return Boolean(row && !row.deleted_at && (row.status ? row.status !== 'retired' : row.is_active !== false));
+}
+
 export function resolveNextIntentForTerminal({ intentRow, currentScope, allIntents, allowedIntentNames = null }) {
   if (!intentRow) return null;
   const byName = new Map(allIntents.map((i) => [i?.name, i]));
@@ -149,7 +174,7 @@ export function resolveNextIntentForTerminal({ intentRow, currentScope, allInten
     if (!name) continue;
     if (allowedIntentNames && !allowedIntentNames.has(name)) continue;
     const row = byName.get(name);
-    if (!row || row.is_active === false || row.deleted_at) continue;
+    if (!usableIntent(row)) continue;
     candidates.push(row);
   }
   return candidates
@@ -167,7 +192,7 @@ export function resolvePredictedNextIntent({
   const activeRow = (name) => {
     if (!name || !isAllowed(name)) return null;
     const row = byName.get(name);
-    return row && row.is_active !== false && !row.deleted_at ? row : null;
+    return usableIntent(row) ? row : null;
   };
 
   if (awaiting) return { row: current, source: 'pending_interaction' };
@@ -195,7 +220,7 @@ export function resolvePredictedNextIntent({
 
   if (isTerminal) {
     const fallback = intentTable.find((row) =>
-      row?.name === DEFAULT_INTENT && row.is_active !== false && !row.deleted_at,
+      row?.name === DEFAULT_INTENT && usableIntent(row),
     );
     return {
       row: fallback || { name: DEFAULT_INTENT, scope: completedScope },
@@ -262,7 +287,6 @@ export function buildAgentAnalysis({ intent, scope, cls, agentResult, ragResult,
       is_terminal: isTerminalIntent(intent),
       tool_name: getIntentPrimaryToolName(intent),
       tool_names: getIntentToolNames(intent),
-      tool_sequence: getIntentToolSequence(intent),
       requires_tool: intentRequiresTool(intent),
       required_slots: Array.isArray(intent?.slot_schema)
         ? intent.slot_schema.filter((slot) => slot?.required).map((slot) => slot.name)
@@ -509,10 +533,9 @@ export async function loadSettings() {
   return normalizeRuntimeSettings(row, config);
 }
 
-export async function loadIntents() {
-  const rows = await cached(currentTenant(), 'active_intents', 30, () => q(
-    `SELECT * FROM ai_intents WHERE is_active AND deleted_at IS NULL ORDER BY priority DESC, name ASC`,
-  ));
+/** The Intents this Turn may use: live ones, plus drafts when the Turn policy allows (intents/intent.js). */
+export async function loadIntents({ statuses = ['active'] } = {}) {
+  const rows = await intentRows({ statuses });
   return rows.map((row) => {
     const declared = row?.tool_name;
     const canonical = LEGACY_TOOL_ALIASES[declared] || declared || null;

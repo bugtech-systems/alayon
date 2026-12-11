@@ -1,4 +1,5 @@
 // Pipeline stage: respond. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { policyOf } from '../turnPolicy.js';
 import { fixedReply } from './fixedReplies.js';
 import { composerContextSections } from '../turnContext.js';
 import { composeTurn } from '../compose.js';
@@ -24,7 +25,7 @@ export async function respond(state) {
     });
     // Replies staff rated for this intent: the composer writes like the good ones and never
     // like the bad ones (or the ones a trainer passed over).
-    const rated = fixed || strictFallback || state.unsureReply || overrides.strict_grounding === true
+    const rated = fixed || strictFallback || state.unsureReply || policyOf(state).grounding === 'strict'
       ? null
       : await ratedReplies({ intent: resolvedIntentRow?.name, userText }).catch(() => null);
     composed = fixed ? {
@@ -65,7 +66,7 @@ export async function respond(state) {
         required: awaitingConfirmation,
       }),
       promoted: ragResult.promoted,
-      knowledge: overrides.strict_grounding === true ? ragResult.knowledge.filter(matchesStrictIntent) : ragResult.knowledge,
+      knowledge: policyOf(state).grounding === 'strict' ? ragResult.knowledge.filter(matchesStrictIntent) : ragResult.knowledge,
       examples: ragResult.examples,
       rag: ragResult.knowledge,
       recentReplies: session.recent_replies || [],
@@ -81,7 +82,7 @@ export async function respond(state) {
           ?? composeModel?.metadata?.default_params?.temperature ?? settings.temperature,
         modelSystemPrompt: composeModel?.system_prompt || null,
         modelOptions: { num_ctx: composeModel?.metadata?.default_params?.num_ctx, top_p: composeModel?.metadata?.default_params?.top_p },
-        strictGrounding: overrides.strict_grounding === true,
+        strictGrounding: policyOf(state).grounding === 'strict',
       },
       recovery: trace.recovery,
       allToolRuns: toolRuns,

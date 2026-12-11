@@ -1,0 +1,42 @@
+{
+  "format": "alayon.tool/1",
+  "name": "payment_record",
+  "description": "Record a payment the customer made on their account (cash, GCash, Maya, QR Ph, card) in the POS.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "amount": {
+        "type": "number"
+      },
+      "method": {
+        "type": "string"
+      },
+      "reference": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amount"
+    ]
+  },
+  "effect": "write",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "payment_record",
+    "endpoints": [
+      "GET /customers",
+      "POST /customers/:id/payments"
+    ]
+  }
+}

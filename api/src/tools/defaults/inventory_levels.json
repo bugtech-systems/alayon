@@ -1,0 +1,33 @@
+{
+  "format": "alayon.tool/1",
+  "name": "inventory_levels",
+  "description": "Staff only. Stock on hand from the POS: tracked products (low-stock flags), supplies and containers, and batches close to expiry.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "low_only": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "staff",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "inventory_levels",
+    "endpoints": [
+      "GET /inventory",
+      "GET /water/containers"
+    ]
+  }
+}

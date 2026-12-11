@@ -4,8 +4,8 @@ import { buildRagDocument, buildRagPrefix } from '../src/langchain/retrieve.js';
 import { composeTurn } from '../src/langchain/compose.js';
 import { normalizeRuntimeSettings } from '../src/langchain/runtimeSettings.js';
 import { computeAllowedIntents, resolveTurnFlowMode } from '../src/langchain/flowRouter.js';
-import { runIntentToolSequence } from '../src/langchain/intentConfig.js';
-import { register, unregister } from '../src/tools/index.js';
+import { runProcedure } from '../src/langchain/procedureRun.js';
+import { register, unregister, getTool, runTool } from '../src/tools/index.js';
 import {
   sanitizeSlotUpdates,
   mapIntentToolArguments,
@@ -118,7 +118,7 @@ test('slot contract validates values and maps intent slots to tool arguments', (
   assert.deepEqual(missingToolArguments(intent, { requires: ['quantity', 'delivery_address'] }, args, extracted.values), []);
 });
 
-test('configured tool sequences chain results and require approval before writes', async () => {
+test('procedure tool steps chain results and require approval before writes', async () => {
   const read = 'test.sequence.lookup';
   const write = 'test.sequence.write';
   const calls = [];
@@ -127,21 +127,27 @@ test('configured tool sequences chain results and require approval before writes
     calls.push(args.reference);
     return { ok: true };
   } });
-  const intent = { metadata: { tool_sequence: [
-    { tool: read, as: 'lookup' },
-    { tool: write, args: { reference: '$steps.lookup.data.reference' } },
-  ] } };
+  // The second step reads the first step's result with the one argument syntax.
+  const procedure = { steps: [
+    { no: 1, action: 'tool', tool: read, args_map: {} },
+    { no: 2, action: 'tool', tool: write, args_map: { reference: `{{tool.${read}.reference}}` } },
+    { no: 3, action: 'respond', instruction: 'Say what was done' },
+  ] };
+  const run = (confirmed) => runProcedure({
+    procedure, confirmed, toolSpec: (name) => getTool(name), callTool: (name, args) => runTool(name, { args }),
+  });
   try {
-    const blocked = await runIntentToolSequence({ intent });
-    assert.equal(blocked.stopped, true);
+    const blocked = await run(false);
+    assert.equal(blocked.walk.stop.kind, 'confirm');
     assert.equal(blocked.toolRuns.at(-1).error, 'confirmation_required');
     assert.deepEqual(calls, []);
-    const allowed = await runIntentToolSequence({ intent, writesApproved: true });
-    assert.equal(allowed.stopped, false);
+    const allowed = await run(true);
+    assert.ok(!['confirm', 'tool'].includes(allowed.walk.stop.kind), allowed.walk.stop.kind);
+    assert.ok(allowed.toolRuns.every((r) => r.ok), JSON.stringify(allowed.toolRuns));
     assert.deepEqual(calls, ['sample-order']);
     register({ name: read, handler: async () => ({ ok: false, message: 'lookup failed' }) });
-    const failed = await runIntentToolSequence({ intent, writesApproved: true });
-    assert.equal(failed.stopped, true);
+    const failed = await run(true);
+    assert.equal(failed.walk.stop.kind, 'done');
     assert.equal(failed.toolRuns.length, 1);
     assert.deepEqual(calls, ['sample-order']);
   } finally {

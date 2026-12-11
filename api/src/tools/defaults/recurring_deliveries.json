@@ -1,0 +1,37 @@
+{
+  "format": "alayon.tool/1",
+  "name": "recurring_deliveries",
+  "description": "The customer's recurring refill deliveries from the POS: product, quantity, every how many days or which weekdays, delivery window and the next run.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "customer_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": [
+    "WATER_REFILLING",
+    "LPG_REFILLING"
+  ],
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "recurring_deliveries",
+    "endpoints": [
+      "GET /customers",
+      "GET /water/subscriptions"
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "format": "alayon.tool/1",
+  "name": "customers_lists",
+  "description": "Staff only. List or search the store's customers in the POS by name, phone or address, with balances; set owing to list only those with a balance.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "owing": {
+        "type": "boolean"
+      },
+      "limit": {
+        "type": "number"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "staff",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "customers_lists",
+    "endpoints": [
+      "GET /customers"
+    ]
+  }
+}

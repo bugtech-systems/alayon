@@ -98,7 +98,7 @@ test('the form check endpoint reports problems without saving', { skip }, async 
   assert.ok(r.checks.some((c) => c.path === 'examples' && c.level === 'error'));
 });
 
-test('approving with the full form sets every field and drafts the procedure', { skip }, async () => {
+test('approving with the full form sets every field, and the procedure goes live with the intent', { skip }, async () => {
   assert.equal((await api(`/learning/proposals/prop_${T}/approve?wait=1`, { method: 'POST', body: { ...draft, examples: [] } })).status, 400);
   const r = await api(`/learning/proposals/prop_${T}/approve?wait=1`, { method: 'POST', body: draft });
   const out = await r.json();
@@ -110,10 +110,11 @@ test('approving with the full form sets every field and drafts the procedure', {
   assert.equal(row.flow_mode, 'guided');
   assert.equal(row.confirmation_required, true);
   assert.equal(row.requires_tool, true);
-  assert.deepEqual(row.tool_payload_map, { quantity: 'quantity', schedule: 'schedule' });
+  // Stored in the one argument syntax (the form sent bare slot names).
+  assert.deepEqual(row.tool_payload_map, { quantity: '{{slots.quantity}}', schedule: '{{slots.schedule}}' });
   assert.match(row.confirmation_template, /Itutuloy/);
   const proc = (await admin.query(`SELECT status FROM ai_procedures WHERE id = $1`, [out.procedure_id])).rows[0];
-  assert.equal(proc.status, 'draft');
+  assert.equal(proc.status, 'active');
 });
 
 test('each edit is a version, and owners restore any version', { skip }, async () => {

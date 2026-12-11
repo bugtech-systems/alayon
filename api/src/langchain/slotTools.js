@@ -1,3 +1,4 @@
+import { hasValue, canonicalArgMap, bindArgMap, slotOfRef } from '../session/slots.js';
 'use strict';
 
 /* Shared contract for intent slots and tool payloads. Keeping this outside the
@@ -177,26 +178,32 @@ export function renderSlotDefinition(slot) {
   return `${slot.name} [${details.join('; ')}]${slot.prompt ? ` ask="${oneLine(slot.prompt)}"` : ''}`;
 }
 
+/**
+ * A tool's arguments for an Intent: its argument map bound against the slots in the one syntax
+ * (session/slots.js), then the classifier's own arguments where they are grounded in the slots or
+ * the message. A bare slot name in an older map reads as {{slots.<name>}}.
+ */
 export function mapIntentToolArguments(intent, classifierArgs = {}, slots = {}, userText = '') {
-  const mapping = normalizeObject(intent?.tool_payload_map);
+  const raw = normalizeObject(intent?.tool_payload_map);
+  const declared = normalizeSlotSchema(intent?.slot_schema).map((s) => s.name);
+  const mapping = canonicalArgMap(raw, declared);
   const explicit = normalizeObject(classifierArgs);
   const sourceSlots = slots && typeof slots === 'object' ? slots : {};
+  const bound = bindArgMap(mapping, { slots: sourceSlots });
   const args = {};
 
-  for (const [left, right] of Object.entries(mapping)) {
-    const rightName = typeof right === 'string' ? right : right?.slot || right?.name;
-    const rightTarget = typeof right === 'object' ? right?.arg || left : left;
-    if (rightName && hasValue(sourceSlots[rightName])) {
-      args[rightTarget] = sourceSlots[rightName];
-    } else if (rightName && hasValue(sourceSlots[left])) {
-      // Also accept the reverse authoring convention: slot -> tool argument.
-      args[rightName] = sourceSlots[left];
-    } else if (hasValue(explicit[left]) && isGroundedToolArgument(explicit[left], sourceSlots, userText)) {
-      args[rightTarget] = explicit[left];
-    } else if (rightName && hasValue(explicit[rightName])
-      && isGroundedToolArgument(explicit[rightName], sourceSlots, userText)) {
-      args[rightName] = explicit[rightName];
+  for (const [arg, ref] of Object.entries(mapping)) {
+    if (hasValue(bound[arg])) { args[arg] = bound[arg]; continue; }
+    // An older map may name the slot on the left ({ slot: "arg" }) without declaring it.
+    const original = raw[arg];
+    if (original === undefined) {
+      const left = Object.keys(raw).find((k) => raw[k] === arg);
+      if (left && hasValue(sourceSlots[left])) { args[arg] = sourceSlots[left]; continue; }
+    } else if (typeof original === 'string' && slotOfRef(ref) === original && hasValue(sourceSlots[arg])) {
+      args[original] = sourceSlots[arg];
+      continue;
     }
+    if (hasValue(explicit[arg]) && isGroundedToolArgument(explicit[arg], sourceSlots, userText)) args[arg] = explicit[arg];
   }
 
   for (const [name, value] of Object.entries(explicit)) {
@@ -227,9 +234,6 @@ export function summarizeToolArguments(args = {}) {
     .join(', ');
 }
 
-function hasValue(value) {
-  return value !== undefined && value !== null && String(value).trim() !== '';
-}
 
 function isGroundedToolArgument(value, slots, userText) {
   const serialized = safeValue(value);

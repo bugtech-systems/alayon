@@ -1,0 +1,56 @@
+{
+  "format": "alayon.tool/1",
+  "name": "laundry_pickup_schedule",
+  "description": "Book a laundry pickup at the customer's address in the POS: the day, an optional time window, the services and express.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "name": {
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "schedule": {
+        "type": "string"
+      },
+      "window": {
+        "type": "string"
+      },
+      "services": {
+        "type": "string"
+      },
+      "express": {
+        "type": "boolean"
+      },
+      "notes": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "schedule"
+    ]
+  },
+  "effect": "write",
+  "audience": "everyone",
+  "business_types": [
+    "LAUNDRY"
+  ],
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "laundry_pickup_schedule",
+    "endpoints": [
+      "GET /customers",
+      "POST /service-orders/pickups"
+    ]
+  }
+}

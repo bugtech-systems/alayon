@@ -16,6 +16,21 @@ The starting set of agent knowledge for one Business type. A new Store is seeded
 
 Replacing a Store's knowledge with its Template's. Only the Owner decides to re-seed, usually after Studio warns that the Store's Business type no longer matches its Template. Whatever the Store had learned on its own is archived and offered back as Proposals, so the Owner can keep any of it. Nothing is lost silently.
 
+## Intent
+
+One kind of customer request the agent knows how to handle, with the phrasings that teach it, the details it needs, the steps it follows and how it replies. Each Intent is either:
+
+- **Live:** customers may reach it. Only live Intents are ever used on a customer Channel.
+- **Draft:** not live yet. Only test Channels may use it, and only while the Store is learning (Learning mode Guided or Free) or when a Trainer picks it to rerun a Turn. Imported Intents and new Intents the agent drafts start as drafts.
+- **Retired:** switched off everywhere, kept so it can be restored.
+
+## Tool
+
+Something the agent can look up or do for a Store, such as reading prices or placing an order. Every tool is written the same way, whether it ships with Alayon or the Store wrote it, so any tool can be saved to a file and brought into another Store. A tool either reads or writes. A write changes the Store's data, so the customer confirms first. A tool can be for staff only, which keeps it off customer Channels. A tool can keep parts of what it found as slots, and can reuse a recent result instead of looking again. A tool may be one of these:
+
+- **Default tool:** ships with Alayon and works through the Alayon POS. A Store may switch one off, or change it into its own copy. **Reset** brings back the tool as shipped.
+- **Store tool:** written by the Store, as a web call, a query of its POS data, or a tool on another server.
+
 ## Answer mode
 
 How freely the agent may answer on a single turn:
@@ -61,7 +76,7 @@ A suggested change to what the agent knows or does. It waits in Review and has n
 
 "Suggestion" is not a separate concept: it is a Proposal whose origin is *person*. When an Owner or Manager edits something directly, the change takes effect as a new version and is not a Proposal.
 
-Approving a Proposal that changes an intent or a procedure replays the Regression set first. If a line that used to pass now fails, the approval is blocked unless the Owner (not a Manager) overrides it and gives a reason.
+Approving a Proposal that changes an intent or a procedure replays the Regression set first, and the change goes live only if it passes; until then customers see nothing of it, and a new intent waits as a Draft. If a line that used to pass now fails, the approval is blocked unless the Owner (not a Manager) overrides it and gives a reason.
 
 ## Trainer
 

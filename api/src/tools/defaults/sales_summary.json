@@ -1,0 +1,109 @@
+{
+  "format": "alayon.tool/1",
+  "name": "sales_summary",
+  "description": "Staff only. Sales summary from the POS for a date range (default today): sales, transactions, average basket, top products, payments by method.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "staff",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/dashboard/summary",
+        "query": {
+          "from": "{{args.from|manila_day_start}}",
+          "to": "{{args.to,args.from|manila_day_end}}"
+        },
+        "as": "summary"
+      }
+    ],
+    "output": {
+      "from": "{{steps.summary}}",
+      "object": {
+        "range": {
+          "path": "range",
+          "default": null
+        },
+        "sales_php": {
+          "path": "kpis.salesCents",
+          "as": "pesos"
+        },
+        "transactions": {
+          "path": "kpis.transactions",
+          "default": 0
+        },
+        "avg_basket_php": {
+          "path": "kpis.avgBasketCents",
+          "as": "pesos"
+        },
+        "items_sold": {
+          "path": "kpis.itemsSold",
+          "default": 0
+        },
+        "refunds_php": {
+          "path": "kpis.refundsCents",
+          "as": "pesos"
+        },
+        "gross_profit_php": {
+          "path": "kpis.grossProfitCents",
+          "as": "pesos"
+        },
+        "pending_online_orders": {
+          "path": "kpis.pendingOnlineOrders",
+          "default": 0
+        },
+        "low_stock": {
+          "path": "kpis.lowStockCount",
+          "default": 0
+        },
+        "top_products": {
+          "path": "topProducts",
+          "limit": 5,
+          "fields": {
+            "name": "name",
+            "qty": "qty",
+            "sales_php": {
+              "path": "salesCents",
+              "as": "pesos"
+            }
+          }
+        },
+        "payments": {
+          "path": "payments",
+          "fields": {
+            "method": "method",
+            "amount_php": {
+              "path": [
+                "amountCents",
+                "salesCents"
+              ],
+              "coalesce": "defined",
+              "as": "pesos"
+            }
+          }
+        }
+      },
+      "message": "Sales {{kpis.salesCents|php}} from {{kpis.transactions|default:0}} transaction(s); average {{kpis.avgBasketCents|php}}."
+    },
+    "endpoints": [
+      "GET /dashboard/summary"
+    ]
+  }
+}

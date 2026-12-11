@@ -44,10 +44,15 @@ export type IntentRow = {
   confirmation_required: boolean;
   confirmation_template: string | null;
   examples: unknown;
+  /** Customer messages that teach the Intent (trained phrasings). `examples` is the same list. */
+  phrasings?: string[];
+  /** Phrasings still waiting to be trained: they are trained on the next save. */
+  untrained_phrasings?: number;
+  /** draft: only tests may use it · active: live for customers · retired: switched off. */
+  status?: 'draft' | 'active' | 'retired';
   is_active: boolean;
   metadata: Record<string, unknown> | null;
   version: number | null;
-  status?: string | null;
   updated_at?: number | string | null;
 };
 
@@ -58,14 +63,38 @@ export type IntentVersion = {
   snapshot?: Partial<IntentRow>;
 };
 
+/** One tool definition (api/src/tools/definition.js): every tool, default or the Store's own, is written this way. */
+export type ToolDefinition = {
+  format: 'alayon.tool/1';
+  name: string;
+  description: string;
+  guidance?: string | null;
+  inputs: { type: 'object'; properties: Record<string, { type: 'string' | 'number' | 'boolean'; format?: string; description?: string }>; required: string[] };
+  effect: 'read' | 'write';
+  /** staff tools are never offered on customer Channels. */
+  audience: 'everyone' | 'staff';
+  business_types: string[] | null;
+  /** A read result this fresh (seconds) is reused instead of calling again. */
+  cache_ttl_s: number;
+  /** Outputs kept as slots: { slot: 'field.in.result' }. */
+  saves: Record<string, string>;
+  preview: string | null;
+  kind: 'api' | 'sql' | 'mcp' | 'connector';
+  config: Record<string, unknown>;
+};
+
 export type ToolSpec = {
   name: string;
   description: string;
   mutating: boolean;
   args: Record<string, unknown> | string[] | null;
   requires: string[];
-  /** default: an Alayon Studio default tool (Alayon POS API); custom: the owner's. */
-  source?: 'default' | 'platform' | 'custom';
+  /** default: an Alayon Studio default tool (Alayon POS API); default_edited: the Store's copy of one; custom: the owner's. */
+  source?: 'default' | 'default_edited' | 'platform' | 'custom';
+  kind?: ToolDefinition['kind'] | null;
+  audience?: ToolDefinition['audience'];
+  cache_ttl_s?: number;
+  saves?: Record<string, string> | null;
   /** POS business types the tool is offered to; null for every store. */
   business_types?: string[] | null;
   /** The Alayon POS API routes the tool calls, e.g. "GET /catalog". */
@@ -83,8 +112,35 @@ export type DefaultTool = ToolSpec & {
   customized: boolean;
   /** The store's note on when to use the tool and how to describe its results. */
   guidance: string | null;
+  /** The Store changed the tool itself: its copy runs instead of the shipped one until reset. */
+  edited: boolean;
+  definition: ToolDefinition | null;
+  shipped_definition: ToolDefinition | null;
   updated_at: number | null;
   updated_by: string | null;
+};
+
+/** A file of tool definitions (GET /tools/export). */
+export type ToolBundle = { format: 'alayon.tools/1'; exported_at: string; tools: ToolDefinition[] };
+
+export type ToolImportResult = {
+  ok: boolean;
+  dry_run: boolean;
+  written: number;
+  error?: string;
+  tools: { name: string | null; action: 'create' | 'replace' | 'edit_default' | 'same' | 'skip'; problems: string[]; warnings?: string[]; kind?: string; effect?: string }[];
+};
+
+export const toolsApi = {
+  exportBundle: (names: string[] = []) => api<ToolBundle>(`/tools/export${names.length ? `?names=${encodeURIComponent(names.join(','))}` : ''}`),
+  importBundle: (bundle: unknown, dryRun: boolean) =>
+    api<ToolImportResult>(`/tools/import?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: { bundle } }),
+  /** Save the Store's own copy of a default tool. */
+  saveDefault: (name: string, definition: unknown) =>
+    api<{ tool: unknown }>(`/tools/defaults/${encodeURIComponent(name)}/definition`, { method: 'PUT', body: { definition } }),
+  /** Save a custom tool from its definition. */
+  saveCustom: (definition: ToolDefinition & { secret?: string | null }) =>
+    api<{ tool: unknown }>(`/custom-tools/${encodeURIComponent(definition.name)}`, { method: 'PUT', body: definition }),
 };
 
 export const defaultToolsApi = {
@@ -139,6 +195,26 @@ export const intentsApi = {
   restore: (name: string, versionId: string) =>
     api(`/learning/intents/${encodeURIComponent(name)}/versions/${encodeURIComponent(versionId)}/restore`, { method: 'POST', body: {} }),
   tools: () => api<{ tools: ToolSpec[]; business_type?: string | null }>('/tools'),
+  exportBundle: (names: string[] = []) =>
+    api<IntentBundle>(`/intents/export${names.length ? `?names=${encodeURIComponent(names.join(','))}` : ''}`),
+  importBundle: (bundle: unknown, dryRun: boolean) =>
+    api<IntentImportResult>('/intents/import', { method: 'POST', body: { bundle, dry_run: dryRun } }),
+};
+
+/** The file Intents are exported to and imported from (api/src/intents/intent.js). */
+export type IntentBundle = {
+  format: 'alayon.intent-bundle';
+  version: number;
+  exported_at: string;
+  intents: (Partial<IntentRow> & { name: string })[];
+  tools: { name: string; source: 'custom' | 'default'; kind?: string }[];
+};
+
+export type IntentImportResult = {
+  ok: true;
+  dry_run: boolean;
+  created: number;
+  intents: { name: string; action: 'create' | 'skip'; problems: string[]; warnings: string[] }[];
 };
 
 /* ── Agent settings (one row per store) ──────────────────────────────── */

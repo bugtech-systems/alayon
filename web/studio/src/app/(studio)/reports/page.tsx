@@ -189,7 +189,7 @@ function Reports() {
 
 function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab: (t: TabKey) => void; session: string; setSession: (s: string) => void }) {
   const [days, setDays] = useState(7);
-  const [channel, setChannel] = useState('chats');
+  const [channel, setChannel] = useState('customer');
   const [mode, setMode] = useState('');
   const [intent, setIntent] = useState('');
   const [selected, setSelected] = useState('');
@@ -249,7 +249,7 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
           </Select></label>
         <label className="space-y-1"><span className="block text-xs text-muted">Conversations</span>
           <Select className="w-auto" value={channel} onChange={(event) => { setChannel(event.target.value); setIntent(''); resetPage(); }}>
-            <option value="chats">Customer chats and Playground</option><option value="customer">Customer chats only</option>
+            <option value="customer">Customer chats only</option><option value="chats">Customer chats and Playground</option>
             <option value="playground">Playground only</option><option value="tests">Tests (Playground, Simulate, replays)</option>
             <option value="all">Everything</option>
           </Select></label>

@@ -1,0 +1,69 @@
+{
+  "format": "alayon.tool/1",
+  "name": "order_create",
+  "description": "Place a delivery order in the POS for the customer, cash on delivery; the POS sets the price. A refilling store's order becomes a refill job; other stores' a delivery sale.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "quantity": {
+        "type": "number"
+      },
+      "item": {
+        "type": "string"
+      },
+      "product_id": {
+        "type": "string"
+      },
+      "order_type": {
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "schedule": {
+        "type": "string"
+      },
+      "notes": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "quantity"
+    ]
+  },
+  "effect": "write",
+  "audience": "everyone",
+  "business_types": [
+    "RETAIL",
+    "PHARMACY",
+    "RESTAURANT",
+    "WATER_REFILLING",
+    "LPG_REFILLING",
+    "WHOLESALE",
+    "SERVICES"
+  ],
+  "cache_ttl_s": 0,
+  "saves": {
+    "order_id": "reference"
+  },
+  "preview": "order_quote",
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "order_create",
+    "endpoints": [
+      "GET /catalog",
+      "GET /customers",
+      "GET /water/containers",
+      "POST /sales"
+    ]
+  }
+}

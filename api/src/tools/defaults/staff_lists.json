@@ -1,0 +1,86 @@
+{
+  "format": "alayon.tool/1",
+  "name": "staff_lists",
+  "description": "Staff only. The store's staff from the POS: name, role, whether active, and who is on shift now.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "on_duty": {
+        "type": "boolean"
+      },
+      "role": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "staff",
+  "business_types": null,
+  "cache_ttl_s": 60,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/users",
+        "as": "users"
+      }
+    ],
+    "output": {
+      "from": "{{steps.users}}",
+      "where": [
+        {
+          "field": "deletedAt",
+          "is": "empty"
+        }
+      ],
+      "fields": {
+        "staff_id": "id",
+        "name": "name",
+        "role": [
+          "roleTitle",
+          "role"
+        ],
+        "active": {
+          "path": "active",
+          "as": "boolean"
+        },
+        "on_duty": {
+          "path": "shiftStatus",
+          "equals": "CLOCKED_IN"
+        },
+        "clocked_in_at": {
+          "path": "clockedInAt",
+          "default": null
+        }
+      },
+      "keep": [
+        {
+          "field": "on_duty",
+          "is": "true",
+          "if_arg": "on_duty"
+        },
+        {
+          "field": "role",
+          "contains": "{{args.role}}",
+          "value": "{{args.role}}"
+        }
+      ],
+      "as": "staff",
+      "limit": 50,
+      "message": {
+        "each": "{{row.name}} ({{row.role|lower}}{{row.on_duty|if:, on duty}})",
+        "join": "; ",
+        "limit": 10,
+        "empty": "No matching staff."
+      }
+    },
+    "endpoints": [
+      "GET /users"
+    ]
+  }
+}

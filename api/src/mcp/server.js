@@ -8,28 +8,15 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { listToolSpecs, getTool, isWriteTool } from '../tools/index.js';
 import { guardedCall, GuardError, WRITE_ROLES } from '../tools/guard.js';
 import { log } from '../logger.js';
+import { zodShape } from '../tools/definition.js';
 
 const DESTRUCTIVE = /(void|delete|refund|cancel|archive|stop|merge)/i;
 
-function fieldFor(def = {}) {
-  switch (def.type) {
-    case 'integer':
-    case 'number': return z.number();
-    case 'boolean': return z.boolean();
-    case 'array': return z.array(z.any());
-    case 'object': return z.record(z.string(), z.any());
-    default: return z.string();
-  }
-}
-
+// The same schema the agent's tools get (tools/definition.js zodShape), plus the write handshake.
 function inputSchemaFor(spec, write) {
-  const shape = {};
   const params = spec.parameters || { properties: {}, required: [] };
-  for (const [key, def] of Object.entries(params.properties || {})) {
-    if (key === 'tenant_id') continue;
-    const f = fieldFor(def);
-    shape[key] = (params.required || []).includes(key) ? f : f.optional();
-  }
+  const { tenant_id: _t, ...properties } = params.properties || {};
+  const shape = zodShape({ properties, required: params.required || [] }, z);
   if (write) {
     shape.confirm_token = z.string().optional().describe('From the preview call. Leave out to get a preview.');
     shape.idempotency_key = z.string().optional().describe('Required with confirm_token. Reuse it when retrying the same commit.');

@@ -11,30 +11,19 @@
 import { runAgentChat } from './langchainAgent.js';
 import { withContactLock } from '../runtime/locks.js';
 import { emitTurnEvent } from '../runtime/events.js';
-import { cached } from '../runtime/cache.js';
-import { currentTenant, one } from '../db.js';
+import { currentTenant } from '../db.js';
+import { turnPolicy, resolveLearningMode, expandAiMode } from './turnPolicy.js';
 import { holdReply } from '../learning/drafts.js';
 import { withCustomTools } from '../tools/custom.js';
+import { withToolAudience } from '../tools/index.js';
 import { runRequests, splitRequests } from './clauses.js';
 
-const MODES = new Set(['off', 'guided', 'free']);
 let engine = runAgentChat;
 /** Tests only: swap the engine. */
 export function setTurnEngine(fn) { engine = fn || runAgentChat; }
 
-export async function resolveTrainMode({ sessionId, contactNumber, override } = {}) {
-  if (MODES.has(override)) return override;
-  if (sessionId || contactNumber) {
-    const s = await one(
-      `SELECT train_mode FROM ai_sessions
-        WHERE deleted_at IS NULL AND ${sessionId ? 'id = $1' : 'contact_number = $1'}
-        ORDER BY updated_at DESC LIMIT 1`, [sessionId || contactNumber]).catch(() => null);
-    if (MODES.has(s?.train_mode)) return s.train_mode;
-  }
-  const settings = await cached(currentTenant(), 'train_mode', 30, async () =>
-    (await one(`SELECT train_mode FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`).catch(() => null)) || {});
-  return MODES.has(settings?.train_mode) ? settings.train_mode : 'off';
-}
+/** The Learning mode for a Turn (kept under its older name for callers). */
+export const resolveTrainMode = resolveLearningMode;
 
 /**
  * @param {object} p
@@ -55,9 +44,14 @@ export async function runTurn(p = {}) {
 
   const run = async () => {
     const t0 = Date.now();
-    const trainMode = p.channel === 'eval'
+    const channel = p.channel || 'studio';
+    const overrides = expandAiMode(p.overrides || {});
+    const learning = channel === 'eval'
       ? 'off'
-      : await resolveTrainMode({ sessionId: p.sessionId, contactNumber: p.contactNumber, override: p.overrides?.train_mode });
+      : await resolveLearningMode({ sessionId: p.sessionId, contactNumber: p.contactNumber, override: overrides.train_mode });
+    // What this Turn may do, settled once: every stage reads it (turnPolicy.js).
+    const policy = turnPolicy({ channel, learning, overrides });
+    const trainMode = policy.learning;
     const args = {
       sessionId: p.sessionId || null,
       contactNumber: p.contactNumber || null,
@@ -66,21 +60,24 @@ export async function runTurn(p = {}) {
       userText,
       requestedScope: p.requestedScope || null,
       overrides: {
-        ...(p.overrides || {}),
+        ...overrides,
         train_mode: trainMode,
-        observe_learning: p.channel !== 'eval' && p.overrides?.observe_learning !== false,
+        observe_learning: policy.mayPropose,
       },
+      policy,
       returnTrace: p.returnTrace !== false,
-      channel: p.channel || 'studio',
+      channel,
     };
     // Several requests in one message run one after another (clauses.js), as in the sandbox.
     const requests = p.channel === 'eval' ? [userText] : splitRequests(userText);
-    let result = await withCustomTools(() => runRequests(requests,
+    // A customer Channel is never offered the staff-only tools; Studio chat and test Channels are.
+    const audience = policy.test || channel === 'studio' ? 'staff' : 'customer';
+    let result = await withCustomTools(() => withToolAudience(audience, () => runRequests(requests,
       (text, sessionId) => engine({ ...args, userText: text, sessionId: sessionId || args.sessionId }),
-      { sessionId: args.sessionId }));
+      { sessionId: args.sessionId })));
 
     // Guided: hold SMS replies for an operator instead of sending them.
-    if (trainMode === 'guided' && p.channel === 'sms' && result?.reply) {
+    if (policy.holdReply && result?.reply) {
       const draftId = await holdReply({
         result, userText, contactNumber: p.contactNumber, customerId: p.customerId, conversationId: p.conversationId,
       });

@@ -66,8 +66,8 @@ export async function ratedReplies({ intent, userText = '', limit = 3 }) {
          LEFT JOIN ai_messages i ON i.id = m.parent_id AND i.tenant_id = m.tenant_id
         WHERE COALESCE(f.corrected_intent, m.intent) = $1 AND m.deleted_at IS NULL AND f.updated_at >= $2
         ORDER BY f.updated_at DESC LIMIT 60`, [intent, since]).catch(() => []),
-    q(`SELECT utterance, response_text, rejected_texts, updated_at AS at FROM ai_training_suggestions
-        WHERE kind = 'preferred_reply' AND status = 'approved' AND intent = $1 AND updated_at >= $2
+    q(`SELECT utterance, response_text, rejected_texts, updated_at AS at FROM ai_intent_proposals
+        WHERE origin = 'person' AND pick = 'preferred_reply' AND status = 'approved' AND intent_name = $1 AND updated_at >= $2
         ORDER BY updated_at DESC LIMIT 30`, [intent, since]).catch(() => []),
   ]);
   return pickRated({ feedback, suggestions, userText, limit });

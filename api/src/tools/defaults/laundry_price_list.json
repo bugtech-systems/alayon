@@ -1,0 +1,81 @@
+{
+  "format": "alayon.tool/1",
+  "name": "laundry_price_list",
+  "description": "The laundry price list from the POS: each service (wash, dry, fold, iron, dry clean) per cloth type, normal and express rates.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "service": {
+        "type": "string"
+      },
+      "item": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": [
+    "LAUNDRY"
+  ],
+  "cache_ttl_s": 600,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/laundry/price-list",
+        "as": "prices"
+      }
+    ],
+    "output": {
+      "from": "{{steps.prices}}",
+      "where": [
+        {
+          "field": "service",
+          "value": "{{args.service|snake_upper}}"
+        },
+        {
+          "field": "item",
+          "contains": "{{args.item}}",
+          "value": "{{args.item}}"
+        }
+      ],
+      "fields": {
+        "service": "service",
+        "item": "item",
+        "normal_php": {
+          "path": "normalCents",
+          "as": "pesos"
+        },
+        "express_php": {
+          "path": "expressCents",
+          "as": "pesos"
+        },
+        "normal_display": {
+          "path": "normalCents",
+          "as": "php"
+        },
+        "product_id": "productId"
+      },
+      "as": "prices",
+      "limit": 40,
+      "extra": {
+        "currency": "PHP"
+      },
+      "message": {
+        "each": "{{row.item}} {{row.service|lower|spaced}}: {{row.normal_display}}",
+        "join": "; ",
+        "limit": 8,
+        "empty": "No matching price."
+      }
+    },
+    "endpoints": [
+      "GET /laundry/price-list"
+    ]
+  }
+}

@@ -8,12 +8,16 @@
 // sample values); the form is filled in to check, test and save.
 // Test runs the draft once with sample values. A saved tool joins the tool list; an intent
 // must list it (Intents › Tools) before the agent calls it.
+// Every tool is saved as one definition (api/src/tools/definition.js). The form covers one call;
+// Definition edits the whole of it: several steps, the POS connection, saves, cache, staff only, MCP.
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Database, Globe, Play, Plug, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Braces, Database, Globe, Play, Plug, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api/client';
-import { intentsApi } from '@/lib/api/studio';
+import { intentsApi, toolsApi, type ToolDefinition } from '@/lib/api/studio';
+import { ApiError } from '@/lib/api/client';
+import { ToolDefinitionEditor } from '@/components/models/ToolDefinitionEditor';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardTitle } from '@/components/ui/Card';
@@ -29,7 +33,12 @@ type ToolConfig = {
   method?: 'GET' | 'POST'; url?: string; query?: string; result_path?: string | null; secret_header?: string;
   mutating?: boolean; args?: Record<string, ArgType>; required?: string[];
 };
-type Tool = { name: string; kind: Kind; connector: string | null; description: string; config: ToolConfig; has_secret: boolean };
+type Tool = {
+  name: string; kind: Kind | 'mcp'; connector: string | null; description: string; config: ToolConfig; has_secret: boolean;
+  /** The saved tool as its definition, or why it does not load. */
+  definition: ToolDefinition | null; problem: string | null;
+};
+type Step = { method?: string; path?: string; result?: string; use?: string };
 type Connector = { id: string; type: 'api' | 'mcp' | 'sql'; mutating: boolean; args: Record<string, string> };
 type Catalog = { tools: Tool[]; connectors: Connector[]; sql_tables: { table: string; columns: string[]; note?: string }[] };
 type Arg = { name: string; type: ArgType; required: boolean };
@@ -54,11 +63,26 @@ type Draft = {
   mutating: boolean; args: Arg[];
 };
 
+/** A saved definition in the form's terms, when the form can show it (one call, or a query). */
+function legacyConfig(def: ToolDefinition | null): ToolConfig | null {
+  if (!def) return null;
+  const args = Object.fromEntries(Object.entries(def.inputs.properties).map(([k, p]) => [k, p.type])) as Record<string, ArgType>;
+  if (def.kind === 'sql') return { query: String(def.config.query ?? ''), args, required: def.inputs.required };
+  const steps = (def.config.steps as Step[] | undefined) ?? [];
+  if (def.kind !== 'api' || def.config.connection !== 'http' || steps.length !== 1 || def.config.output || !['GET', 'POST'].includes(String(steps[0].method))) return null;
+  return {
+    method: steps[0].method as 'GET' | 'POST', url: `${String(def.config.base_url ?? '')}${steps[0].path ?? ''}`, result_path: steps[0].result ?? null,
+    secret_header: String(def.config.secret_header ?? 'authorization'), mutating: def.effect === 'write', args, required: def.inputs.required,
+  };
+}
+/** True when the form can edit the tool; otherwise it opens as a definition. */
+const formFits = (tool: Tool) => tool.kind === 'connector' || !tool.definition || Boolean(legacyConfig(tool.definition));
+
 function draftOf(tool?: Tool, kind: Kind = 'api'): Draft {
-  const c = tool?.config ?? {};
+  const c = (tool && legacyConfig(tool.definition)) ?? tool?.config ?? {};
   const required = c.required ?? Object.keys(c.args ?? {});
   return {
-    kind: tool?.kind ?? kind, name: tool ? tool.name.slice(PREFIX.length) : '', description: tool?.description ?? '', connector: tool?.connector ?? '',
+    kind: (tool?.kind === 'mcp' ? 'api' : tool?.kind) ?? kind, name: tool ? tool.name.slice(PREFIX.length) : '', description: tool?.description ?? '', connector: tool?.connector ?? '',
     method: c.method ?? 'GET', url: c.url ?? '', query: c.query ?? '', resultPath: c.result_path ?? '', secretHeader: c.secret_header ?? 'authorization',
     secret: '', clearSecret: false, mutating: c.mutating ?? false,
     args: Object.entries(c.args ?? {}).map(([name, type]) => ({ name, type, required: required.includes(name) })),
@@ -103,6 +127,11 @@ export function CustomTools() {
     }),
     onSuccess: async () => { await refresh(); setDraft(null); setEditing(null); },
   });
+  const [defEditing, setDefEditing] = useState<Tool | null>(null);
+  const saveDef = useMutation({
+    mutationFn: (def: Record<string, unknown>) => toolsApi.saveCustom(def as ToolDefinition),
+    onSuccess: async () => { await refresh(); setDefEditing(null); },
+  });
   const remove = useMutation({
     mutationFn: (tool: string) => api(`/custom-tools/${encodeURIComponent(tool)}`, { method: 'DELETE' }),
     onSuccess: async () => { setConfirmDelete(null); await refresh(); },
@@ -125,9 +154,10 @@ export function CustomTools() {
           {tools.length > 0 && (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {tools.map((tool) => {
-                const kind = KINDS.find((k) => k.key === tool.kind) ?? KINDS[2];
+                const kind = KINDS.find((k) => k.key === tool.kind) ?? (tool.kind === 'mcp' ? { ...KINDS[2], label: 'MCP tool' } : KINDS[2]);
                 const c = tool.kind === 'connector' ? connectors.find(({ id }) => id === tool.connector) : null;
-                const writes = tool.kind === 'api' ? tool.config.mutating : c?.mutating;
+                const writes = tool.definition ? tool.definition.effect === 'write' : (tool.kind === 'api' ? tool.config.mutating : c?.mutating);
+                const steps = ((tool.definition?.config.steps as Step[] | undefined) ?? []);
                 const used = usedBy.get(tool.name) ?? [];
                 return (
                   <li key={tool.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
@@ -135,7 +165,10 @@ export function CustomTools() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-sm">{tool.name}</span>
-                        <Badge tone="blue">{kind.label}{tool.kind === 'api' ? ` · ${tool.config.method ?? 'GET'}` : ''}</Badge>
+                        <Badge tone="blue">{kind.label}{tool.kind === 'api' ? (steps.length > 1 ? ` · ${steps.length} steps` : ` · ${steps[0]?.method ?? tool.config.method ?? 'GET'}`) : ''}</Badge>
+                        {tool.definition?.config.connection === 'pos' && <Badge tone="brand">Alayon POS</Badge>}
+                        {tool.definition?.audience === 'staff' && <Badge tone="blue">staff only</Badge>}
+                        {tool.problem && <Badge tone="red" title={tool.problem}>does not load</Badge>}
                         {tool.kind === 'connector' && !c && <Badge tone="yellow">connector missing</Badge>}
                         {writes && <Badge tone="yellow">asks to confirm</Badge>}
                         {tool.has_secret && <Badge>secret set</Badge>}
@@ -148,7 +181,9 @@ export function CustomTools() {
                       <Button size="sm" variant="danger" disabled={remove.isPending} onClick={() => remove.mutate(tool.name)}>{remove.isPending ? 'Deleting…' : 'Delete'}</Button>
                       <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(null)}>Keep</Button>
                     </> : <>
-                      <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => open(tool)}>Edit</Button>
+                      {formFits(tool) && <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => open(tool)}>Edit</Button>}
+                      {tool.definition && <Button size="sm" variant="ghost" title="Edit the whole definition: steps, saves, cache, staff only"
+                        onClick={() => { saveDef.reset(); setDefEditing(defEditing?.name === tool.name ? null : tool); }}><Braces size={13} aria-hidden /> Definition</Button>}
                       <Button size="sm" variant="ghost" aria-label={`Delete ${tool.name}`} onClick={() => { remove.reset(); setConfirmDelete(tool.name); }}><Trash2 size={14} /></Button>
                     </>}
                   </li>
@@ -157,6 +192,11 @@ export function CustomTools() {
             </ul>
           )}
           <FormStatus error={remove.error} />
+          {defEditing?.definition && (
+            <ToolDefinitionEditor definition={defEditing.definition} title={`Definition of ${defEditing.name}`} saving={saveDef.isPending}
+              error={saveDef.error ? (saveDef.error instanceof ApiError ? saveDef.error.message : 'Could not save') : null}
+              onCancel={() => setDefEditing(null)} onSave={(def) => saveDef.mutate(def)} />
+          )}
           {draft && (
             <ToolEditor draft={draft} setDraft={setDraft} isNew={editing === ''} saved={tools.find((t) => t.name === editing)}
               connectors={connectors} tables={query.data?.sql_tables ?? []}

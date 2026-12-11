@@ -7,6 +7,7 @@
 //
 // draftIntentFromProposal() asks the model for a complete intent, then runs the same
 // checks, so a reviewer starts from a form that already passes or says what is left.
+import { canonicalRef, slotOfRef } from '../session/slots.js';
 import { z } from 'zod';
 import { liveNumberIn } from '../memory/schemas.js';
 
@@ -125,7 +126,8 @@ export function checkIntent(raw, { tools = new Map(), intents = [], utterances =
     const map = {};
     for (const [arg, slot] of Object.entries(d.tool_payload_map)) {
       if (!args.includes(arg)) { add('fixed', `tool_payload_map.${arg}`, `${d.tool_name} has no argument ${arg}: removed.`); continue; }
-      if (!slotNames.has(slot)) { add('warning', `tool_payload_map.${arg}`, `${arg} reads slot ${slot}, which the intent does not collect.`); }
+      const read = slotOfRef(canonicalRef(slot, { bareIsSlot: true }));
+      if (read && !slotNames.has(read)) { add('warning', `tool_payload_map.${arg}`, `${arg} reads slot ${read}, which the intent does not collect.`); }
       map[arg] = slot;
     }
     for (const arg of args) {
@@ -200,9 +202,11 @@ Return ONE JSON object, no prose, with exactly these keys:
  "knowledge_needed": ["facts the store should add to Knowledge for this intent"]
 }
 Rules: use only tools from TOOLS and intents from INTENTS. A tool that writes to the POS needs confirmation_required true.
-Do not invent store facts, prices or phone numbers.`;
+Do not invent store facts, prices or phone numbers.
+When RATED REPLIES are given, staff rated those replies to similar messages: shape the intent and its response_template
+like the good ones, avoid what the bad ones did, and follow the staff notes.`;
 
-function promptFor({ utterances, intents, tools, suggestedName }) {
+function promptFor({ utterances, intents, tools, suggestedName, rated = null }) {
   const toolLines = [...tools.values()].slice(0, 60).map((t) =>
     `- ${t.name}${t.mutating ? ' (writes)' : ''}: ${String(t.description || '').slice(0, 140)} args=[${Object.keys(t.args || {}).join(', ')}]`);
   const intentLines = intents.slice(0, 80).map((i) => `- ${i.name} (${i.scope || 'general'}): ${String(i.description || '').slice(0, 100)}`);
@@ -211,7 +215,17 @@ function promptFor({ utterances, intents, tools, suggestedName }) {
     '', `SUGGESTED NAME: ${suggestedName || 'none'}`,
     '', 'TOOLS:', ...toolLines,
     '', 'INTENTS:', ...intentLines,
+    ...ratedLines(rated),
   ].join('\n');
+}
+
+/** Rated replies to similar messages, with the staff notes: what to write like and what to avoid. */
+function ratedLines(rated) {
+  const good = rated?.good || [];
+  const bad = rated?.bad || [];
+  if (!good.length && !bad.length) return [];
+  const line = (r) => `- customer: "${r.customer}" → reply: "${r.reply}"${r.note ? ` (note: ${r.note})` : ''}${r.intent ? ` [${r.intent}]` : ''}`;
+  return ['', 'RATED REPLIES (good, write like these):', ...good.map(line), ...(bad.length ? ['RATED REPLIES (bad, avoid):', ...bad.map(line)] : [])];
 }
 
 function parseJson(text) {
@@ -266,14 +280,14 @@ function shape(raw, fallback) {
  * @param {Array<{name, scope, description}>} p.intents
  * @param {(req:{system:string,prompt:string}) => Promise<{text:string, model?:string}>} p.llm
  */
-export async function draftIntentFromProposal({ utterances, suggestedName, tools, intents, llm }) {
+export async function draftIntentFromProposal({ utterances, suggestedName, tools, intents, llm, rated = null }) {
   const fallback = baselineDraft({ utterances, suggestedName });
   const t0 = Date.now();
   let raw = null;
   let model = null;
   let llmError = null;
   try {
-    const out = await llm({ system: SYSTEM, prompt: promptFor({ utterances, intents, tools, suggestedName }) });
+    const out = await llm({ system: SYSTEM, prompt: promptFor({ utterances, intents, tools, suggestedName, rated }) });
     model = out?.model || null;
     raw = parseJson(out?.text);
     if (!raw) llmError = 'the model did not return JSON';

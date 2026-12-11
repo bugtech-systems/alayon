@@ -21,6 +21,13 @@ import { SlotsEditor } from './SlotsEditor';
 import { cn } from '@/lib/cn';
 import { Loading, LoadError } from '@/components/ui/State';
 
+// An Intent keeps its tool arguments in the one syntax ({{slots.quantity}}); the form picks slot names.
+const SLOT_REF = /^\{\{\s*slots\.([a-z0-9_]+)\s*\}\}$/i;
+const argSlots = (map: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(map).map(([arg, v]) => [arg, SLOT_REF.exec(String(v ?? '').trim())?.[1] ?? String(v ?? '')]));
+const argRefs = (map: Record<string, string>) =>
+  Object.fromEntries(Object.entries(map).map(([arg, v]) => [arg, /^[a-z][a-z0-9_]*$/i.test(v) ? `{{slots.${v}}}` : v]));
+
 export type IntentFormState = {
   name: string; title: string; description: string; scope: string; priority: number;
   flow_mode: 'guided' | 'open'; is_terminal: boolean; is_active: boolean;
@@ -67,7 +74,7 @@ export function formFromRow(row: IntentRow | null): IntentFormState {
     slots: slotsOf(row?.slot_schema),
     tool_name: row?.tool_name ?? '',
     tool_names: Array.isArray(m.tool_names) ? (m.tool_names as string[]) : [],
-    tool_payload_map: row?.tool_payload_map && typeof row.tool_payload_map === 'object' ? { ...row.tool_payload_map } : {},
+    tool_payload_map: row?.tool_payload_map && typeof row.tool_payload_map === 'object' ? argSlots(row.tool_payload_map as Record<string, unknown>) : {},
     confirmation_required: Boolean(row?.confirmation_required),
     confirmation_template: row?.confirmation_template ?? '',
     system_prompt: row?.system_prompt ?? '',
@@ -105,7 +112,7 @@ export function rowFromForm(f: IntentFormState, row: IntentRow | null): Partial<
     slot_schema: f.slots,
     tool_name: nul(f.tool_name),
     requires_tool: Boolean(f.tool_name),
-    tool_payload_map: f.tool_name ? f.tool_payload_map : {},
+    tool_payload_map: f.tool_name ? argRefs(f.tool_payload_map) : {},
     confirmation_required: f.confirmation_required,
     confirmation_template: nul(f.confirmation_template),
     system_prompt: nul(f.system_prompt),
@@ -125,7 +132,7 @@ export function draftFromForm(f: IntentFormState) {
     name: f.name.trim(), title: f.title.trim() || humanize(f.name), description: f.description.trim(), scope: f.scope.trim() || 'general',
     flow_mode: f.flow_mode, priority: Math.min(100, Math.max(0, f.priority)),
     confidence_threshold: f.confidence_threshold === '' ? null : Number(f.confidence_threshold),
-    examples: f.examples, slot_schema: f.slots, tool_name: nul(f.tool_name), tool_payload_map: f.tool_name ? f.tool_payload_map : {},
+    examples: f.examples, slot_schema: f.slots, tool_name: nul(f.tool_name), tool_payload_map: f.tool_name ? argRefs(f.tool_payload_map) : {},
     requires_tool: Boolean(f.tool_name), confirmation_required: f.confirmation_required, confirmation_template: nul(f.confirmation_template),
     response_template: nul(f.response_template), fallback_message: nul(f.fallback_message), next_intents: f.next_intents, is_terminal: f.is_terminal,
   };

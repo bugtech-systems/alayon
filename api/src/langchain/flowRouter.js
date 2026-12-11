@@ -50,7 +50,9 @@ export function computeAllowedIntents({
   // At the beginning of a session the classifier must be able to choose a
   // domain from the complete active catalog. Once a domain is selected, keep
   // the allow-list scoped to that domain and its explicit transitions.
-  const active = allIntents.filter((i) => i?.is_active !== false && i?.name);
+  // The caller loaded the Intents this Turn may use (live, and drafts on a learning test); a
+  // retired one never routes.
+  const active = allIntents.filter((i) => i?.name && (i.status ? i.status !== 'retired' : i.is_active !== false));
   const allByName = new Map(active.map((i) => [i.name, i]));
   const explicitNext = parseNextIntents(currentIntent?.next_intents)
     .map((nx) => typeof nx === 'string' ? nx : nx?.name)

@@ -64,15 +64,17 @@ export const chatView = {
 /** The AI mode a Playground turn runs in (docs/architecture.md, "Studio modes"). */
 export type AiMode = 'strict' | 'open' | 'training';
 
-export const AI_MODES: Record<AiMode, { label: string; help: string; overrides: Overrides }> = {
-  strict: { label: 'Strict', help: 'Requires a confident intent and matching training data. Asks for clarification when evidence is weak.', overrides: { train_mode: 'off', observe_learning: false, strict_grounding: true, temperature: 0 } },
-  open: { label: 'Open', help: 'Picks from the intent catalog without drafting new intents or procedures.', overrides: { train_mode: 'off', observe_learning: false } },
-  training: { label: 'Training', help: 'Explores close candidates with more varied responses; weak matches become proposals.', overrides: { train_mode: 'free', temperature: 0.7 } },
+/** Labels for the AI modes. Their overrides live in the API (api/src/langchain/turnPolicy.js). */
+export const AI_MODES: Record<AiMode, { label: string; help: string }> = {
+  strict: { label: 'Strict', help: 'Requires a confident intent and matching training data. Asks for clarification when evidence is weak.' },
+  open: { label: 'Open', help: 'Picks from live intents only, without drafting new intents or procedures.' },
+  training: { label: 'Training', help: 'Explores close candidates with more varied responses, may try draft intents; weak matches become proposals.' },
 };
 
 /** Per-turn overrides. Staff may send the first group; the API drops the model keys for non-admins. */
 export type Overrides = {
-  train_mode?: 'off' | 'free';
+  ai_mode?: AiMode;
+  train_mode?: 'off' | 'guided' | 'free';
   strict_grounding?: boolean;
   observe_learning?: boolean;
   temperature?: number;

@@ -1,0 +1,40 @@
+{
+  "format": "alayon.tool/1",
+  "name": "next_delivery",
+  "description": "The customer's next delivery or pickup: an open delivery job from the POS, else the next run of their recurring delivery.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "customer_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": [
+    "WATER_REFILLING",
+    "LPG_REFILLING",
+    "LAUNDRY"
+  ],
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "next_delivery",
+    "endpoints": [
+      "GET /customers",
+      "GET /service-orders",
+      "GET /online-orders",
+      "GET /water/subscriptions"
+    ]
+  }
+}

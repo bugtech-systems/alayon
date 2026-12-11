@@ -2,10 +2,11 @@
 // The Alayon Studio default tools for this store, with the store's own settings
 // (api GET/PUT/DELETE /tools/defaults, ai_tool_settings): rewrite the description the agent
 // reads, add guidance on using the tool and its results, remove a tool or put it back.
-// The tool's POS calls, arguments and confirmation rules stay as shipped.
+// Edit tool changes the tool itself (its definition: calls, inputs, saves, cache): the store's
+// copy then runs instead of the shipped one, and Reset brings the shipped tool back.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FlaskConical, PencilLine, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Braces, FlaskConical, PencilLine, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -14,7 +15,10 @@ import { Field } from '@/components/ui/Field';
 import { Textarea } from '@/components/ui/Input';
 import { Loading, LoadError } from '@/components/ui/State';
 import { ToolTester } from '@/components/models/ToolTester';
-import { defaultToolsApi, intentsApi, toolArgs, type DefaultTool } from '@/lib/api/studio';
+import { defaultToolsApi, intentsApi, toolArgs, toolsApi, type DefaultTool } from '@/lib/api/studio';
+import { ApiError } from '@/lib/api/client';
+import { ToolDefinitionEditor } from '@/components/models/ToolDefinitionEditor';
+import { ToolBundleActions } from '@/components/models/ToolBundleActions';
 import { dateTime } from '@/lib/format';
 
 const typeLabel = (t: string) => t.toLowerCase().replace(/_/g, ' ');
@@ -53,6 +57,7 @@ export function DefaultTools({ canWrite }: { canWrite: boolean }) {
   const client = useQueryClient();
   const [testing, setTesting] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingDef, setEditingDef] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const tools = useQuery({ queryKey: ['default-tools'], queryFn: ({ signal }) => defaultToolsApi.list(signal) });
   const intents = useQuery({ queryKey: ['intent-catalog'], queryFn: ({ signal }) => intentsApi.list(signal) });
@@ -72,7 +77,11 @@ export function DefaultTools({ canWrite }: { canWrite: boolean }) {
   });
   const reset = useMutation({
     mutationFn: (name: string) => defaultToolsApi.reset(name),
-    onSuccess: async () => { setEditing(null); await refresh(); },
+    onSuccess: async () => { setEditing(null); setEditingDef(null); await refresh(); },
+  });
+  const saveDef = useMutation({
+    mutationFn: ({ name, def }: { name: string; def: Record<string, unknown> }) => toolsApi.saveDefault(name, def),
+    onSuccess: async () => { setEditingDef(null); await refresh(); },
   });
 
   if (tools.isLoading) return <Card><Loading rows={4} /></Card>;
@@ -94,13 +103,18 @@ export function DefaultTools({ canWrite }: { canWrite: boolean }) {
           {t.business_types?.length ? <Badge>{t.business_types.map(typeLabel).join(', ')}</Badge> : <Badge>every store</Badge>}
           {!t.enabled && <Badge tone="red">removed</Badge>}
           {t.customized && <Badge tone="purple" title={t.updated_at ? `Changed ${dateTime(t.updated_at)}${t.updated_by ? ` by ${t.updated_by}` : ''}` : undefined}>customized</Badge>}
+          {t.edited && <Badge tone="purple" title="This store's copy of the tool runs instead of the shipped one">your copy</Badge>}
+          {t.audience === 'staff' && <Badge tone="blue" title="Not offered on customer Channels">staff only</Badge>}
+          {!!t.cache_ttl_s && <Badge title="A result this fresh is reused in the conversation">reuses {t.cache_ttl_s}s</Badge>}
           {users.map((n) => <Badge key={n} tone="brand" className="font-mono">{n}</Badge>)}
           <span className="ml-auto flex flex-wrap gap-1">
             {t.enabled && <Button size="sm" variant={testing === t.name ? 'secondary' : 'ghost'} aria-expanded={testing === t.name}
               onClick={() => setTesting(testing === t.name ? null : t.name)}><FlaskConical size={12} aria-hidden /> Test</Button>}
             {canWrite && t.enabled && <Button size="sm" variant="ghost" aria-expanded={editing === t.name}
               onClick={() => { save.reset(); setEditing(editing === t.name ? null : t.name); }}><PencilLine size={12} aria-hidden /> Edit</Button>}
-            {canWrite && t.customized && <Button size="sm" variant="ghost" disabled={busy} title="Back to the shipped description, with no guidance"
+            {canWrite && t.enabled && t.definition && <Button size="sm" variant="ghost" aria-expanded={editingDef === t.name} title="Change the tool itself: its calls, inputs, saves and cache"
+              onClick={() => { saveDef.reset(); setEditingDef(editingDef === t.name ? null : t.name); }}><Braces size={12} aria-hidden /> Edit tool</Button>}
+            {canWrite && t.customized && <Button size="sm" variant="ghost" disabled={busy} title="Back to the shipped tool: its description, no guidance, and no copy of your own"
               onClick={() => reset.mutate(t.name)}><RotateCcw size={12} aria-hidden /> Reset</Button>}
             {canWrite && t.enabled && <Button size="sm" variant="ghost" disabled={busy}
               onClick={() => setConfirmRemove(confirmRemove === t.name ? null : t.name)}><Trash2 size={12} aria-hidden /> Remove</Button>}
@@ -134,6 +148,16 @@ export function DefaultTools({ canWrite }: { canWrite: boolean }) {
         )}
         {editing === t.name && <ToolEditor tool={t} saving={save.isPending} error={errorOf(t.name)} onCancel={() => setEditing(null)}
           onSave={(d) => save.mutate({ name: t.name, body: { description: d.description.trim(), guidance: d.guidance.trim() || null } })} />}
+        {editingDef === t.name && t.definition && (
+          <ToolDefinitionEditor definition={t.definition} title={t.edited ? "This store's copy of the tool" : 'Save a copy of the tool for this store'}
+            saving={saveDef.isPending} error={saveDef.error ? (saveDef.error instanceof ApiError ? saveDef.error.message : 'Could not save') : null}
+            onCancel={() => setEditingDef(null)} onSave={(def) => saveDef.mutate({ name: t.name, def })} />
+        )}
+        {!!t.saves && Object.keys(t.saves).length > 0 && (
+          <p className="text-xs mt-1"><span className="text-muted">Saves as slots: </span>
+            {Object.entries(t.saves).map(([slot, field]) => <span key={slot} className="font-mono mr-2">{slot} ← {field}</span>)}
+          </p>
+        )}
         {testing === t.name && <ToolTester tool={t} canWrite={canWrite} onClose={() => setTesting(null)} />}
       </li>
     );
@@ -142,6 +166,7 @@ export function DefaultTools({ canWrite }: { canWrite: boolean }) {
   return (
     <Card>
       <CardTitle
+        actions={<ToolBundleActions canImport={canWrite} />}
         title="Alayon Studio default tools"
         sub={`Read and act on this store's data through the Alayon POS API, with the POS's own permissions and rules${storeType ? `. Shown for a ${typeLabel(storeType)} store` : ''}. Edit a tool's description and guidance, or remove the ones this store does not use. An intent must list a tool before the agent calls it.`}
       />

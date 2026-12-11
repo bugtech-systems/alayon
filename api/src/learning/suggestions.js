@@ -1,5 +1,7 @@
 // src/learning/suggestions.js
 // Trainer picks waiting for an owner or manager to approve (Review → Suggestions).
+// A pick is a Proposal whose origin is a person (m020): it lives in ai_intent_proposals with
+// origin 'person', kind 'phrasing' or 'reply', and `pick` naming which of the three it is.
 //
 //   intent_example    "the agent should have picked intent X for this message"
 //                     (Playground: Use this intent / Which did you mean?, or an annotation)
@@ -26,8 +28,11 @@ export const KINDS = ['intent_example', 'preferred_reply', 'reply_correction'];
 export const QUALITY_STEP = 0.05;
 const QUALITY_MIN = 0.2;
 
-const COLUMNS = `id, kind, status, message_id, session_id, utterance, intent, from_intent, prev_intent, scope, dialect,
+const COLUMNS = `id, pick AS kind, status, message_id, session_id, utterance, intent_name AS intent, from_intent, prev_intent, scope, dialect,
   response_text, original_reply, rejected_texts, memory_used, note, created_by, reviewer, review_note, result, created_at, updated_at`;
+/** Only a person's picks; other Proposals share the table. */
+export const PICKS = `origin = 'person' AND pick IS NOT NULL`;
+const proposalKind = (pick) => (pick === 'intent_example' ? 'phrasing' : 'reply');
 
 const shape = (r) => r && ({ ...r, created_at: Number(r.created_at), updated_at: Number(r.updated_at) });
 
@@ -62,32 +67,33 @@ export async function suggest({ kind, messageId, intent = null, responseText = n
   if (kind !== 'intent_example' && !String(responseText || '').trim()) return { error: 'response_text is required' };
   const t = nowMs();
   const row = await one(
-    `INSERT INTO ai_training_suggestions
-       (id, kind, message_id, session_id, utterance, intent, from_intent, prev_intent, scope, dialect,
-        response_text, original_reply, rejected_texts, memory_used, note, created_by, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$17)
-     ON CONFLICT (tenant_id, message_id, kind) WHERE status = 'pending' AND message_id IS NOT NULL
-     DO UPDATE SET intent = EXCLUDED.intent, response_text = EXCLUDED.response_text, rejected_texts = EXCLUDED.rejected_texts,
+    `INSERT INTO ai_intent_proposals
+       (id, pick, message_id, session_id, utterance, intent_name, from_intent, prev_intent, scope, dialect,
+        response_text, original_reply, rejected_texts, memory_used, note, created_by, created_at, updated_at,
+        source, origin, kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$17,'suggestion','person',$18)
+     ON CONFLICT (tenant_id, message_id, pick) WHERE status = 'pending' AND message_id IS NOT NULL AND pick IS NOT NULL
+     DO UPDATE SET intent_name = EXCLUDED.intent_name, response_text = EXCLUDED.response_text, rejected_texts = EXCLUDED.rejected_texts,
                    note = EXCLUDED.note, created_by = EXCLUDED.created_by, updated_at = EXCLUDED.updated_at
      RETURNING ${COLUMNS}`,
     [newId('sug'), kind, turn.out.id, turn.out.session_id, turn.utterance,
       intent || turn.intent, fromIntent === undefined ? turn.intent : fromIntent, turn.prev_intent, turn.scope,
       sessionDialect(turn.utterance, null), responseText ? String(responseText).trim() : null, turn.out.message,
-      JSON.stringify((rejectedTexts || []).filter(Boolean).slice(0, 6)), JSON.stringify(turn.memory || null), note, by, t]);
+      JSON.stringify((rejectedTexts || []).filter(Boolean).slice(0, 6)), JSON.stringify(turn.memory || null), note, by, t, proposalKind(kind)]);
   return shape(row);
 }
 
 export async function listSuggestions({ status = 'pending', kind = null, limit = 200 } = {}) {
   const rows = await q(
-    `SELECT ${COLUMNS} FROM ai_training_suggestions
-      WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR kind = $2)
+    `SELECT ${COLUMNS} FROM ai_intent_proposals
+      WHERE ${PICKS} AND ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR pick = $2)
       ORDER BY created_at DESC LIMIT $3`,
     [status === 'all' ? null : status, kind, Math.min(Math.max(Number(limit) || 200, 1), 500)]);
   return rows.map(shape);
 }
 
 export async function getSuggestion(id) {
-  return shape(await one(`SELECT ${COLUMNS} FROM ai_training_suggestions WHERE id = $1`, [id]));
+  return shape(await one(`SELECT ${COLUMNS} FROM ai_intent_proposals WHERE id = $1 AND ${PICKS}`, [id]));
 }
 
 /** Pending suggestions for these replies, keyed by message id (the Playground marks picked turns). */
@@ -95,8 +101,8 @@ export async function suggestionsForMessages(ids) {
   const list = (ids || []).filter(Boolean);
   if (!list.length) return {};
   const rows = await q(
-    `SELECT id, kind, status, message_id, intent, response_text FROM ai_training_suggestions
-      WHERE message_id = ANY($1::text[]) AND status <> 'rejected' ORDER BY created_at`, [list]);
+    `SELECT id, pick AS kind, status, message_id, intent_name AS intent, response_text FROM ai_intent_proposals
+      WHERE ${PICKS} AND message_id = ANY($1::text[]) AND status <> 'rejected' ORDER BY created_at`, [list]);
   const out = {};
   for (const r of rows) (out[r.message_id] ||= []).push(r);
   return out;
@@ -189,7 +195,7 @@ export async function approveSuggestion(id, { by = null, note = null, edits = {}
 
   const t = nowMs();
   const row = await one(
-    `UPDATE ai_training_suggestions SET status = 'approved', intent = $2, response_text = $3, reviewer = $4, review_note = $5,
+    `UPDATE ai_intent_proposals SET status = 'approved', intent_name = $2, response_text = $3, reviewer = $4, review_note = $5,
             result = $6::jsonb, updated_at = $7 WHERE id = $1 RETURNING ${COLUMNS}`,
     [s.id, intent, reply || null, by, note, JSON.stringify(learned), t]);
   await invalidateTenant(currentTenant()).catch(() => {});
@@ -198,7 +204,7 @@ export async function approveSuggestion(id, { by = null, note = null, edits = {}
 
 export async function rejectSuggestion(id, { by = null, note = null } = {}) {
   const row = await one(
-    `UPDATE ai_training_suggestions SET status = 'rejected', reviewer = $2, review_note = $3, updated_at = $4
-      WHERE id = $1 AND status = 'pending' RETURNING ${COLUMNS}`, [id, by, note, nowMs()]);
+    `UPDATE ai_intent_proposals SET status = 'rejected', reviewer = $2, review_note = $3, updated_at = $4
+      WHERE id = $1 AND ${PICKS} AND status = 'pending' RETURNING ${COLUMNS}`, [id, by, note, nowMs()]);
   return shape(row);
 }

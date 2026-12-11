@@ -9,7 +9,7 @@ import { q, one } from '../db.js';
 import { listToolSpecs } from '../tools/index.js';
 import { checkIntent, draftIntentFromProposal } from '../intents/draft.js';
 import { draftModel } from '../learning/draftModel.js';
-import { restoreVersion } from '../learning/activate.js';
+import { restore as restoreIntentVersion, IntentError } from '../intents/intent.js';
 
 export const intentStudioRouter = Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
@@ -64,6 +64,11 @@ intentStudioRouter.post('/learning/proposals/:id/draft', wrap(async (req, res) =
 }));
 
 intentStudioRouter.post('/learning/intents/:name/versions/:id/restore', wrap(async (req, res) => {
-  const out = await restoreVersion(req.params.name, req.params.id, { reviewer: who(req) });
-  res.status(out.status || 200).json(out);
+  try {
+    const out = await restoreIntentVersion(req.params.name, req.params.id, { by: who(req) });
+    res.status(out.status || 200).json(out);
+  } catch (e) {
+    if (e instanceof IntentError) return res.status(e.status).json({ ok: false, error: e.message });
+    throw e;
+  }
 }));

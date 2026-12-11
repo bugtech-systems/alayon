@@ -1,6 +1,7 @@
 // Pipeline stage: clarify. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { policyOf } from '../turnPolicy.js';
 import { LEARNING_TOOLS } from '../../tools/learning.js';
-import { getIntentPrimaryToolName, getIntentToolSequence } from '../intentConfig.js';
+import { getIntentPrimaryToolName } from '../intentConfig.js';
 import { summarizeToolArguments } from '../slotTools.js';
 import { isConfirmationRequired, intentRequiresTool, buildConfirmationSummary, resolveIntentTools } from './support.js';
 
@@ -46,7 +47,7 @@ export async function clarify(state) {
     });
     allowedToolNames = new Set(toolsForPrompt.map((t) => t.name));
     // Free mode: the agent may also search and draft intents/procedures (drafts only).
-    if (overrides.train_mode === 'free' && !overrides.skip_tools && !injection && !offScope
+    if (policyOf(state).learningTools && !injection && !offScope
       && pendingDecision !== 'cancel' && !['ask', 'confirm', 'handoff'].includes(effectiveAction)) {
       for (const name of LEARNING_TOOLS) allowedToolNames.add(name);
     }
@@ -68,7 +69,6 @@ export async function clarify(state) {
 
     trace.stages.tools = {
       intent_tool: getIntentPrimaryToolName(resolvedIntentRow),
-      configured_sequence: getIntentToolSequence(resolvedIntentRow),
       bound_tools: [...allowedToolNames],
       classifier_suggested: cls.classifierToolName || null,
       classifier_matched_intent: !!cls.toolName && cls.toolName === getIntentPrimaryToolName(resolvedIntentRow),

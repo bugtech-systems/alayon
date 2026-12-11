@@ -1,0 +1,39 @@
+{
+  "format": "alayon.tool/1",
+  "name": "customer_profile",
+  "description": "A customer's POS profile: name, phone, addresses, balance owed, credit limit, recent orders, and for refilling stores the containers held and recurring deliveries.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "customer_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {
+    "customer_id": "customer_id"
+  },
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "customer_profile",
+    "endpoints": [
+      "GET /customers",
+      "GET /customers/:id",
+      "GET /service-orders",
+      "GET /online-orders",
+      "GET /water/subscriptions"
+    ]
+  }
+}

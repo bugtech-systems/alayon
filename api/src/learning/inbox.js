@@ -1,10 +1,10 @@
 // Review: one inbox (Studio v2 §7). Four tables feed it, each read into one item shape with
 // one status model, so the Studio lists them together and filters by source and status:
 //
-//   training   proposals a Training turn drafted (intent, procedure, template)   ai_intent_proposals
-//   unplaced   messages the agent could not place, grouped by cluster           ai_intent_proposals
+//   training   proposals a Training turn drafted (intent, procedure, template)   ai_intent_proposals (origin agent)
+//   unplaced   messages the agent could not place, grouped by cluster           ai_intent_proposals (origin agent)
 //   held       Guided Train Mode replies waiting to be sent                      ai_reply_drafts
-//   pick       trainer picks: intent, preferred or corrected reply              ai_training_suggestions
+//   pick       trainer picks: intent, preferred or corrected reply              ai_intent_proposals (origin person, pick set)
 //   rating     thumbs and corrections on replies                                ai_message_feedback
 //
 // status: open (waiting for someone) · approved (it changed the agent or was sent) · rejected.
@@ -91,12 +91,12 @@ export async function inbox({ source = null, status = 'open', limit = 200 } = {}
     // One row per cluster: the newest member stands for it.
     const rows = await q(
       `SELECT DISTINCT ON (COALESCE(cluster_id, id)) *
-         FROM ai_intent_proposals
+         FROM ai_intent_proposals WHERE pick IS NULL
         ORDER BY COALESCE(cluster_id, id), created_at DESC`);
     items.push(...rows.map(proposalItem));
   }
   if (want('held')) items.push(...(await q(`SELECT * FROM ai_reply_drafts ORDER BY created_at DESC LIMIT 500`)).map(heldItem));
-  if (want('pick')) items.push(...(await q(`SELECT * FROM ai_training_suggestions ORDER BY created_at DESC LIMIT 500`)).map(pickItem));
+  if (want('pick')) items.push(...(await q(`SELECT *, pick AS kind, intent_name AS intent FROM ai_intent_proposals WHERE origin = 'person' AND pick IS NOT NULL ORDER BY created_at DESC LIMIT 500`)).map(pickItem));
   if (want('rating')) {
     const rows = await q(
       `SELECT f.*, m.message AS reply, m.intent,
@@ -203,10 +203,10 @@ export async function setExcluded(messageIds, { excluded, reason = null, by = nu
           WHERE source_message_id = ANY($1::text[]) AND is_active AND deleted_at IS NULL`, [ids, t]);
       const proposals = await c.query(
         `UPDATE ai_intent_proposals SET status = 'rejected', review_note = 'turn removed from learning', reviewer = $2, updated_at = $3
-          WHERE message_id = ANY($1::text[]) AND status IN ('pending', 'ready', 'eval_failed')`, [ids, by, t]);
+          WHERE message_id = ANY($1::text[]) AND pick IS NULL AND status IN ('pending', 'ready', 'eval_failed')`, [ids, by, t]);
       const picks = await c.query(
-        `UPDATE ai_training_suggestions SET status = 'rejected', review_note = 'turn removed from learning', reviewer = $2, updated_at = $3
-          WHERE message_id = ANY($1::text[]) AND status = 'pending'`, [ids, by, t]);
+        `UPDATE ai_intent_proposals SET status = 'rejected', review_note = 'turn removed from learning', reviewer = $2, updated_at = $3
+          WHERE message_id = ANY($1::text[]) AND pick IS NOT NULL AND status = 'pending'`, [ids, by, t]);
       return { ok: true, messages: ids.length, memory: memory.rowCount, proposals: proposals.rowCount, picks: picks.rowCount };
     }
     await c.query(`DELETE FROM ai_learning_exclusions WHERE message_id = ANY($1::text[])`, [ids]);

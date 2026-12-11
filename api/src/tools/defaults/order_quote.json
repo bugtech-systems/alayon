@@ -1,0 +1,49 @@
+{
+  "format": "alayon.tool/1",
+  "name": "order_quote",
+  "description": "Price an order before placing it: the POS computes the total for a quantity of one catalog item (no order is created).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "quantity": {
+        "type": "number"
+      },
+      "item": {
+        "type": "string"
+      },
+      "product_id": {
+        "type": "string"
+      },
+      "order_type": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": [
+    "RETAIL",
+    "PHARMACY",
+    "RESTAURANT",
+    "WATER_REFILLING",
+    "LPG_REFILLING",
+    "WHOLESALE",
+    "SERVICES"
+  ],
+  "cache_ttl_s": 0,
+  "saves": {
+    "product_id": "product_id"
+  },
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "order_quote",
+    "endpoints": [
+      "GET /catalog",
+      "POST /sales (quote, nothing is written)"
+    ]
+  }
+}

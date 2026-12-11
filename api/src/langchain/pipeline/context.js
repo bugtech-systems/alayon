@@ -1,4 +1,5 @@
 // Pipeline stage: context. Moved verbatim from runAgentChat (Studio v2 phase 3).
+import { policyOf } from '../turnPolicy.js';
 import { isBareYesNo, isClosing } from './fixedReplies.js';
 import { detectLanguage } from '../loopRecord.js';
 import { buildTurnContext as buildSessionContext } from '../turnContext.js';
@@ -10,7 +11,7 @@ import { retrieveContext } from '../retrieve.js';
 import { resolveCustomer } from '../customerState.js';
 import { resolveActiveScope, resolveEntryIntent } from '../scopeRouter.js';
 import { detectInjection, detectOffScope } from '../../ai/guards/guardrails.js';
-import { hydrateContactSlots } from '../sessionSlots.js';
+import { openLedger, storedLedger } from '../../session/slots.js';
 import { resolveTurnFlowMode, computeAllowedIntents } from '../flowRouter.js';
 import { resolveModels } from '../models.js';
 import { DEFAULT_INTENT, DEFAULT_SCOPE, LEGACY_INTENT_ALIASES, uniqueNames, captureSessionState, normalizePendingAction, resolveConfirmationDecision, loadSettings, loadIntents, insertMessage } from './support.js';
@@ -48,7 +49,9 @@ export async function context(state) {
     session.current_intent = LEGACY_INTENT_ALIASES[session.current_intent] || session.current_intent;
     session.prev_intent = LEGACY_INTENT_ALIASES[session.prev_intent] || session.prev_intent;
     session.next_intent = LEGACY_INTENT_ALIASES[session.next_intent] || session.next_intent;
-    session.slots = hydrateContactSlots(session.slots, session, contactNumber, null);
+    // The slot ledger (session/slots.js): every slot with where it came from, and the tool results kept.
+    state.ledger = openLedger(storedLedger(session), { session, contactNumber }).hydrate();
+    session.slots = state.ledger.view();
 
     /* ── 2. Customer ── */
     t = Date.now();
@@ -59,7 +62,7 @@ export async function context(state) {
     customer = resolved.customer;
     snapshot = resolved.snapshot;
     timings.customer = Date.now() - t;
-    session.slots = hydrateContactSlots(session.slots, session, contactNumber, customer);
+    session.slots = state.ledger.hydrate({ customer }).view();
     turnBefore = captureSessionState(session);
     // Session context (Studio v2 §4): slot sources, recent intent frames and earlier tool
     // results, from Redis or the Postgres copy, pruned to this session's turn count.
@@ -121,7 +124,12 @@ export async function context(state) {
     }
 
     /* ── 6. Intents ── */
-    allIntents = await loadIntents();
+    allIntents = await loadIntents({ statuses: policyOf(state).intentStatuses });
+    // An approval check sees the changed Intent as it would be once live.
+    if (policyOf(state).candidate && overrides.candidate_row?.name === policyOf(state).candidate) {
+      const candidate = { ...overrides.candidate_row, status: 'active', is_active: true };
+      allIntents = [...allIntents.filter((i) => i.name !== candidate.name), candidate];
+    }
     intentTable = allIntents;
     intentsByName = new Map(allIntents.map((i) => [i?.name, i]));
 
@@ -147,7 +155,7 @@ export async function context(state) {
     // The context this turn starts from: every stage below reads the same object.
     turnCtx = buildSessionContext({
       session, accum: ctxAccum, channel: trace.channel,
-      mode: overrides.strict_grounding === true ? 'strict' : overrides.train_mode === 'free' ? 'training' : 'open',
+      mode: policyOf(state).label,
       customer, userText, language: detectLanguage(userText), intentRow: currentIntent,
     });
     trace.context = { source: loadedCtx.source, latency_ms: timings.context, input: turnCtx };
@@ -196,7 +204,19 @@ export async function context(state) {
       slots: session.slots,
       entry: isEntryTurn,
       settings, customer,
+      candidate: policyOf(state).candidate,
     });
+    // Phrasings and examples of Intents this Turn may not use (drafts on a customer Channel,
+    // retired Intents) never steer it.
+    {
+      const hidden = new Set((await loadIntents({ statuses: ['draft', 'retired'] }).catch(() => []))
+        .map((i) => i.name).filter((n) => !intentsByName.has(n)));
+      if (hidden.size) {
+        const usable = (r) => !hidden.has(r?.current_intent || r?.intent);
+        ragResult.promoted = ragResult.promoted.filter(usable);
+        ragResult.examples = ragResult.examples.filter(usable);
+      }
+    }
     timings.retrieve = Date.now() - t;
 
     trace.stages.retrieval = {
@@ -217,7 +237,7 @@ export async function context(state) {
     };
 
     /* ── 9. Flow mode + allowed intents ── */
-    flowMode = resolveTurnFlowMode({ currentIntent, nothingPending, strictGrounding: overrides.strict_grounding });
+    flowMode = resolveTurnFlowMode({ currentIntent, nothingPending, strictGrounding: policyOf(state).grounding === 'strict' });
     ragIntentHints = uniqueNames([
       ...ragResult.promoted, ...ragResult.knowledge,
     ]);

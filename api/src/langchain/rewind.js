@@ -7,6 +7,7 @@ import { q, one, nowMs } from '../db.js';
 import { updateSession } from './session.js';
 import { dropSessionContext } from '../runtime/sessionContext.js';
 import { turnFacts } from '../turns/turnRecord.js';
+import { withSessionEdit } from '../session/edit.js';
 
 /** The reply, its customer message and session, or { error, status } when it cannot be re-run. */
 export async function rerunnableTurn(messageId, { channel = null } = {}) {
@@ -23,15 +24,26 @@ export async function rerunnableTurn(messageId, { channel = null } = {}) {
   if (facts.wrotePos) {
     return { error: 'this reply changed POS data (an order or payment), so it cannot be re-run', status: 409 };
   }
-  const inbound = out.parent_id ? await one(`SELECT id, message FROM ai_messages WHERE id = $1`, [out.parent_id]) : null;
+  const inbound = out.parent_id ? await one(`SELECT id, message, created_at FROM ai_messages WHERE id = $1`, [out.parent_id]) : null;
   if (!inbound?.message) return { error: 'the customer message for this reply is missing', status: 409 };
   const session = await one(`SELECT id, flow_state, contact_number, customer_id FROM ai_sessions WHERE id = $1`, [out.session_id]);
   if (!session) return { error: 'conversation not found', status: 404 };
   return { out, inbound, session };
 }
 
-/** Put the session back as it was before `out`, and soft-delete the turn (meta gets `extraMeta`). */
-export async function rewindTurn({ out, inbound, session }, extraMeta = null) {
+/**
+ * Put the session back as it was before `out`, and soft-delete the turn (meta gets `extraMeta`).
+ * Holds the session lock, so a Turn cannot run in between. What the undone Turn left for the next
+ * one is cleared too: the slots it asked for, the tool it ran, the results it kept, and where its
+ * slot values came from.
+ */
+export async function rewindTurn(turn, extraMeta = null) {
+  return withSessionEdit(turn.session.id, async (fresh) => rewindLocked(turn, fresh, extraMeta));
+}
+
+async function rewindLocked({ out, inbound, session: given }, fresh, extraMeta) {
+  // Re-read under the lock: the session may have changed since the caller looked.
+  const session = fresh ? (await one(`SELECT id, flow_state, contact_number, customer_id FROM ai_sessions WHERE id = $1`, [given.id])) || given : given;
   const before = turnFacts(out.meta).sessionBefore;
   const flow = session.flow_state && typeof session.flow_state === 'object' ? { ...session.flow_state } : {};
   if (Array.isArray(flow.turn_context)) {
@@ -42,6 +54,19 @@ export async function rewindTurn({ out, inbound, session }, extraMeta = null) {
     flow.turn_context = ctx;
   }
   delete flow.last_turn;
+  delete flow.last_tool;
+  flow.awaiting_slots = [];
+  flow.awaiting_intent = null;
+  // When the undone Turn started: what it kept or changed is newer than its customer message.
+  const outAt = Number(inbound?.created_at || out.created_at) || 0;
+  if (flow.tool_results && typeof flow.tool_results === 'object') {
+    flow.tool_results = Object.fromEntries(Object.entries(flow.tool_results).filter(([, r]) => Number(r?.at || 0) < outAt));
+  }
+  const restoredSlots = before && typeof before === 'object' ? (before.slots ?? {}) : null;
+  if (restoredSlots && flow.slot_sources && typeof flow.slot_sources === 'object') {
+    flow.slot_sources = Object.fromEntries(Object.entries(flow.slot_sources)
+      .filter(([k, src]) => k in restoredSlots && Number(src?.at || 0) < outAt));
+  }
   const patch = { flow_state: flow };
   if (before && typeof before === 'object') {
     Object.assign(patch, {

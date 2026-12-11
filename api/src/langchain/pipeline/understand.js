@@ -5,7 +5,8 @@ import { classifyTurn } from '../classify.js';
 import { extractSlots } from '../extract.js';
 import { buildCandidates } from '../candidates.js';
 import { toolsCatalog } from '../../tools/index.js';
-import { declinedSlots, hydrateContactSlots } from '../sessionSlots.js';
+import { declinedSlots } from '../sessionSlots.js';
+import { ledgerOf } from './support.js';
 import { resolveModels } from '../models.js';
 import { DEFAULT_INTENT, hasClassifierOverride, hasIntentClassifier, modelIdentity, normalizePendingAction } from './support.js';
 
@@ -20,7 +21,7 @@ export async function understand(state) {
     t = Date.now();
     // Known contact facts (the texting number) count as filled slots before the
     // classifier decides what is missing, so it never asks for them.
-    session.slots = hydrateContactSlots(session.slots, session, contactNumber, customer);
+    session.slots = ledgerOf(state).hydrate({ customer }).view();
     // A trainer re-running the turn with a chosen intent (Playground "Use this intent"):
     // the classifier only sees that intent, so it still extracts its slots.
     forcedRow = !pendingDecision && overrides.force_intent ? intentsByName.get(String(overrides.force_intent)) : null;

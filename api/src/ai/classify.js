@@ -13,20 +13,6 @@ import { approxTokens } from '../utils/tokens.js';
 /*  Intent loading / allow-list                               */
 /* ────────────────────────────────────────────────────────── */
 
-export async function loadIntents() {
-  console.log('[classify][loadIntents] loading active intents from DB');
-  const rows = await q(
-    `SELECT * FROM ai_intents
-      WHERE is_active = TRUE AND deleted_at IS NULL
-      ORDER BY priority DESC, name ASC`,
-  );
-
-  console.log(rows, 'ROOOWS INTENT')
-  console.log('[classify][loadIntents] loaded', rows?.length ?? 0, 'intents:',
-    (rows || []).map((i) => i.name));
-  return rows;
-}
-
 export async function getAllowedIntents({
   flowMode, currentIntent, ragIntents = [], allIntents,
 }) {

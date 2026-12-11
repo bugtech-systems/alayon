@@ -7,6 +7,8 @@ import { log } from '../logger.js';
 import { toolsCatalog } from '../tools/index.js';
 import { sanitizePhoneNumber } from '../utils/helpers.js';
 import { q, one, nowMs } from '../db.js';
+import { getSettings, getSmsSettings } from '../ai/repos.js';
+import { resolveCustomer } from '../langchain/customerState.js';
 import { id } from '../utils/ids.js';
 
 export const agentRouter = Router();
@@ -219,12 +221,13 @@ agentRouter.post('/chat', async (req, res) => {
  *      2c. Otherwise run the agent and reply
  *          reason = 'agent_reply' (or 'agent_error' on failure)
  * ───────────────────────────────────────────────────────────── */
-agentRouter.post('/sms/inbound', async (req, res) => {
+export async function handleInboundSms(req, res, { worker = false } = {}) {
   try {
     const {
       from,
       text,
       conversation_id,
+      messageId: inboundMessageId,
       customer_id,
       session_id,
       scope,
@@ -242,21 +245,18 @@ agentRouter.post('/sms/inbound', async (req, res) => {
 
     const message = String(text).trim();
 
-    // Always persist the inbound SMS first — never lose a customer message.
-    const { conversationId, messageId } = await persistInboundSms({
-      phone,
-      text: message,
-      customerId: customer_id || null,
-    });
-
-    const settings = await loadMessagingSettings();
-
+    const { conversationId, messageId } = worker
+      ? { conversationId: null, messageId: inboundMessageId || null }
+      : await persistInboundSms({ phone, text: message, customerId: customer_id || null });
+    const settings = worker ? await loadWorkerMessagingSettings() : await loadMessagingSettings();
+    const customer = worker ? (await resolveCustomer({ contactNumber: phone })).customer : null;
+    const customerId = customer_id || customer?.id || null;
     const baseResponse = {
       session_id: session_id || null,
-      conversation_id: conversationId || conversation_id || null,
+      ...(worker ? { training_mode: settings.trainingMode } : { conversation_id: conversationId || conversation_id || null }),
       settings: {
         ai_enabled: settings.ai.enabled,
-        ai_auto_respond: settings.ai.autoRespond,
+        ...(!worker && { ai_auto_respond: settings.ai.autoRespond }),
         sms_auto_reply_enabled: settings.sms.autoReplyEnabled,
         has_auto_reply_message: !!settings.sms.autoReplyMessage,
       },
@@ -273,7 +273,7 @@ agentRouter.post('/sms/inbound', async (req, res) => {
       if (autoReply) {
         const outboundId = await persistOutboundSms({
           conversationId,
-          customerId: customer_id || null,
+          customerId,
           phone,
           text: autoReply,
         });
@@ -334,22 +334,22 @@ agentRouter.post('/sms/inbound', async (req, res) => {
         channel: 'sms',
         sessionId: session_id || null,
         contactNumber: phone,
-        conversationId: conversationId || conversation_id || null,
-        customerId: customer_id || null,
-        userText: message,
+        conversationId: worker ? null : conversationId || conversation_id || null,
+        customerId,
+        text: message,
         requestedScope: scope || null,
         overrides: mergedOverrides,
-        returnTrace: true,
+        returnTrace: !worker || options?.return_trace !== false,
       });
     } catch (agentErr) {
       log.error('sms/inbound agent failed', agentErr);
       // Even when the agent errors, honor the fallback reply contract.
-      const reply =
-        settings.sms.autoReplyMessage || settings.sms.defaultAutoReplyMessage;
+      const reply = worker ? settings.sms.defaultAutoReplyMessage
+        : settings.sms.autoReplyMessage || settings.sms.defaultAutoReplyMessage;
 
       const outboundId = await persistOutboundSms({
         conversationId,
-        customerId: customer_id || null,
+        customerId,
         phone,
         text: reply,
       });
@@ -370,7 +370,7 @@ agentRouter.post('/sms/inbound', async (req, res) => {
     if (replyText) {
       await persistOutboundSms({
         conversationId,
-        customerId: customer_id || null,
+        customerId,
         phone,
         text: replyText,
       });
@@ -382,16 +382,32 @@ agentRouter.post('/sms/inbound', async (req, res) => {
       replied: !!replyText,
       reason: result?.error ? 'agent_error' : result?.held_for_review ? 'held_for_review' : 'agent_reply',
       response_text: replyText,
-      debug: { scope: result?.scope ?? null, intent: result?.intent || result?.next_intent || null },
-      session_id: result?.session?.id || session_id || null,
-      conversation_id: conversationId || conversation_id || null,
-      settings: baseResponse.settings,
+      ...(worker ? baseResponse : {
+        debug: { scope: result?.scope ?? null, intent: result?.intent || result?.next_intent || null },
+        session_id: result?.session?.id || session_id || null,
+        conversation_id: conversationId || conversation_id || null,
+        settings: baseResponse.settings,
+      }),
     });
   } catch (e) {
     log.error('POST /api/agent/sms/inbound failed', e);
     return res.status(500).json({ ok: false, error: e?.message || String(e) });
   }
-});
+}
+
+async function loadWorkerMessagingSettings() {
+  const ai = await getSettings();
+  const sms = await getSmsSettings();
+  return {
+    ai: { enabled: ai.enabled, autoRespond: true },
+    sms: { autoReplyEnabled: sms.auto_reply_enabled, autoReplyMessage: sms.auto_reply_message,
+      defaultAutoReplyMessage: ai.auto_reply_message || ai.defaultauto_reply_message },
+    trainingMode: ai.training_mode === true,
+  };
+}
+
+agentRouter.post('/sms/inbound', (req, res) => handleInboundSms(req, res));
+
 
 /* ─────────────────────────────────────────────────────────────
  * POST /api/agent/chat/regenerate

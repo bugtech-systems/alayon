@@ -1,9 +1,10 @@
 // src/routes/intents.js
 import { Router } from 'express';
-import { q, one, nowMs, newId, tx, currentTenant } from '../db.js';
+import { q, one, nowMs, currentTenant } from '../db.js';
 import { invalidateTenant } from '../runtime/cache.js';
 import * as loggerModule from '../logger.js';
-import { templateSyntaxError } from '../langchain/responsePlan.js';
+import { listIntents, loadIntent, saveIntent, exportBundle, importBundle, IntentError } from '../intents/intent.js';
+import { has as toolExists } from '../tools/index.js';
 
 export const intentsRouter = Router();
 
@@ -13,6 +14,7 @@ const log =
     : (event, data) => console.log(`[${event}]`, data ?? '');
 
 const TABLE = 'ai_intents';
+const who = (req) => req.user?.username || req.user?.id || null;
 
 /* ── Column-type maps ──────────────────────────────────────
  * These MUST match the actual Postgres column types.
@@ -40,17 +42,6 @@ const ARRAY_FIELD_DEFAULTS = {
   next_intents: [],
 };
 
-const WRITABLE_FIELDS = [
-  'name', 'description', 'scope', 'is_active',
-  'slot_schema', 'tool_payload_map', 'examples', 'metadata', 'next_intents',
-  'tool_name', 'priority', 'confidence_threshold', 'flow_mode',
-  'model_name', 'requires_tool',  'is_terminal', 'temperature',
-  'system_prompt', 'response_template',
-  // Write intents ask the customer to confirm before the tool runs (langchainAgent reads these).
-  'confirmation_required', 'confirmation_template',
-  'fallback_intent', 'fallback_message', 'exit_prompt',
-];
-
 /* ── Helpers ─────────────────────────────────────────────── */
 
 function logPayload(label, payload) {
@@ -75,74 +66,6 @@ function sendError(res, httpStatus, message, extra = {}) {
     extra,
   );
   return res.status(httpStatus).json(payload);
-}
-
-/**
- * Produce a *guaranteed* string of valid JSON text for a jsonb parameter.
- * - objects / arrays / numbers / booleans -> JSON.stringify
- * - null                                   -> null (Postgres NULL)
- * - strings: if already valid JSON, keep as-is; otherwise encode as a
- *   JSON string literal so Postgres never sees malformed text.
- */
-function safeJsonb(value) {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (typeof value === 'string') {
-    try { JSON.parse(value); return value; } catch { /* not valid JSON */ }
-    return JSON.stringify(value); // encode the string safely
-  }
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return 'null'; // JSON.stringify failed (BigInt/circular); store SQL NULL
-  }
-}
-
-/**
- * Normalize a JS value for a Postgres parameter.
- *
- * - JSON_FIELDS  -> guaranteed valid JSON text (jsonb columns)
- * - ARRAY_FIELDS -> real JS array of strings (pg encodes TEXT[] natively)
- * - everything else passes through untouched
- */
-function toDbValue(field, value) {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-
-  if (JSON_FIELDS.has(field)) {
-    return safeJsonb(value);
-  }
-
-  if (ARRAY_FIELDS.has(field)) {
-    if (!Array.isArray(value)) {
-      if (typeof value === 'string') {
-        // JSON-array string?
-        try {
-          const parsed = JSON.parse(value);
-          if (Array.isArray(parsed)) {
-            return parsed.map((v) => (v == null ? null : String(v)));
-          }
-        } catch { /* fall through */ }
-
-        // Postgres literal: {a,b,c}
-        if (value.startsWith('{') && value.endsWith('}')) {
-          const inner = value.slice(1, -1).trim();
-          if (inner === '') return [];
-          return inner
-            .split(',')
-            .map((s) => s.trim().replace(/^"|"$/g, ''))
-            .filter((s) => s.length > 0);
-        }
-
-        return value.length ? [value] : [];
-      }
-      // Scalar -> single-element array
-      return value == null ? [] : [String(value)];
-    }
-    return value.map((v) => (v == null ? null : String(v)));
-  }
-
-  return value;
 }
 
 /**
@@ -206,125 +129,58 @@ function fromDbRow(row) {
   return out;
 }
 
-const BASE_FIELDS = [
-  'name', 'description', 'scope', 'is_active',
-  'slot_schema', 'tool_payload_map', 'examples', 'metadata', 'next_intents',
-];
-
-function buildInsertFields(body) {
-  const id = body.id || newId();
-  const now = nowMs();
-  const fields = {
-    id,
-    name: body.name,
-    description: body.description ?? null,
-    scope: body.scope ?? 'general',
-    is_active: body.is_active === false ? false : true,
-    slot_schema: toDbValue('slot_schema', body.slot_schema ?? {}),
-    tool_payload_map: toDbValue('tool_payload_map', body.tool_payload_map ?? {}),
-    examples: toDbValue('examples', body.examples ?? []),
-    metadata: toDbValue('metadata', body.metadata ?? {}),
-    next_intents: toDbValue('next_intents', body.next_intents ?? []),
-    created_at: now,
-    updated_at: now,
-    deleted_at: null,
-  };
-  for (const key of WRITABLE_FIELDS) {
-    if (BASE_FIELDS.includes(key)) continue;
-    if (body[key] !== undefined) fields[key] = key === 'confirmation_required'
-      ? body[key] === true || body[key] === 'true'
-      : toDbValue(key, body[key]);
-  }
-  return fields;
-}
-
-function buildUpdateFields(body) {
-  const updates = { updated_at: nowMs() };
-  for (const key of WRITABLE_FIELDS) {
-    if (body[key] === undefined) continue;
-    updates[key] = key === 'is_active'
-      ? body.is_active !== false
-      : key === 'confirmation_required'
-      ? body.confirmation_required === true || body.confirmation_required === 'true'
-      : toDbValue(key, body[key]);
-  }
-  return updates;
-}
-
-// Postgres-native placeholder builder: $1, $2, ...
-const pgPlaceholders = (n) =>
-  Array.from({ length: n }, (_, i) => `$${i + 1}`).join(', ');
-
-function validatePayload(body) {
-  if (!body || typeof body !== 'object') {
-    return 'Request body must be a JSON object';
-  }
-  if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
-    return 'Field "name" is required and must be a non-empty string';
-  }
-  return replyTemplateError(body);
-}
-
-/** Answer templates take plain placeholders only (CONTEXT.md, docs/studio-v2-design.md §10). */
-function replyTemplateError(body) {
-  let meta = body?.metadata;
-  if (typeof meta === 'string') {
-    try { meta = JSON.parse(meta); } catch { return null; }
-  }
-  return meta && typeof meta === 'object' ? templateSyntaxError(meta.reply_template) : null;
-}
-
 /* ── GET /intents ────────────────────────────────────────── */
+// Each Intent with its phrasings (as `examples`, the form's older name) and Procedure.
 intentsRouter.get('/intents', async (req, res) => {
   try {
     const includeDeleted = String(req.query.include_deleted) === 'true';
     const onlyDeleted    = String(req.query.only_deleted) === 'true';
     const active         = req.query.active;
-    const scope          = req.query.scope;
+    const scope          = req.query.scope && req.query.scope !== 'default' ? String(req.query.scope) : null;
     const limit          = Math.min(parseInt(req.query.limit, 10) || 100, 1000);
     const offset         = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-
-    const where = [];
-    const params = [];
-
-    if (!includeDeleted && !onlyDeleted) {
-      where.push('deleted_at IS NULL');
-    } else if (onlyDeleted) {
-      where.push('deleted_at IS NOT NULL');
-    }
-
-    if (active === 'false') where.push('is_active = FALSE');
-    else if (active === 'true') where.push('is_active = TRUE');
-
-    if (scope && scope !== 'default') {
-      params.push(scope);
-      where.push(`scope = $${params.length}`);
-    }
-
-    params.push(limit);
-    const limitIdx = params.length;
-    params.push(offset);
-    const offsetIdx = params.length;
-
-    const sql = `
-      SELECT *
-      FROM ${TABLE}
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY updated_at DESC
-      LIMIT $${limitIdx} OFFSET $${offsetIdx}
-    `;
-
-    const rows = (await q(sql, params)).map(fromDbRow);
-
+    const statuses       = active === 'true' ? ['active'] : active === 'false' ? ['draft', 'retired'] : null;
+    const rows = await listIntents({ statuses, includeDeleted, onlyDeleted, scope, limit, offset });
     return sendJson(res, 200, {
       status: 'ok',
       message: `Fetched ${rows.length} intent(s)`,
       data: rows,
-      meta: { scope: scope || null, includeDeleted, onlyDeleted, active, limit, offset },
+      meta: { scope, includeDeleted, onlyDeleted, active, limit, offset },
     });
   } catch (err) {
     console.error('[intents] GET /intents failed', err);
     return sendError(res, 500, err.message || 'Failed to list intents');
+  }
+});
+
+/* ── GET /intents/export ─────────────────────────────────── */
+// A versioned file with the Store's live and draft Intents (or ?names=a,b) and the tools they use.
+intentsRouter.get('/intents/export', async (req, res) => {
+  try {
+    const names = String(req.query.names || '').split(',').map((n) => n.trim()).filter(Boolean);
+    const bundle = await exportBundle(names);
+    res.setHeader('Content-Disposition', `attachment; filename="intents-${new Date().toISOString().slice(0, 10)}.json"`);
+    return res.json(bundle);
+  } catch (err) {
+    console.error('[intents] GET /intents/export failed', err);
+    return sendError(res, 500, err.message || 'Failed to export intents');
+  }
+});
+
+/* ── POST /intents/import ────────────────────────────────── */
+// Body { bundle, dry_run }. A dry run (the default) only says what would happen; imported
+// Intents arrive as drafts.
+intentsRouter.post('/intents/import', async (req, res) => {
+  try {
+    const dryRun = req.body?.dry_run !== false;
+    const out = await importBundle(req.body?.bundle, {
+      dryRun, by: req.user?.username || req.user?.id || null, toolExists,
+    });
+    return res.status(dryRun ? 200 : 201).json(out);
+  } catch (err) {
+    if (err instanceof IntentError) return sendError(res, err.status, err.message, { code: 'VALIDATION' });
+    console.error('[intents] POST /intents/import failed', err);
+    return sendError(res, 500, err.message || 'Failed to import intents');
   }
 });
 
@@ -360,49 +216,18 @@ intentsRouter.post('/intents/bulk', async (req, res) => {
     for (let i = 0; i < items.length; i++) {
       const item = items[i] || {};
       try {
-        const validationError = validatePayload(item);
-        if (validationError) {
-          throw Object.assign(new Error(validationError), { code: 'VALIDATION' });
-        }
-
         // Match by id, else by name: seed files (data/intents.json) carry no ids, and
-        // names are unique per tenant (uniq_ai_intents_tenant_name; RLS scopes the lookup).
-        const existing = item.id
-          ? await one(`SELECT id FROM ${TABLE} WHERE id = $1`, [item.id])
-          : (item.name
-            ? await one(`SELECT id FROM ${TABLE} WHERE name = $1 AND deleted_at IS NULL LIMIT 1`, [item.name])
-            : null);
-        if (existing && !item.id) item.id = existing.id;
-
+        // names are unique per Store (uniq_ai_intents_tenant_name; RLS scopes the lookup).
+        const existing = item.id ? await loadIntent(item.id) : (item.name ? await loadIntent(String(item.name)) : null);
         if (existing && mode === 'insert') {
           results.skipped += 1;
-          results.errors.push({ index: i, id: item.id, message: 'Already exists (skipped)' });
+          results.errors.push({ index: i, id: existing.id, message: 'Already exists (skipped)' });
           continue;
         }
-
-        if (existing && mode === 'upsert') {
-          const updates = buildUpdateFields(item);
-          const cols = Object.keys(updates);
-          const setClause = cols.map((c, idx) => `${c} = $${idx + 1}`).join(', ');
-          const values = [...cols.map((c) => updates[c]), item.id];
-          await q(
-            `UPDATE ${TABLE} SET ${setClause} WHERE id = $${cols.length + 1}`,
-            values,
-          );
-          results.updated += 1;
-          results.ids.push(item.id);
-          continue;
-        }
-
-        const fields = buildInsertFields(item);
-        const cols = Object.keys(fields);
-        const values = cols.map((c) => fields[c]);
-        await q(
-          `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${pgPlaceholders(cols.length)})`,
-          values,
-        );
-        results.inserted += 1;
-        results.ids.push(fields.id);
+        const { id: _given, ...fields } = item;
+        const saved = await saveIntent(existing ? { ...fields, id: existing.id } : fields, { by: who(req), reason: existing ? 'bulk_update' : 'bulk_create' });
+        results[existing ? 'updated' : 'inserted'] += 1;
+        results.ids.push(saved.id);
       } catch (err) {
         results.failed += 1;
         results.errors.push({
@@ -449,111 +274,41 @@ intentsRouter.post('/intents/bulk', async (req, res) => {
 intentsRouter.get('/intents/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const row = await one(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);
-
-    if (!row) {
-      return sendError(res, 404, `Intent ${id} not found`, { id });
-    }
-
-    return sendJson(res, 200, {
-      status: 'ok',
-      message: `Fetched intent ${id}`,
-      data: fromDbRow(row),
-    });
+    const intent = await loadIntent(id, { includeDeleted: true });
+    if (!intent) return sendError(res, 404, `Intent ${id} not found`, { id });
+    return sendJson(res, 200, { status: 'ok', message: `Fetched intent ${id}`, data: intent });
   } catch (err) {
     console.error('[intents] GET /intents/:id failed', err);
     return sendError(res, 500, err.message || 'Failed to fetch intent', { id: req.params.id });
   }
 });
 
-/* ── POST /intents ───────────────────────────────────────── */
+/* ── POST /intents, PUT/PATCH /intents/:id ─────────────────── */
+// Both save through the Intent module: validated, versioned, phrasings trained, cache cleared.
+function intentError(res, err, label) {
+  if (err instanceof IntentError) return sendError(res, err.status, err.message, { code: err.status === 409 ? 'CONFLICT' : 'VALIDATION' });
+  console.error(`[intents] ${label} failed`, err);
+  return sendError(res, 500, err.message || 'Failed to save intent');
+}
+
 intentsRouter.post('/intents', async (req, res) => {
   try {
-    const body = req.body || {};
-
-    const validationError = validatePayload(body);
-    if (validationError) {
-      return sendError(res, 400, validationError, { code: 'VALIDATION' });
-    }
-
-    const fields = buildInsertFields(body);
-    const id = fields.id;
-
-    const cols = Object.keys(fields);
-    const values = cols.map((c) => fields[c]);
-
-    await q(
-      `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${pgPlaceholders(cols.length)})`,
-      values,
-    );
-
-    const created = await one(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);
-    log('intents.create', { id, name: fields.name, scope: fields.scope });
-
-    return sendJson(res, 201, {
-      status: 'ok',
-      message: `Created intent ${id}`,
-      data: fromDbRow(created),
-    });
+    const { id: _ignored, ...body } = req.body || {};
+    const saved = await saveIntent(body, { by: who(req), reason: 'create' });
+    log('intents.create', { id: saved.id, name: saved.name, scope: saved.scope });
+    return sendJson(res, 201, { status: 'ok', message: `Created intent ${saved.id}`, data: saved });
   } catch (err) {
-    if (err.code === '23505') { // unique_violation
-      return sendError(res, 409, 'Intent with this id already exists', { code: err.code });
-    }
-    console.error('[intents] POST /intents failed', err);
-    return sendError(res, 500, err.message || 'Failed to create intent');
+    return intentError(res, err, 'POST /intents');
   }
 });
 
-/* ── PUT/PATCH /intents/:id ──────────────────────────────── */
 async function updateIntent(req, res) {
   try {
-    const { id } = req.params;
-    const body = req.body || {};
-
-    const templateError = replyTemplateError(body);
-    if (templateError) {
-      return sendError(res, 400, templateError, { code: 'VALIDATION' });
-    }
-
-    const updates = buildUpdateFields(body);
-    if (Object.keys(updates).length === 1) { // only updated_at
-      return sendError(res, 400, 'No writable fields provided', {
-        allowed: WRITABLE_FIELDS,
-      });
-    }
-
-    const cols = Object.keys(updates);
-    const setClause = cols.map((c, idx) => `${c} = $${idx + 1}`).join(', ');
-    const values = [...cols.map((c) => updates[c]), id];
-    const updated = await tx(async (client) => {
-      const { rows: [existing] } = await client.query(
-        `SELECT * FROM ${TABLE} WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
-      if (!existing) return null;
-      // Keep the snapshot and the edit together, including when editors save concurrently.
-      await client.query(
-        `INSERT INTO ai_intent_versions (id, intent_id, intent_name, version, snapshot, reason, created_by, created_at)
-         VALUES ($1,$2,$3,$4,$5,'edit',$6,$7)`,
-        [newId('iv'), existing.id, existing.name, existing.version || 1, JSON.stringify(existing),
-          req.user?.username || req.user?.id || null, nowMs()],
-      );
-      const { rows } = await client.query(
-        `UPDATE ${TABLE} SET ${setClause}, version = COALESCE(version, 1) + 1 WHERE id = $${cols.length + 1} RETURNING *`,
-        values,
-      );
-      return rows[0];
-    });
-    if (!updated) return sendError(res, 404, `Intent ${id} not found`, { id });
-    await invalidateTenant(currentTenant()).catch(() => {});
-    log('intents.update', { id, fields: Object.keys(updates) });
-
-    return sendJson(res, 200, {
-      status: 'ok',
-      message: `Updated intent ${id}`,
-      data: fromDbRow(updated),
-    });
+    const saved = await saveIntent({ ...(req.body || {}), id: req.params.id }, { by: who(req), reason: 'edit' });
+    log('intents.update', { id: saved.id, fields: Object.keys(req.body || {}) });
+    return sendJson(res, 200, { status: 'ok', message: `Updated intent ${saved.id}`, data: saved });
   } catch (err) {
-    console.error('[intents] PUT /intents/:id failed', err);
-    return sendError(res, 500, err.message || 'Failed to update intent', { id: req.params.id });
+    return intentError(res, err, 'PATCH /intents/:id');
   }
 }
 
@@ -586,6 +341,7 @@ intentsRouter.delete('/intents/:id', async (req, res) => {
       `UPDATE ${TABLE} SET deleted_at = $1, updated_at = $2 WHERE id = $3`,
       [now, now, id],
     );
+    await invalidateTenant(currentTenant()).catch(() => {});
     log('intents.delete', { id, hard: false });
 
     return sendJson(res, 200, {
@@ -618,6 +374,7 @@ intentsRouter.post('/intents/:id/restore', async (req, res) => {
     );
 
     const restored = await one(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);
+    await invalidateTenant(currentTenant()).catch(() => {});
     log('intents.restore', { id });
 
     return sendJson(res, 200, {

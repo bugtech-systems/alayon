@@ -95,7 +95,7 @@ export function ToolLog() {
                           <td colSpan={7} className="px-4 py-3 space-y-3">
                             <ToolCallDetail args={r.args} steps={r.steps} message={r.message} data={r.result} error={r.error} ok={r.ok} />
                             <p className="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1">
-                              {r.source && <span>Kind: {r.source === 'default' ? 'Alayon Studio default tool' : r.source}</span>}
+                              {r.source && <span>Kind: {r.source === 'default' ? 'Alayon Studio default tool' : r.source === 'default_edited' ? "this store's copy of a default tool" : r.source}</span>}
                               {r.actor && <span>By: {r.actor}{r.actor_role ? ` (${r.actor_role})` : ''}</span>}
                               {r.idempotency_key && <span>Idempotency key: <span className="font-mono">{r.idempotency_key}</span></span>}
                               {r.session_id && <>

@@ -1,5 +1,4 @@
 import { query } from '../db.js';
-import { normalizeSlotSchema } from '../langchain/slotTools.js';
 
 /* ── settings ───────────────────────────────────────────── */
 export async function getSettings() {
@@ -16,21 +15,6 @@ export async function getSmsSettings() {
   return rows[0] ?? null;
 }
 
-/* ── intents ────────────────────────────────────────────── */
-export async function listActiveIntents(scope = null) {
-  const { rows } = await query(
-    `SELECT * FROM ai_intents
-      WHERE is_active AND deleted_at IS NULL
-        ${scope ? 'AND (scope = $1 OR scope = \'general\')' : ''}
-      ORDER BY priority DESC, name ASC`,
-    scope ? [scope] : []
-  );
-  // PostgreSQL JSON columns are usually decoded, but older/manual intent rows
-  // may contain JSON text or an object keyed by slot name. Keep the pipeline's
-  // intent contract canonical at the database boundary.
-  return rows.map((row) => ({ ...row, slot_schema: normalizeSlotSchema(row.slot_schema) }));
-}
-
 /* ── training retrieval ─────────────────────────────────── */
 export async function retrieveNeighbors(vec, { k = 30, minScore = 0.3, scope = null } = {}) {
   const vector = Array.isArray(vec) ? vec.map(Number) : [];
@@ -41,7 +25,7 @@ export async function retrieveNeighbors(vec, { k = 30, minScore = 0.3, scope = n
             rag_prefix, embed_text, quality, source, metadata,
             1 - (embedding <=> $1::vector) AS score
        FROM ai_training
-      WHERE is_active AND deleted_at IS NULL AND embedding IS NOT NULL
+      WHERE is_active AND deleted_at IS NULL AND embedding IS NOT NULL AND metadata->>'awaiting_check' IS NULL
         ${scope ? 'AND (scope = $3 OR scope = \'general\')' : ''}
       ORDER BY embedding <=> $1::vector ASC
       LIMIT $2`,

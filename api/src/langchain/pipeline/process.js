@@ -4,15 +4,23 @@ import { LEARNING_TOOLS } from '../../tools/learning.js';
 import { id } from '../../utils/ids.js';
 import { getTool, runTool } from '../../tools/index.js';
 import { runAgentTurn } from '../agentRunner.js';
-import { getIntentPrimaryToolName, getIntentToolSequence, runIntentToolSequence } from '../intentConfig.js';
+import { getIntentPrimaryToolName } from '../intentConfig.js';
+import { ledgerOf } from './support.js';
 import { activeProcedure } from '../../memory/store.js';
 import { isTypedProcedure, runProcedure } from '../procedureRun.js';
 
 /**
- * Process: run the intent's tools (configured sequence, direct call or the agent loop),
+ * Process: run the intent's tools (its Procedure's steps, a direct call or the agent loop),
  * or the read-only preview before a confirmation question.
  */
 export async function processTurn(state) {
+  // A read tool that declares cache_ttl_s is answered from a result the ledger kept, while fresh.
+  const callRead = async (name, args, call) => {
+    const spec = getTool(name);
+    const ttlMs = Number(spec?.cache_ttl_s || 0) * 1000;
+    const kept = !spec?.write && ttlMs > 0 ? ledgerOf(state).freshResult(name, args || {}, ttlMs) : null;
+    return kept ? { ok: true, data: kept.data, cached: true, message: 'reused a fresh result' } : call();
+  };
   let { sessionId, contactNumber, userText, overrides, returnTrace, timings, trace, session, snapshot, customer, cls, resolvedIntentRow, mergedSlots, turnCtx, settings, t, resolved, injection, offScope, composeModel, ragResult, pendingDecision, confirmationApproved, needsConfirmation, effectiveAction, allowedToolNames, procedure, agentResult, toolReady, configuredToolSequence, toolRuns } = state;
   try {
     // The Agent role runs the tool-calling loop; without one, the compose model does (§8).
@@ -30,13 +38,14 @@ export async function processTurn(state) {
     agentResult = { reply: '', toolRuns: [], iterations: 0, trace: null };
     t = Date.now();
     toolReady = allowedToolNames.size > 0 && !(cls.missingToolArgs || []).length;
-    configuredToolSequence = getIntentToolSequence(resolvedIntentRow);
+    // An Intent's Procedure is its only tool plan (the older metadata.tool_sequence is gone, m021).
+    configuredToolSequence = [];
     if (toolReady
       && !injection
       && !offScope
       && pendingDecision !== 'cancel'
       && !['ask', 'confirm', 'handoff'].includes(effectiveAction)) {
-      if (!configuredToolSequence.length && isTypedProcedure(procedure)) {
+      if (isTypedProcedure(procedure)) {
         // The procedure's own tool steps, in its order (§6.1).
         const run = await runProcedure({
           procedure,
@@ -44,7 +53,7 @@ export async function processTurn(state) {
           customer: snapshot || customer || {},
           confirmed: confirmationApproved,
           toolSpec: (name) => (allowedToolNames.has(name) ? getTool(name) : null),
-          callTool: (name, args) => runTool(name, { args, session, sessionId: session.id, text: userText }, { session, contactNumber: session.contact_number }),
+          callTool: (name, args) => callRead(name, args, () => runTool(name, { args, session, sessionId: session.id, text: userText }, { session, contactNumber: session.contact_number })),
         });
         agentResult = {
           reply: '',
@@ -58,34 +67,6 @@ export async function processTurn(state) {
           },
         };
         trace.stages.procedure.run = agentResult.trace.procedure;
-      } else if (configuredToolSequence.length) {
-        const sequenceResult = await runIntentToolSequence({
-          intent: resolvedIntentRow,
-          session,
-          slots: mergedSlots,
-          initialArgs: cls.toolArgs,
-          userText,
-          customer,
-          customerSnapshot: snapshot,
-          contactNumber: session.contact_number,
-          writesApproved: confirmationApproved,
-        });
-        agentResult = {
-          reply: '',
-          toolRuns: sequenceResult.toolRuns,
-          iterations: sequenceResult.toolRuns.length,
-          slots: sequenceResult.slots,
-          slotUpdates: sequenceResult.slotUpdates,
-          trace: {
-            model: 'configured_tool_sequence',
-            tool_calls: sequenceResult.toolRuns.map((run) => ({ tool: run.tool, ok: run.ok })),
-            iterations: sequenceResult.toolRuns.length,
-            stopped: sequenceResult.stopped,
-            configured_steps: sequenceResult.configured_steps,
-          },
-        };
-        mergedSlots = { ...mergedSlots, ...sequenceResult.slotUpdates };
-        session.slots = mergedSlots;
       }
 
       // A confirmed pending action is a decision already made: run exactly the tool and
@@ -94,23 +75,22 @@ export async function processTurn(state) {
       const confirmedPendingCall = confirmationApproved
         && cls.toolName
         && allowedToolNames.has(cls.toolName);
-      const directCall = !configuredToolSequence.length
-        && !overrides.force_agent
+      const directCall = !overrides.force_agent
         && cls.toolName
         && (confirmedPendingCall || (cls.toolName === getIntentPrimaryToolName(resolvedIntentRow)
         // Free mode adds the learn.* drafting tools; they must not stop the intent's
         // own tool from running directly (it would fall to the LLM tool loop instead).
         && [...allowedToolNames].filter((name) => !LEARNING_TOOLS.includes(name)).length === 1));
-      if (isTypedProcedure(procedure) && !configuredToolSequence.length) {
+      if (isTypedProcedure(procedure)) {
         // Handled above.
-      } else if (!configuredToolSequence.length && directCall) {
+      } else if (directCall) {
         const toolStarted = Date.now();
-        const result = await runTool(cls.toolName, {
+        const result = await callRead(cls.toolName, cls.toolArgs, () => runTool(cls.toolName, {
           args: cls.toolArgs,
           session,
           sessionId: session.id,
           text: userText,
-        }, { session, contactNumber: session.contact_number });
+        }, { session, contactNumber: session.contact_number }));
         agentResult = {
           reply: '',
           toolRuns: [{
@@ -131,7 +111,7 @@ export async function processTurn(state) {
             iterations: 1,
           },
         };
-      } else if (!configuredToolSequence.length) {
+      } else {
         agentResult = await runAgentTurn({
           session, userText,
           // The intent's active procedure rides on the intent: the agent's system message shows its steps.
@@ -158,12 +138,12 @@ export async function processTurn(state) {
       const previewName = getTool(cls.toolName || getIntentPrimaryToolName(resolvedIntentRow))?.preview;
       if (previewName && getTool(previewName) && !getTool(previewName).write) {
         const previewStarted = Date.now();
-        const result = await runTool(previewName, {
+        const result = await callRead(previewName, cls.toolArgs, () => runTool(previewName, {
           args: cls.toolArgs,
           session,
           sessionId: session.id,
           text: userText,
-        }, { session, contactNumber: session.contact_number });
+        }, { session, contactNumber: session.contact_number }));
         // The customer says yes to what was quoted: pin the product the preview resolved,
         // so the write places that exact product and not whatever "oo, tuloy po" matches.
         if (result?.ok !== false && result?.data?.product_id && !cls.toolArgs?.product_id) {
@@ -196,6 +176,16 @@ export async function processTurn(state) {
       }
     }
     timings.agent = Date.now() - t;
+    // Every result is kept in the ledger with its age; the outputs a tool declares become slots.
+    for (const run of agentResult.toolRuns || []) {
+      if (!run?.tool || run.error === 'confirmation_required' || run.result?.cached) continue;
+      const saved = ledgerOf(state).applyToolResult({
+        tool: run.tool, args: run.call?.args || {}, result: run.result || { ok: run.ok, data: run.data }, saves: getTool(run.tool)?.saves || null,
+      });
+      if (saved.length) run.slot_updates = Object.fromEntries(saved.map((k) => [k, ledgerOf(state).get(k)]));
+    }
+    mergedSlots = ledgerOf(state).view();
+    session.slots = mergedSlots;
 
     trace.stages.agent = {
       latency_ms: timings.agent,

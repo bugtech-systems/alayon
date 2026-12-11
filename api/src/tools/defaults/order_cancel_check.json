@@ -1,0 +1,37 @@
+{
+  "format": "alayon.tool/1",
+  "name": "order_cancel_check",
+  "description": "Which of the customer's orders a cancel would act on, and whether the POS still allows it (a queued job or an online order the store has not accepted).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "order_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {
+    "order_id": "reference"
+  },
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "order_cancel_check",
+    "endpoints": [
+      "GET /service-orders",
+      "GET /online-orders",
+      "GET /sales"
+    ]
+  }
+}

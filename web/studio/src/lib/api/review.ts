@@ -16,16 +16,21 @@ export type InboxItem = {
 };
 export type Inbox = { items: InboxItem[]; counts: { source: Record<InboxSource, number>; status: Record<InboxStatus, number> } };
 
+export type RatedReply = { customer: string; reply: string; note?: string | null; source: string; intent?: string };
+
 /** What a Training turn (or Propose) drafted: Studio v2 §5. */
 export type TrainingProposal = {
   kind: 'new_intent' | 'improvement'; target_intent: string | null; name: string; description: string; goal: string;
   slots: Array<{ name: string; type?: string; required?: boolean; label?: string; prompt?: string }>;
   procedure: (ProcedureInput & Partial<Pick<Procedure, 'id'>>) | null;
   tools: Array<{ name: string; args_from: Record<string, string> }>;
-  flow: { next: string[]; complete_into: string | null; fallback: string | null; terminal: boolean };
+  /** after: the Intent the conversation was in, suggested to lead to this one. */
+  flow: { after?: string | null; next: string[]; complete_into: string | null; fallback: string | null; terminal: boolean };
   examples: Array<{ text: string; language: string }>;
   response_template: string | null;
-  evidence: { session_id: string | null; message_ids: string[] };
+  evidence: { session_id: string | null; message_ids: string[]; rated?: { good: RatedReply[]; bad: RatedReply[] } };
+  /** Set when Free on a test Channel saved the draft as a draft Intent. */
+  draft_intent_id?: string | null;
   confidence: number | null;
   change: { add_phrasings: string[]; add_slots: Array<{ name: string; type?: string; required?: boolean }>; score: number } | null;
   status: string;

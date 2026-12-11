@@ -11,6 +11,10 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { currentTenant, q } from '../db.js';
 import { withToolSpecs, withToolSettings } from './index.js';
+import {
+  normalizeDefinition, toolSpec, runDefinition, setRunners, coerceArg as coerce, BUILTINS,
+  assertHostAllowed as hostAllowed, ToolDefinitionError as DefinitionError, transformNames,
+} from './definition.js';
 import { storeIdForTenant, posEnabled } from '../pos/client.js';
 import { findCustomerByPhone, posPhone } from '../pos/data.js';
 import { posScopeCtes, posSqlCatalog } from '../pos/sqlSchema.js';
@@ -35,21 +39,8 @@ export function configuredConnectors() {
     entry?.tenant === currentTenant() && ['api', 'mcp', 'sql'].includes(entry.type));
 }
 
-/** A model-supplied argument as the connector's declared type ("2" → 2, "true" → true), or undefined. */
-export function coerceArg(type, value) {
-  if (value == null) return undefined;
-  if (type === 'string') return typeof value === 'string' && value.length <= 2000 ? value : (typeof value === 'number' ? String(value) : undefined);
-  if (type === 'number') {
-    const n = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN);
-    return Number.isFinite(n) ? n : undefined;
-  }
-  if (type === 'boolean') {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === 'oo' || value === 'yes') return true;
-    if (value === 'false' || value === 'hindi' || value === 'no') return false;
-  }
-  return undefined;
-}
+/** A model-supplied argument as the declared type ("2" → 2, "true" → true), or undefined. */
+export const coerceArg = coerce;
 
 export function connectorCatalog() {
   return configuredConnectors().map(([id, connector]) => ({
@@ -111,21 +102,27 @@ async function invoke(connector, args) {
   const token = connector.token_env && process.env[connector.token_env];
   if (connector.token_env && !token) throw new Error('Connector credential is not configured');
   if (token) headers.authorization = `Bearer ${token}`;
-  if (connector.type === 'mcp') {
-    const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
-    const client = new Client({ name: 'alayon-custom-tools', version: '1' });
-    const signal = AbortSignal.timeout(TIMEOUT);
-    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers, redirect: 'error', signal } });
-    try {
-      await client.connect(transport, { signal, timeout: TIMEOUT });
-      const result = await client.callTool({ name: connector.tool, arguments: args }, { signal, timeout: TIMEOUT });
-      if (result.isError) throw new Error('The MCP tool returned an error');
-      return result.structuredContent ?? result.content;
-    } finally {
-      await client.close().catch(() => {});
-    }
-  }
+  if (connector.type === 'mcp') return mcpCall(url, connector.tool, args, headers);
+  return httpConnector(connector, url, args, headers);
+}
 
+/** Call one tool on an MCP server (an admin connector, or an owner's MCP tool). */
+async function mcpCall(url, tool, args, headers = {}) {
+  const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
+  const client = new Client({ name: 'alayon-custom-tools', version: '1' });
+  const signal = AbortSignal.timeout(TIMEOUT);
+  const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers, redirect: 'error', signal } });
+  try {
+    await client.connect(transport, { signal, timeout: TIMEOUT });
+    const result = await client.callTool({ name: tool, arguments: args }, { signal, timeout: TIMEOUT });
+    if (result.isError) throw new Error('The MCP tool returned an error');
+    return result.structuredContent ?? result.content;
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+async function httpConnector(connector, url, args, headers) {
   const method = connector.method ?? 'GET';
   if (!['GET', 'POST'].includes(method)) throw new Error('Unsupported API method');
   if (method === 'GET') {
@@ -148,7 +145,7 @@ export async function withCustomTools(fn) {
   const connectors = new Map(configuredConnectors());
   let tools;
   try {
-    tools = await q('SELECT name, kind, connector, description, config, secret FROM ai_custom_tools');
+    tools = await q('SELECT name, kind, connector, description, config, secret, spec, base_tool FROM ai_custom_tools');
   } catch (e) {
     // A store whose database has not run m013 yet keeps working without custom tools.
     console.error('[custom-tools] could not load custom tools:', e.message);
@@ -156,7 +153,7 @@ export async function withCustomTools(fn) {
   }
   if (!tools.length) return fn();
   const specs = tools.flatMap((tool) => {
-    if (tool.kind === 'api' || tool.kind === 'sql') {
+    if (tool.kind !== 'connector') {
       try { return [ownToolSpec(tool)]; } catch (e) {
         console.error(`[custom-tools] ${tool.name} is not valid:`, e.message);
         return [];
@@ -195,13 +192,7 @@ export async function withCustomTools(fn) {
 
 /* ── Owner-written tools ──────────────────────────────────────── */
 
-export const ARG_TYPES = ['string', 'number', 'boolean'];
-/** Placeholders the tool fills from the conversation, not from the model. */
-export const BUILTINS = {
-  customer_phone: (ctx) => ctx.contactNumber || ctx.customer?.phone || ctx.session?.contact_number || null,
-  customer_id: (ctx) => ctx.customer?.id ?? null,
-  customer_name: (ctx) => ctx.customer?.first_name || ctx.customer?.name || null,
-};
+export { ARG_TYPES, BUILTINS } from './definition.js';
 const MAX_ROWS = 50;
 const PLACEHOLDER = /\{\{\s*([a-z][a-z0-9_]{0,40})\s*\}\}/g;
 // Functions a SQL tool may not call: changing the session, running other SQL text, or reaching
@@ -213,7 +204,7 @@ const SQL_OUTSIDE_STORE = /(?:\b(?:public|pg_catalog|pg_toast|information_schema
 
 const placeholders = (text) => [...String(text || '').matchAll(PLACEHOLDER)].map((m) => m[1]);
 
-class ToolDefinitionError extends Error {}
+const ToolDefinitionError = DefinitionError;
 const bad = (msg) => { throw new ToolDefinitionError(msg); };
 
 /** The argument schema the model fills: {name: 'string'|'number'|'boolean'}. */
@@ -222,7 +213,7 @@ function argSchema(config) {
   for (const [name, type] of Object.entries(args)) {
     if (!/^[a-z][a-z0-9_]{0,40}$/.test(name)) bad(`Argument "${name}": use lowercase letters, digits and underscores.`);
     if (name in BUILTINS) bad(`"${name}" is filled in automatically; remove it from the arguments.`);
-    if (!ARG_TYPES.includes(type)) bad(`Argument "${name}" needs a type: string, number or boolean.`);
+    if (!['string', 'number', 'boolean'].includes(type)) bad(`Argument "${name}" needs a type: string, number or boolean.`);
   }
   const required = Array.isArray(config.required) ? config.required.filter((n) => n in args) : Object.keys(args);
   return { args, required };
@@ -292,97 +283,8 @@ export function validateDefinition(kind, raw = {}) {
   return bad('A tool is either an API call or a SQL query.');
 }
 
-function blockedAddress(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return blockedAddress(v.slice(7));
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
-}
-
-/** Tools may call public hosts. Private, loopback and link-local addresses need the host in
- *  CUSTOM_TOOL_ALLOW_HOSTS (comma separated), so a tool cannot reach the server's own network. */
-export async function assertHostAllowed(url) {
-  const allow = String(process.env.CUSTOM_TOOL_ALLOW_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (allow.includes(host) || allow.includes(url.host.toLowerCase())) return;
-  const addresses = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address);
-  if (!addresses.length || addresses.some(blockedAddress)) {
-    throw new Error(`${host} is a private address. The server admin can allow it in CUSTOM_TOOL_ALLOW_HOSTS.`);
-  }
-}
-
-function pick(data, path) {
-  if (!path) return data;
-  return path.split('.').reduce((v, k) => (v == null ? v : v[k]), data);
-}
-
-async function readBody(response) {
-  const reader = response.body?.getReader();
-  if (!reader) return null;
-  const decoder = new TextDecoder();
-  let size = 0; let text = '';
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > LIMIT) throw new Error('The response is larger than 64 KB.');
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  try { return JSON.parse(text); } catch { return text.slice(0, 4000); }
-}
-
-function valuesFor(def, args, ctx) {
-  const values = {};
-  for (const [key, type] of Object.entries(def.args)) {
-    if (args[key] == null || args[key] === '') {
-      if (def.required.includes(key)) return { missing: key };
-      values[key] = null;
-      continue;
-    }
-    const v = coerceArg(type, args[key]);
-    if (v === undefined) return { invalid: key };
-    values[key] = v;
-  }
-  for (const [name, get] of Object.entries(BUILTINS)) values[name] = get(ctx) ?? null;
-  return { values };
-}
-
-async function runApi(def, values, secret) {
-  const used = new Set();
-  const urlText = def.url.replace(PLACEHOLDER, (_, name) => { used.add(name); return encodeURIComponent(values[name] ?? ''); });
-  const url = new URL(urlText);
-  await assertHostAllowed(url);
-  const rest = Object.fromEntries(Object.entries(values).filter(([k, v]) => k in def.args && !used.has(k) && v != null));
-  const headers = { accept: 'application/json', ...def.headers };
-  if (secret) headers[def.secret_header] = secret;
-  if (def.method === 'GET') for (const [k, v] of Object.entries(rest)) url.searchParams.set(k, String(v));
-  else headers['content-type'] = 'application/json';
-  const t0 = Date.now();
-  const shown = `${url.origin}${url.pathname}`; // no query string: it can carry customer details
-  let response;
-  try {
-    response = await fetch(url, {
-      method: def.method, headers, body: def.method === 'POST' ? JSON.stringify(rest) : undefined,
-      redirect: 'error', signal: AbortSignal.timeout(TIMEOUT),
-    });
-  } catch (e) {
-    traceStep('http', { method: def.method, url: shown, ms: Date.now() - t0, error: e?.message || String(e) });
-    throw e;
-  }
-  const body = await readBody(response);
-  traceStep('http', { method: def.method, url: shown, status: response.status, ms: Date.now() - t0 });
-  if (!response.ok) throw new Error(`The API answered HTTP ${response.status}${typeof body === 'string' && body ? `: ${body.slice(0, 160)}` : ''}`);
-  return pick(body, def.result_path);
-}
+/** Tools may call public hosts; private addresses need CUSTOM_TOOL_ALLOW_HOSTS (tools/definition.js). */
+export const assertHostAllowed = hostAllowed;
 
 /* ── SQL tools: the store's rows of the Alayon POS database ─────────── */
 
@@ -447,43 +349,61 @@ async function posBuiltins(def, values) {
   return out;
 }
 
-/** Runs an owner-written tool. Returns { ok, message, data, error? }; never throws. */
+/** The SQL runner a definition calls (tools/definition.js runs every other kind itself). */
+async function runSqlDefinition(def, values) {
+  const rows = await runSql(def.config, await posBuiltins(def.config, values));
+  const more = rows.length > MAX_ROWS;
+  const data = rows.slice(0, MAX_ROWS);
+  return { ok: true, message: data.length ? `Found ${data.length}${more ? '+' : ''} record${data.length === 1 ? '' : 's'}.` : 'No matching records.', data };
+}
+
+setRunners({
+  sql: runSqlDefinition,
+  mcp: (def, payload, { secret }) => mcpCall(connectionUrl(def.config.url), def.config.tool, payload, secret ? { [def.config.secret_header]: secret } : {}),
+  posCustomer: async (ctx, values) => {
+    const { resolveToolCustomer, customerView } = await import('../pos/data.js');
+    const c = await resolveToolCustomer({ ...ctx, args: { ...(ctx.args || {}), contact_number: values.contact_number || values.customer_phone } });
+    return c ? { ...customerView(c), id: c.id } : null;
+  },
+});
+
+/** A saved row (ai_custom_tools) as its definition. An edited default keeps the default's transform. */
+export function definitionFromRow(row) {
+  const spec = row.spec && typeof row.spec === 'object' ? row.spec : {};
+  return normalizeDefinition({ ...spec, name: row.name, kind: row.kind, description: row.description, connector: row.connector, config: row.config },
+    { origin: row.base_tool ? 'default' : 'custom', sqlCheck: (c) => validateDefinition('sql', c) });
+}
+
+/**
+ * Runs an owner-written tool from its definition, or from a config as saved before definitions
+ * (validateDefinition's shape). Returns { ok, message, data, error? }; never throws.
+ */
 export async function runOwnTool(kind, def, { args = {}, secret = null, ctx = {} } = {}) {
-  const { values, missing, invalid } = valuesFor(def, args, ctx);
-  if (missing) return { ok: false, message: `Missing ${missing.replaceAll('_', ' ')}. Ask the customer for it.`, data: null, error: `missing argument ${missing}` };
-  if (invalid) return { ok: false, message: `The ${invalid.replaceAll('_', ' ')} given is not valid.`, data: null, error: `invalid argument ${invalid}` };
-  try {
-    if (kind === 'sql') {
-      const rows = await runSql(def, await posBuiltins(def, values));
-      const more = rows.length > MAX_ROWS;
-      const data = rows.slice(0, MAX_ROWS);
-      return { ok: true, message: data.length ? `Found ${data.length}${more ? '+' : ''} record${data.length === 1 ? '' : 's'}.` : 'No matching records.', data };
-    }
-    const data = await runApi(def, values, secret);
-    if (Buffer.byteLength(JSON.stringify(data ?? null)) > LIMIT) throw new Error('The result is larger than 64 KB; set a result path.');
-    return { ok: true, message: 'The API returned data.', data };
-  } catch (e) {
-    const detail = String(e?.message || e).slice(0, 300);
-    return { ok: false, message: kind === 'sql' ? 'The lookup could not be completed.' : 'The service could not be reached or returned an error.', data: null, error: detail };
+  let full = def;
+  if (!def?.format) {
+    // validateDefinition's output: the call and its arguments in one object.
+    full = kind === 'sql'
+      ? normalizeDefinition({ name: 'custom.draft', kind, description: 'draft', config: { query: def.query, args: def.args, required: def.required } }, {})
+      : normalizeDefinition({ name: 'custom.draft', kind, description: 'draft', effect: def.mutating ? 'write' : 'read', config: { ...def, args: def.args, required: def.required } }, {});
   }
+  return runDefinition(full, { args, ctx, secret });
 }
 
 function ownToolSpec(tool) {
-  const def = validateDefinition(tool.kind, tool.config);
-  return {
-    name: tool.name,
-    description: tool.description,
-    args: def.args,
-    required_args: def.required,
-    mutating: def.mutating,
-    custom: tool.kind,
+  const def = definitionFromRow(tool);
+  const spec = toolSpec(def, { secret: tool.secret, source: tool.base_tool ? 'default_edited' : 'custom' });
+  return Object.freeze({
+    ...spec,
     handler: async (ctx = {}) => {
-      const r = await runOwnTool(tool.kind, def, { args: ctx.args || {}, secret: tool.secret, ctx });
+      const r = await spec.handler(ctx);
       if (!r.ok && r.error) console.error(`[custom-tools] ${tool.name}:`, r.error);
       return r;
     },
-  };
+  });
 }
+
+/** Transforms an owner tool may name (the shared ones). */
+export const sharedTransforms = () => transformNames({ sharedOnly: true });
 
 /** POS tables (and their columns) a SQL tool can read, for the Studio editor and the generator. */
 export async function sqlCatalog() {

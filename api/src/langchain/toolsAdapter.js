@@ -11,6 +11,7 @@ import {
 } from '../tools/index.js';
 import { toolError, ToolErrorCode } from './toolLoop.js';
 import { audit } from '../tools/guard.js';
+import { zodShape } from '../tools/definition.js';
 
 const agentActor = (session) => ({ id: `agent:${session?.id || 'none'}`, role: 'agent' });
 
@@ -19,41 +20,11 @@ const agentActor = (session) => ({ id: `agent:${session?.id || 'none'}`, role: '
  * Slot names come from the intent slot_schema or tool.requires.
  */
 function buildZodSchema(tool) {
-  const shape = {};
-  const requires = Array.isArray(tool?.requires) ? tool.requires : [];
   const schema = tool?.args_schema || tool?.parameters || null;
-
-  // Prefer explicit JSON schema if provided
-  if (schema?.properties) {
-    for (const [key, def] of Object.entries(schema.properties)) {
-      const required = (schema.required || []).includes(key);
-      let field;
-      switch (def.type) {
-        case 'integer':
-        case 'number':
-          field = z.number();
-          break;
-        case 'boolean':
-          field = z.boolean();
-          break;
-        case 'array':
-          field = z.array(z.any());
-          break;
-        case 'object':
-          field = z.record(z.string(), z.any());
-          break;
-        default:
-          field = z.string();
-      }
-      shape[key] = required ? field : field.optional().nullable();
-    }
-  } else {
-    // Fallback: every required slot becomes a string
-    for (const name of requires) {
-      shape[name] = z.string().describe(`Required slot: ${name}`);
-    }
-  }
-
+  // One builder for every adapter (tools/definition.js), so the agent and MCP read a tool alike.
+  const shape = schema?.properties
+    ? zodShape(schema, z)
+    : Object.fromEntries((Array.isArray(tool?.requires) ? tool.requires : []).map((name) => [name, z.string().describe(`Required slot: ${name}`)]));
   // Always allow extra passthrough args (customer_id, session hints, etc.)
   return z.object(shape).passthrough();
 }

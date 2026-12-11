@@ -1,5 +1,5 @@
 // Learning loop: a missed turn becomes a proposal, proposals cluster, a person
-// approves one, the eval gate decides, and the change can be rolled back.
+// approves one, the check decides before anything goes live, and the change can be rolled back.
 // Guided mode holds SMS replies; corrections become training rows.
 // Needs TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL.
 import test, { before, after } from 'node:test';
@@ -10,7 +10,7 @@ const ADMIN = process.env.TEST_ADMIN_DATABASE_URL;
 const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_learn_a';
-const TABLES = ['ai_training_suggestions', 'ai_intent_proposals', 'ai_intent_versions', 'ai_intents', 'ai_reply_drafts', 'ai_training', 'sms_messages',
+const TABLES = ['ai_intent_proposals', 'ai_intent_versions', 'ai_intents', 'ai_reply_drafts', 'ai_training', 'sms_messages',
   'ai_procedures', 'ai_procedure_steps', 'ai_message_feedback', 'ai_messages', 'ai_sessions', 'ai_settings', 'session_events'];
 
 let admin; let db; let learning; let server; let base; let signJwt; let turn;
@@ -189,14 +189,15 @@ test('only an owner or manager can approve; trainers are refused', { skip }, asy
   assert.equal(r.status, 403);
 });
 
-test('approve → eval gate passes → intent is live; rollback retires it', { skip }, async () => {
+test('approve → the check passes → the draft goes live; rollback retires it', { skip }, async () => {
   learning.setEvaluator(async ({ cases }) => cases.map((c) => ({ ...c, got: c.expected, ok: true })));
   const p = (await admin.query(`SELECT id FROM ai_intent_proposals WHERE tenant_id = $1 AND status = 'ready' LIMIT 1`, [T])).rows[0];
   const out = await inT(() => learning.approveProposal(p.id, { name: 'weekend_delivery', description: 'Asks for a weekend or evening delivery', scope: 'orders' },
     { reviewer: 'tester', wait: true, trainer: fakeTrainer }));
   assert.equal(out.state, 'approved', JSON.stringify(out));
   const live = (await admin.query(`SELECT is_active, status, version FROM ai_intents WHERE tenant_id = $1 AND name = 'weekend_delivery'`, [T])).rows[0];
-  assert.deepEqual(live, { is_active: true, status: 'active', version: 1 });
+  // Version 1 is the draft the approval saved; version 2 is the same Intent live.
+  assert.deepEqual(live, { is_active: true, status: 'active', version: 2 });
   const { rows: props } = await admin.query(`SELECT status FROM ai_intent_proposals WHERE tenant_id = $1 AND intent_name = 'weekend_delivery'`, [T]);
   assert.ok(props.length >= 3 && props.every((x) => x.status === 'approved'), 'whole cluster approved');
   assert.ok(trained.filter((t) => t.intent === 'weekend_delivery').length >= 3, 'examples became training rows');
@@ -207,7 +208,7 @@ test('approve → eval gate passes → intent is live; rollback retires it', { s
   assert.deepEqual(after, { is_active: false, status: 'retired' });
 });
 
-test('a failing eval gate rolls the change back automatically', { skip }, async () => {
+test('a failing check never goes live: the new Intent stays a draft', { skip }, async () => {
   learning.setEvaluator(async ({ cases }) => cases.map((c) => ({ ...c, got: 'something_else', ok: false })));
   const id = await inT(() => learning.recordProposal({ utterance: 'pa-check ng galoan ko', contactNumber: '09171112222' }));
   await inT(() => learning.recordProposal({ utterance: 'galoan balance ko po', contactNumber: '09171113333' }));
@@ -215,13 +216,13 @@ test('a failing eval gate rolls the change back automatically', { skip }, async 
     { reviewer: 'tester', wait: true, trainer: fakeTrainer }));
   assert.equal(out.state, 'eval_failed');
   const row = (await admin.query(`SELECT is_active, status FROM ai_intents WHERE tenant_id = $1 AND name = 'galoan_check'`, [T])).rows[0];
-  assert.deepEqual(row, { is_active: false, status: 'retired' });
+  assert.deepEqual(row, { is_active: false, status: 'draft' });
   const prop = (await admin.query(`SELECT status, eval FROM ai_intent_proposals WHERE id = $1`, [id])).rows[0];
   assert.equal(prop.status, 'eval_failed');
   assert.equal(prop.eval.passed, false);
 });
 
-test('approving into an existing intent makes version 2, and rollback restores version 1', { skip }, async () => {
+test('approving into an existing intent makes version 2, and rollback puts version 1 back as version 3', { skip }, async () => {
   learning.setEvaluator(async ({ cases }) => cases.map((c) => ({ ...c, ok: true })));
   await admin.query(`INSERT INTO ai_intents (id, tenant_id, name, scope, description, is_active, status, version, created_at, updated_at)
                      VALUES ('int_orders_v1', $1, 'order_start', 'orders', 'original description', TRUE, 'active', 1, 0, 0)`, [T]);
@@ -232,7 +233,7 @@ test('approving into an existing intent makes version 2, and rollback restores v
   assert.equal((await admin.query(`SELECT version, description FROM ai_intents WHERE id = 'int_orders_v1'`)).rows[0].version, 2);
   await inT(() => learning.rollbackIntent('order_start', { reviewer: 'tester' }));
   const back = (await admin.query(`SELECT version, description, is_active FROM ai_intents WHERE id = 'int_orders_v1'`)).rows[0];
-  assert.deepEqual(back, { version: 1, description: 'original description', is_active: true });
+  assert.deepEqual(back, { version: 3, description: 'original description', is_active: true });
 });
 
 test('Guided mode holds SMS replies; studio chat is not held', { skip }, async () => {

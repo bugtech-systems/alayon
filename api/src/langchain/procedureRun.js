@@ -8,6 +8,7 @@
 //            on_success / on_failure, and stops at a confirm step until the customer said yes.
 // A procedure with no typed step keeps working as before: its steps are only shown to the
 // models. Pure apart from the runTool callback, so it is tested without a database.
+import { readPath, bindArgMap } from '../session/slots.js';
 import { parseCondition } from '../memory/schemas.js';
 
 const MAX_VISITS = 60;
@@ -30,26 +31,8 @@ export function procedureTools(proc) {
   return [...new Set((proc?.steps || []).filter((s) => stepAction(s) === 'tool' && s.tool).map((s) => s.tool))];
 }
 
-/** Read "slots.x", "customer.x" or "tool.<name>.<field>" from the turn's values. */
-export function readPath(path, ctx = {}) {
-  const p = String(path || '');
-  const dig = (obj, keys) => keys.reduce((o, k) => (o == null ? undefined : o[k]), obj);
-  if (p.startsWith('slots.')) return dig(ctx.slots || {}, p.slice(6).split('.'));
-  if (p.startsWith('customer.')) return dig(ctx.customer || {}, p.slice(9).split('.'));
-  if (p.startsWith('tool.')) {
-    const rest = p.slice(5);
-    // Tool names hold dots (water.order.create): take the longest name that ran.
-    const names = Object.keys(ctx.tools || {}).filter((n) => rest === n || rest.startsWith(`${n}.`)).sort((a, b) => b.length - a.length);
-    if (!names.length) return undefined;
-    const run = ctx.tools[names[0]];
-    const keys = rest.slice(names[0].length + 1).split('.').filter(Boolean);
-    if (!keys.length) return run?.ok !== false;
-    if (keys[0] === 'ok') return run?.ok !== false;
-    const fromData = dig(run?.data ?? run?.result?.data ?? {}, keys);
-    return fromData !== undefined ? fromData : dig(run?.result ?? {}, keys);
-  }
-  return undefined;
-}
+// One argument syntax: readPath and binding live in the slot ledger (session/slots.js).
+export { readPath };
 
 /** Evaluate a branch condition. A condition that does not parse is false. */
 export function evalCondition(expr, ctx = {}) {
@@ -125,20 +108,9 @@ export function walkProcedure(proc, ctx = {}) {
   return { path, stop: { kind: 'loop' }, notes, next_intent: nextIntent };
 }
 
-const PLACEHOLDER = /\{\{\s*((?:slots|tool|customer)\.[a-z0-9_.]+)\s*\}\}/gi;
-
 /** A step's arguments from its args_map: "{{slots.quantity}}" alone keeps the value's type. */
 export function resolveStepArgs(argsMap = {}, ctx = {}) {
-  const out = {};
-  for (const [name, raw] of Object.entries(argsMap || {})) {
-    if (typeof raw !== 'string') { out[name] = raw; continue; }
-    const whole = /^\{\{\s*((?:slots|tool|customer)\.[a-z0-9_.]+)\s*\}\}$/i.exec(raw.trim());
-    const value = whole
-      ? readPath(whole[1].toLowerCase(), ctx)
-      : raw.replace(PLACEHOLDER, (_, path) => { const v = readPath(path.toLowerCase(), ctx); return v == null ? '' : String(v); });
-    if (has(value)) out[name] = value;
-  }
-  return out;
+  return bindArgMap(argsMap, ctx);
 }
 
 /**

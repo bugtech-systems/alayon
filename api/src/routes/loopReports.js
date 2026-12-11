@@ -321,8 +321,8 @@ loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
                 count(*) FILTER (WHERE f.feedback = 'correction' OR f.corrected_intent IS NOT NULL OR f.corrected_reply IS NOT NULL)::int AS corrected
            FROM ai_message_feedback f JOIN ai_messages m ON m.id = f.message_id
           WHERE ${where} GROUP BY 1 ORDER BY 1`, params),
-      q(`SELECT kind, status, count(*)::int AS n FROM ai_training_suggestions
-          WHERE created_at >= $1 AND created_at <= $2 GROUP BY 1, 2`, [from, to]).catch(() => []),
+      q(`SELECT pick AS kind, status, count(*)::int AS n FROM ai_intent_proposals
+          WHERE origin = 'person' AND pick IS NOT NULL AND created_at >= $1 AND created_at <= $2 GROUP BY 1, 2`, [from, to]).catch(() => []),
       q(`SELECT ${bucketSql('created_at', bucketMs, tz)} AS bucket, COALESCE(memory_type, kind) AS store, count(*)::int AS n
            FROM ai_training WHERE deleted_at IS NULL AND created_at >= $1 AND created_at <= $2 GROUP BY 1, 2 ORDER BY 1`, [from, to]).catch(() => []),
       q(`SELECT COALESCE(memory_type, kind) AS store, count(*)::int AS n, count(*) FILTER (WHERE is_active)::int AS active,
@@ -339,7 +339,7 @@ loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
                 (SELECT count(*)::int FROM ai_training e WHERE e.deleted_at IS NULL AND e.is_active AND e.intent = m.intent) AS memory
            FROM ai_messages m WHERE ${where} GROUP BY m.intent ORDER BY 2 DESC LIMIT 40`, params),
       one(`SELECT count(*)::int AS n FROM ai_procedures WHERE deleted_at IS NULL`).catch(() => one(`SELECT count(*)::int AS n FROM ai_procedures`).catch(() => ({ n: 0 }))),
-      one(`SELECT count(*)::int AS n FROM ai_training_suggestions WHERE status = 'pending'`).catch(() => ({ n: 0 })),
+      one(`SELECT count(*)::int AS n FROM ai_intent_proposals WHERE origin = 'person' AND pick IS NOT NULL AND status = 'pending'`).catch(() => ({ n: 0 })),
     ]);
     const rate = (x, n) => (n ? x / n : 0);
     res.json({

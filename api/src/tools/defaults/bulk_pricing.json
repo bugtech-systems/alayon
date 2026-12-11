@@ -1,0 +1,40 @@
+{
+  "format": "alayon.tool/1",
+  "name": "bulk_pricing",
+  "description": "Quantity (wholesale) price of one product: the POS price tier the quantity reaches and the line total before VAT and discounts.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "product_id": {
+        "type": "string"
+      },
+      "quantity": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "quantity"
+    ]
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": [
+    "WHOLESALE",
+    "RETAIL"
+  ],
+  "cache_ttl_s": 120,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "bulk_pricing",
+    "endpoints": [
+      "GET /catalog"
+    ]
+  }
+}

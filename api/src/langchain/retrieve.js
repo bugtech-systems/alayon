@@ -92,7 +92,9 @@ export async function retrieveContext({
   slots = null,
   settings = {},
   entry = false,
-  kind
+  kind,
+  // The Intent an approval check is testing: only its Turns may see the rows awaiting that check.
+  candidate = null,
 }) {
   const t0 = Date.now();
   const runtime = normalizeRuntimeSettings(settings, config);
@@ -136,9 +138,10 @@ export async function retrieveContext({
         AND ($5::boolean OR $6::text IS NULL OR prev_intent = $6 OR prev_intent = 'any' OR prev_intent IS NULL)
         AND ($5::boolean OR $7::text IS NULL OR current_intent = $7 OR current_intent = 'any' OR current_intent IS NULL)
         AND kind = ANY($4::text[])
+        AND (metadata->>'awaiting_check' IS NULL OR metadata->>'awaiting_check' = $8)
       ORDER BY embedding <=> $1::vector
       LIMIT $3`,
-    [vectorLiteral, scope, fetchLim, RETRIEVABLE_KINDS, entry, prevIntent, currentIntent],
+    [vectorLiteral, scope, fetchLim, RETRIEVABLE_KINDS, entry, prevIntent, currentIntent, candidate],
   );
   const broadRows = ((rawBroad.rows || rawBroad) ?? [])
     .filter((r) => Number(r.score) >= minScore);
@@ -164,9 +167,10 @@ export async function retrieveContext({
           AND prev_intent = $2
           AND current_intent = $6
           AND ($5::boolean OR scope = $3 OR scope = 'general')
+          AND (metadata->>'awaiting_check' IS NULL OR metadata->>'awaiting_check' = $7)
         ORDER BY embedding <=> $1::vector
         LIMIT $4`,
-        [vectorLiteral, prevIntent, scope, neighbors, entry, currentIntent],
+        [vectorLiteral, prevIntent, scope, neighbors, entry, currentIntent, candidate],
     );
     chainRows = ((rawChain.rows || rawChain) ?? [])
       .filter((r) => Number(r.score) >= Math.max(minScore * 0.5, 0.05));
@@ -726,7 +730,7 @@ export async function upsertTraining({
   id, intent, scope = 'general', kind = 'example', dialect = 'any',
   userText, responseText = null, contextText = null,
   prevIntent = null, currentIntent = null, slots = null,
-  source = 'manual', quality = 1, nextIntent = null,
+  source = 'manual', quality = 1, nextIntent = null, metadata = {},
 }) {
   const curr = intent || currentIntent || 'unknown';
   const embedText = buildRagDocument({
@@ -757,7 +761,7 @@ export async function upsertTraining({
      contextText || null, vectorLiteral, embedText,
      buildRagPrefix({ scope, prevIntent, currentIntent: curr, nextIntent, slots, kind }),
      prevIntent, curr, nextIntent, source, quality,
-     JSON.stringify({ rag_schema: EMBED_SCHEMA_VERSION, content_role: kind }), now],
+     JSON.stringify({ ...metadata, rag_schema: EMBED_SCHEMA_VERSION, content_role: kind }), now],
   );
   return rowId;
 }
@@ -977,6 +981,7 @@ async function vectorSearch({
       WHERE deleted_at IS NULL
         AND is_active = TRUE
         AND embedding IS NOT NULL
+        AND metadata->>'awaiting_check' IS NULL
         AND ($2::text IS NULL OR scope = $2 OR ($4::boolean AND scope = 'general'))
         AND ($3::text IS NULL OR kind = $3)
         AND ($5::text IS NULL OR prev_intent = $5)
@@ -999,7 +1004,7 @@ export async function resolveNextIntents({ fromIntent, hits, k = NEXT_INTENT_LIM
   const srcRow = from
     ? await one(
         `SELECT name, next_intents, priority, confidence_threshold, is_terminal, scope, flow_mode
-           FROM ai_intents WHERE name=$1`,
+           FROM ai_intents WHERE name=$1 AND deleted_at IS NULL ORDER BY (status = 'active') DESC LIMIT 1`,
         [from],
       )
     : null;

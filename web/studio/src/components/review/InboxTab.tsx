@@ -173,7 +173,7 @@ function Row({ item, selected, onSelect, canWork, busy, onDone }: {
         <span className="block text-sm break-words mt-1">{item.text || item.reply || '—'}</span>
         <span className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted">
           {item.status !== 'open' && <Badge tone={STATUS_TONE[item.status]}>{item.status}</Badge>}
-          {item.raw_status === 'eval_failed' && <Badge tone="red">failed the eval gate</Badge>}
+          {item.raw_status === 'eval_failed' && <Badge tone="red">failed the check</Badge>}
           {item.count > 1 && <span>{item.count} messages</span>}
           {item.drafted && <Badge tone="purple"><Sparkles size={10} /> drafted</Badge>}
           {item.excluded && <Badge tone="slate">removed from learning</Badge>}

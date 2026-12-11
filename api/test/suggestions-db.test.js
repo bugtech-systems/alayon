@@ -10,7 +10,7 @@ const APP = process.env.TEST_DATABASE_URL;
 const skip = !ADMIN || !APP ? 'set TEST_ADMIN_DATABASE_URL and TEST_DATABASE_URL to run' : false;
 const T = 'tnt_sug_test';
 const OTHER = 'tnt_sug_other';
-const TABLES = ['ai_training_suggestions', 'ai_message_feedback', 'ai_intent_proposals', 'ai_messages', 'ai_sessions', 'ai_training', 'ai_intents', 'tenant_users'];
+const TABLES = ['ai_message_feedback', 'ai_intent_proposals', 'ai_messages', 'ai_sessions', 'ai_training', 'ai_intents', 'tenant_users'];
 
 let admin; let db; let server; let base; let signJwt;
 

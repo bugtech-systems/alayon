@@ -109,7 +109,13 @@ const STAFF_WRITES = [
  * dropped. Values are clamped so a request cannot push the agent outside safe bounds.
  */
 const STAFF_OVERRIDES = {
-  train_mode: (v) => (v === 'off' || v === 'free' ? v : undefined),
+  // An AI mode (turnPolicy.js AI_MODES) names a preset of the overrides below.
+  ai_mode: (v) => (v === 'strict' || v === 'open' || v === 'training' ? v : undefined),
+  train_mode: (v) => (v === 'off' || v === 'guided' || v === 'free' ? v : undefined),
+  // Answer mode (Strict/Open) and whether this Turn may raise Proposals: picking them in the
+  // Playground is choosing the AI mode, which staff may do.
+  strict_grounding: (v) => (typeof v === 'boolean' ? v : undefined),
+  observe_learning: (v) => (typeof v === 'boolean' ? v : undefined),
   temperature: (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : undefined),
   scope: (v) => (typeof v === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(v) ? v : undefined),
   skip_tools: (v) => (typeof v === 'boolean' ? v : undefined),

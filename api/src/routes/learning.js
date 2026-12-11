@@ -9,7 +9,6 @@ import { clusterProposals } from '../learning/cluster.js';
 import { listDrafts, sendDraft, discardDraft } from '../learning/drafts.js';
 import { invalidateTenant } from '../runtime/cache.js';
 import { checkIntent } from '../intents/draft.js';
-import { createProcedure } from '../memory/store.js';
 import { Procedure, issues } from '../memory/schemas.js';
 import { isExcluded } from '../learning/inbox.js';
 import { intentTools } from './intentStudio.js';
@@ -27,7 +26,7 @@ learningRouter.get('/learning/summary', wrap(async (_req, res) => {
   const [p, d, s] = await Promise.all([
     one(`SELECT count(*) FILTER (WHERE status='pending')::int AS pending, count(*) FILTER (WHERE status='ready')::int AS ready,
                 count(*) FILTER (WHERE status='evaluating')::int AS evaluating, count(*) FILTER (WHERE status='eval_failed')::int AS eval_failed
-           FROM ai_intent_proposals`),
+           FROM ai_intent_proposals WHERE pick IS NULL`),
     one(`SELECT count(*)::int AS pending FROM ai_reply_drafts WHERE status = 'pending'`),
     one(`SELECT train_mode FROM ai_settings WHERE tenant_id = app_tenant() LIMIT 1`),
   ]);
@@ -103,19 +102,12 @@ learningRouter.post('/learning/proposals/:id/approve', wrap(async (req, res) => 
     steps = proposedSteps;
     edits = form;
   }
-  const out = await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1' });
-  if (out.ok && typed) {
-    const procedure = await createProcedure(typed, {
-      by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id }, learnedAs: learnedText,
-    }).catch(() => null);
-    out.procedure_id = procedure?.id || null;
-  } else if (out.ok && steps.length) {
-    const procedure = await createProcedure({
-      intent: edits.name, goal: edits.description, preconditions: [],
-      steps: steps.map((st, i) => ({ no: i + 1, instruction: st.instruction, tool: st.tool, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null })),
-    }, { by: who(req), provenance: { source: 'proposal', proposal_id: req.params.id }, learnedAs: learnedText }).catch(() => null);
-    out.procedure_id = procedure?.id || null;
-  }
+  // The Procedure is drafted with the approval and goes live with the Intent when the check passes.
+  const procedure = typed || (steps.length ? {
+    intent: edits.name, goal: edits.description, preconditions: [],
+    steps: steps.map((st, i) => ({ no: i + 1, instruction: st.instruction, tool: st.tool, args_map: {}, requires: [], on_success: null, on_failure: null, next_intent: null })),
+  } : null);
+  const out = await approveProposal(req.params.id, edits, { reviewer: who(req), wait: req.query.wait === '1', procedure, learnedAs: learnedText });
   if (out.ok && learnedText) {
     await q(`UPDATE ai_intent_proposals SET suggested = COALESCE(suggested, '{}'::jsonb) || jsonb_build_object('learned_as', $2::text) WHERE id = $1`,
       [req.params.id, learnedText]).catch(() => {});
@@ -325,7 +317,7 @@ learningRouter.get('/learning/suggestions', wrap(async (req, res) => {
   const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
   const kind = KINDS.includes(req.query.kind) ? req.query.kind : null;
   const rows = await listSuggestions({ status, kind, limit: req.query.limit });
-  const counts = await one(`SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending FROM ai_training_suggestions`);
+  const counts = await one(`SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending FROM ai_intent_proposals WHERE origin = 'person' AND pick IS NOT NULL`);
   res.json({ ok: true, rows, pending: counts?.pending || 0 });
 }));
 

@@ -13,6 +13,10 @@
 'use strict';
 
 import crypto from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalizeDefinition, toolSpec, registerTransform } from './definition.js';
 import { posGet, posPost, posPatch, posStore, invalidate, PosError, businessTypeForTenant } from '../pos/client.js';
 import {
   php, pesos, toCents, phoneKey, posPhone,
@@ -21,6 +25,8 @@ import {
   customerServiceOrders, serviceOrderView, listServiceOrders, listOnlineOrders, onlineOrderAsJob, OPEN_STATUSES,
   customerRecurring, saleAsJob,
 } from '../pos/data.js';
+
+const DEFINITIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'defaults');
 
 /* ── Business types (POS BusinessType) ─────────────────────────── */
 
@@ -108,13 +114,6 @@ export function parseSchedule(text) {
   if (/\b(tomorrow|bukas|buwas)\b/.test(s)) return day(1);
   if (/\b(sa makalawa|day after tomorrow)\b/.test(s)) return day(2);
   return null;
-}
-
-/** A date or YYYY-MM-DD as the start (or end) of that Manila day, in ISO. */
-function manilaIso(d, end = false) {
-  if (!d) return null;
-  const t = Date.parse(/T/.test(d) ? d : `${d}T${end ? '23:59:59.999' : '00:00:00.000'}+08:00`);
-  return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
 const contactOf = (ctx = {}) => ctx.args?.contact_number || ctx.args?.phone || ctx.contactNumber || ctx.session?.contact_number || null;
@@ -244,15 +243,13 @@ async function fulfilmentFor(q, { name, phone, customerId, address, notes, sched
 
 /* ── The default tools ─────────────────────────────────────────── */
 
-const customerArgs = { customer_id: 'string', contact_number: 'phone' };
-
-export const DEFAULT_TOOLS = [
+// What each default tool does lives in its definition (tools/defaults/<name>.json): inputs, effect,
+// business types, preview, saves. The POS logic a definition's steps cannot say is here, as the
+// transform of the same name.
+const TRANSFORM_HANDLERS = [
   /* Store */
   {
     name: 'store_information',
-    description: 'The store this assistant serves: name, business type, address, contact number and the payment methods it accepts (Cash, GCash, Maya, Card, ...) with account names and numbers.',
-    endpoints: ['GET /merchant/me', 'GET /payment-methods'],
-    args: {},
     async handler() {
       try {
         const [me, methods, session] = await Promise.all([
@@ -279,10 +276,6 @@ export const DEFAULT_TOOLS = [
   /* Products */
   {
     name: 'product_informations',
-    description: 'Search the store\'s products by words, category or id and return current POS prices, quantity prices, stock and sold-out state. Empty query lists the catalog.',
-    endpoints: ['GET /catalog'],
-    args: { query: 'string', product_id: 'string', category: 'string', include_sold_out: 'boolean' },
-    required_args: [],
     async handler({ args = {} } = {}) {
       try {
         const { products, categories } = await getCatalog();
@@ -300,11 +293,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'bulk_pricing',
-    description: 'Quantity (wholesale) price of one product: the POS price tier the quantity reaches and the line total before VAT and discounts.',
-    business_types: ['WHOLESALE', 'RETAIL'],
-    endpoints: ['GET /catalog'],
-    args: { query: 'string', product_id: 'string', quantity: 'number' },
-    required_args: ['quantity'],
     async handler({ args = {} } = {}) {
       try {
         const { products } = await getCatalog();
@@ -325,33 +313,7 @@ export const DEFAULT_TOOLS = [
     },
   },
   {
-    name: 'laundry_price_list',
-    description: 'The laundry price list from the POS: each service (wash, dry, fold, iron, dry clean) per cloth type, normal and express rates.',
-    business_types: ['LAUNDRY'],
-    endpoints: ['GET /laundry/price-list'],
-    args: { service: 'string', item: 'string' },
-    required_args: [],
-    async handler({ args = {} } = {}) {
-      try {
-        const rows = ((await posGet('/laundry/price-list')) || [])
-          .filter((r) => !args.service || r.service === String(args.service).toUpperCase().replace(/\s+/g, '_'))
-          .filter((r) => !args.item || r.item.toLowerCase().includes(String(args.item).toLowerCase()))
-          .map((r) => ({ service: r.service, item: r.item, normal_php: pesos(r.normalCents), express_php: pesos(r.expressCents), normal_display: php(r.normalCents), product_id: r.productId }));
-        return {
-          ok: true,
-          message: rows.length ? rows.slice(0, 8).map((r) => `${r.item} ${r.service.toLowerCase().replace('_', ' ')}: ${r.normal_display}`).join('; ') : 'No matching price.',
-          data: { prices: rows.slice(0, 40), total: rows.length, currency: 'PHP' },
-        };
-      } catch (e) { return fail(e, 'Could not read the price list'); }
-    },
-  },
-  {
     name: 'inventory_levels',
-    description: 'Staff only. Stock on hand from the POS: tracked products (low-stock flags), supplies and containers, and batches close to expiry.',
-    endpoints: ['GET /inventory', 'GET /water/containers'],
-    admin_only: true,
-    args: { query: 'string', low_only: 'boolean' },
-    required_args: [],
     async handler({ args = {} } = {}) {
       try {
         const [inv, containers] = await Promise.all([
@@ -383,11 +345,6 @@ export const DEFAULT_TOOLS = [
   /* Customers */
   {
     name: 'customers_lists',
-    description: 'Staff only. List or search the store\'s customers in the POS by name, phone or address, with balances; set owing to list only those with a balance.',
-    endpoints: ['GET /customers'],
-    admin_only: true,
-    args: { query: 'string', owing: 'boolean', limit: 'number' },
-    required_args: [],
     async handler({ args = {} } = {}) {
       try {
         const q = String(args.query || '').trim().toLowerCase();
@@ -405,10 +362,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'customer_profile',
-    description: 'A customer\'s POS profile: name, phone, addresses, balance owed, credit limit, recent orders, and for refilling stores the containers held and recurring deliveries.',
-    endpoints: ['GET /customers', 'GET /customers/:id', 'GET /service-orders', 'GET /online-orders', 'GET /water/subscriptions'],
-    args: customerArgs,
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -427,10 +380,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'customer_account',
-    description: 'Factual account summary from the POS: balance owed, open orders and last order; for refilling stores also containers held, deposits and recurring deliveries.',
-    endpoints: ['GET /customers', 'GET /service-orders', 'GET /online-orders', 'GET /water/subscriptions'],
-    args: customerArgs,
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -464,10 +413,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'customer_statement',
-    description: 'The customer\'s account statement from the POS: recent charges, payments and returns, and what they owe.',
-    endpoints: ['GET /customers', 'GET /customers/:id/statement'],
-    args: { ...customerArgs, limit: 'number' },
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -488,11 +433,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'customer_create',
-    description: 'Add a new store customer in the POS (name, phone, optional one-line address).',
-    mutating: true,
-    endpoints: ['GET /customers', 'POST /customers'],
-    args: { name: 'string', phone: 'phone', contact_number: 'phone', address: 'string', note: 'string' },
-    required_args: ['name', 'phone'],
     async handler({ args = {}, session } = {}) {
       const name = String(args.name || '').trim();
       const phone = args.phone || args.contact_number || session?.contact_number;
@@ -511,11 +451,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'payment_record',
-    description: 'Record a payment the customer made on their account (cash, GCash, Maya, QR Ph, card) in the POS.',
-    mutating: true,
-    endpoints: ['GET /customers', 'POST /customers/:id/payments'],
-    args: { contact_number: 'phone', amount: 'number', method: 'string', reference: 'string' },
-    required_args: ['amount'],
     async handler(ctx = {}) {
       const { args = {} } = ctx;
       const amountCents = toCents(args.amount);
@@ -538,18 +473,10 @@ export const DEFAULT_TOOLS = [
   /* Orders */
   {
     name: 'order_history',
-    description: 'The customer\'s recent orders from the POS (jobs, online orders and delivery sales) with a status summary. Use for "what are my orders", "may pending ba ako". status: open, completed, cancelled, out_for_delivery or all.',
-    endpoints: ['GET /customers', 'GET /service-orders', 'GET /online-orders', 'GET /sales'],
-    args: { ...customerArgs, status: 'string', limit: 'number' },
-    required_args: [],
     async handler(ctx) { try { return await listOrders(ctx); } catch (e) { return fail(e, 'Could not list the orders'); } },
   },
   {
     name: 'order_status',
-    description: 'Status of one order from the POS, by its reference or receipt number (e.g. RF-20261205-0003), or the customer\'s latest open order.',
-    endpoints: ['GET /service-orders', 'GET /online-orders', 'GET /sales'],
-    args: { order_id: 'string', contact_number: 'phone' },
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const { c, job } = await findOrder(ctx);
@@ -561,11 +488,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'order_quote',
-    description: 'Price an order before placing it: the POS computes the total for a quantity of one catalog item (no order is created).',
-    business_types: ITEM_ORDERS,
-    endpoints: ['GET /catalog', 'POST /sales (quote, nothing is written)'],
-    args: { quantity: 'number', item: 'string', product_id: 'string', order_type: 'string' },
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const q = await quoteOrder(ctx);
@@ -584,16 +506,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'order_create',
-    description: 'Place a delivery order in the POS for the customer, cash on delivery; the POS sets the price. A refilling store\'s order becomes a refill job; other stores\' a delivery sale.',
-    business_types: ITEM_ORDERS,
-    mutating: true,
-    preview: 'order_quote',
-    endpoints: ['GET /catalog', 'GET /customers', 'GET /water/containers', 'POST /sales'],
-    args: {
-      contact_number: 'phone', quantity: 'number', item: 'string', product_id: 'string', order_type: 'string',
-      address: 'string', schedule: 'string', notes: 'string', name: 'string',
-    },
-    required_args: ['quantity'],
     async handler(ctx = {}) {
       const { args = {}, session } = ctx;
       try {
@@ -654,10 +566,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'order_cancel_check',
-    description: 'Which of the customer\'s orders a cancel would act on, and whether the POS still allows it (a queued job or an online order the store has not accepted).',
-    endpoints: ['GET /service-orders', 'GET /online-orders', 'GET /sales'],
-    args: { order_id: 'string', contact_number: 'phone' },
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const { c, job } = await findOrder(ctx);
@@ -672,12 +580,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'order_cancel',
-    description: 'Cancel the customer\'s order in the POS while it is still queued, or an online order the store has not accepted yet.',
-    mutating: true,
-    preview: 'order_cancel_check',
-    endpoints: ['PATCH /service-orders/:id/status', 'PATCH /online-orders/:id/status'],
-    args: { order_id: 'string', contact_number: 'phone' },
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const { c, job } = await findOrder(ctx);
@@ -698,11 +600,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'next_delivery',
-    description: 'The customer\'s next delivery or pickup: an open delivery job from the POS, else the next run of their recurring delivery.',
-    business_types: [...REFILLING, 'LAUNDRY'],
-    endpoints: ['GET /customers', 'GET /service-orders', 'GET /online-orders', 'GET /water/subscriptions'],
-    args: customerArgs,
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -725,11 +622,6 @@ export const DEFAULT_TOOLS = [
   /* Refilling (water, LPG) */
   {
     name: 'recurring_deliveries',
-    description: 'The customer\'s recurring refill deliveries from the POS: product, quantity, every how many days or which weekdays, delivery window and the next run.',
-    business_types: REFILLING,
-    endpoints: ['GET /customers', 'GET /water/subscriptions'],
-    args: customerArgs,
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -748,11 +640,6 @@ export const DEFAULT_TOOLS = [
   },
   {
     name: 'container_balance',
-    description: 'How many of the store\'s containers (gallons, tanks) the customer holds now, and the deposits paid on them.',
-    business_types: REFILLING,
-    endpoints: ['GET /customers'],
-    args: customerArgs,
-    required_args: [],
     async handler(ctx = {}) {
       try {
         const c = await resolveToolCustomer(ctx);
@@ -774,12 +661,6 @@ export const DEFAULT_TOOLS = [
   /* Laundry */
   {
     name: 'laundry_pickup_schedule',
-    description: 'Book a laundry pickup at the customer\'s address in the POS: the day, an optional time window, the services and express.',
-    business_types: ['LAUNDRY'],
-    mutating: true,
-    endpoints: ['GET /customers', 'POST /service-orders/pickups'],
-    args: { contact_number: 'phone', name: 'string', address: 'string', schedule: 'string', window: 'string', services: 'string', express: 'boolean', notes: 'string' },
-    required_args: ['schedule'],
     async handler(ctx = {}) {
       const { args = {} } = ctx;
       const scheduledFor = parseSchedule(args.schedule);
@@ -814,68 +695,30 @@ export const DEFAULT_TOOLS = [
   },
 
   /* Staff and reports (staff only) */
-  {
-    name: 'staff_lists',
-    description: 'Staff only. The store\'s staff from the POS: name, role, whether active, and who is on shift now.',
-    endpoints: ['GET /users'],
-    admin_only: true,
-    args: { on_duty: 'boolean', role: 'string' },
-    required_args: [],
-    async handler({ args = {} } = {}) {
-      try {
-        let staff = ((await posGet('/users')) || []).filter((u) => !u.deletedAt).map((u) => ({
-          staff_id: u.id, name: u.name, role: u.roleTitle || u.role, active: !!u.active,
-          on_duty: u.shiftStatus === 'CLOCKED_IN',
-          clocked_in_at: u.clockedInAt || null,
-        }));
-        if (truthy(args.on_duty)) staff = staff.filter((s) => s.on_duty);
-        if (args.role) staff = staff.filter((s) => String(s.role).toLowerCase().includes(String(args.role).toLowerCase()));
-        return {
-          ok: true,
-          message: staff.length ? staff.slice(0, 10).map((s) => `${s.name} (${String(s.role).toLowerCase()}${s.on_duty ? ', on duty' : ''})`).join('; ') : 'No matching staff.',
-          data: { total: staff.length, staff: staff.slice(0, 50) },
-        };
-      } catch (e) { return fail(e, 'Could not list the staff'); }
-    },
-  },
-  {
-    name: 'sales_summary',
-    description: 'Staff only. Sales summary from the POS for a date range (default today): sales, transactions, average basket, top products, payments by method.',
-    endpoints: ['GET /dashboard/summary'],
-    admin_only: true,
-    args: { from: 'string', to: 'string' },
-    required_args: [],
-    async handler({ args = {} } = {}) {
-      try {
-        const from = manilaIso(args.from), to = manilaIso(args.to || args.from, true);
-        const qs = [from && `from=${encodeURIComponent(from)}`, to && `to=${encodeURIComponent(to)}`].filter(Boolean).join('&');
-        const d = await posGet(`/dashboard/summary${qs ? `?${qs}` : ''}`);
-        const k = d?.kpis || {};
-        return {
-          ok: true,
-          message: `Sales ${php(k.salesCents)} from ${k.transactions || 0} transaction(s); average ${php(k.avgBasketCents)}.`,
-          data: {
-            range: d?.range || null,
-            sales_php: pesos(k.salesCents), transactions: k.transactions || 0, avg_basket_php: pesos(k.avgBasketCents),
-            items_sold: k.itemsSold || 0, refunds_php: pesos(k.refundsCents), gross_profit_php: pesos(k.grossProfitCents),
-            pending_online_orders: k.pendingOnlineOrders || 0, low_stock: k.lowStockCount || 0,
-            top_products: (d?.topProducts || []).slice(0, 5).map((p) => ({ name: p.name, qty: p.qty, sales_php: pesos(p.salesCents) })),
-            payments: (d?.payments || []).map((p) => ({ method: p.method, amount_php: pesos(p.amountCents ?? p.salesCents) })),
-          },
-        };
-      } catch (e) { return fail(e, 'Could not read the sales summary'); }
-    },
-  },
 ];
 
-/** The default tools a store of this POS business type gets (all of them for an unknown type). */
+/** Every default tool definition, as shipped (tools/defaults/*.json). */
+export const DEFAULT_DEFINITIONS = Object.freeze(readdirSync(DEFINITIONS_DIR).filter((f) => f.endsWith('.json')).sort()
+  .map((f) => normalizeDefinition(JSON.parse(readFileSync(path.join(DEFINITIONS_DIR, f), 'utf8')), { origin: 'default' })));
+
+/** The default tools a store of this POS business type gets (all of them for an unknown type), as registry specs. */
 export function defaultToolsFor(businessType) {
   const type = businessType ? String(businessType).toUpperCase() : null;
-  return DEFAULT_TOOLS.filter((t) => !t.business_types || !type || t.business_types.includes(type));
+  return DEFAULT_DEFINITIONS.filter((d) => !d.business_types || !type || d.business_types.includes(type))
+    .map((d) => toolSpec(d, { source: 'default' }));
 }
+
+/** The shipped definition of a default tool, or null. */
+export const shippedDefinition = (name) => DEFAULT_DEFINITIONS.find((d) => d.name === name) || null;
 
 // Registered even without a POS connection, so intents and the Studio always see them; a call
 // then answers that the POS is not configured (PosError POS_NOT_CONFIGURED) instead of data.
 export default ({ register }) => {
-  for (const tool of DEFAULT_TOOLS) register({ mutating: false, ...tool, source: 'default' });
+  for (const { name, handler } of TRANSFORM_HANDLERS) registerTransform(name, handler);
+  for (const def of DEFAULT_DEFINITIONS) {
+    if (def.config.transform && !TRANSFORM_HANDLERS.some((t) => t.name === def.config.transform)) {
+      throw new Error(`default tool ${def.name} names transform ${def.config.transform}, which does not exist`);
+    }
+    register(toolSpec(def, { source: 'default' }));
+  }
 };

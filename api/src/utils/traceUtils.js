@@ -1,3 +1,5 @@
+import { hasValue } from '../session/slots.js';
+export { hasValue } from '../session/slots.js';
 // src/utils/traceUtils.js
 'use strict';
 
@@ -40,10 +42,6 @@ export function normalizeToolData(data) {
   return out;
 }
 
-export function hasValue(v) {
-  return v !== null && v !== undefined &&
-    (typeof v !== 'string' || v.trim().length > 0);
-}
 
 export function normalizeOverrides(overrides = {}) {
   return {

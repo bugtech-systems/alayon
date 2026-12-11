@@ -6,6 +6,8 @@ import { log } from '../logger.js';
 import { guardedCall, GuardError } from '../tools/guard.js';
 import { ADMIN_ROLES } from '../auth/middleware.js';
 import { businessTypeForTenant } from '../pos/client.js';
+import { definitionFile, ToolDefinitionError } from '../tools/definition.js';
+import { saveTool, resetDefault, exportTools, importTools } from '../tools/catalog.js';
 
 export const toolsRouter = Router();
 
@@ -25,6 +27,10 @@ toolsRouter.get('/tools', (_req, res) => {
       business_types: t.business_types,
       endpoints: t.endpoints,
       preview: t.preview,
+      kind: t.kind,
+      audience: t.audience,
+      cache_ttl_s: t.cache_ttl_s,
+      saves: t.saves,
     }));
 
     res.json({ ok: true, count: tools.length, business_type: businessTypeForTenant(), tools });
@@ -48,12 +54,19 @@ toolsRouter.get('/tools/registry', (_req, res) => {
  * PUT    /tools/defaults/:name    { enabled?, description?, guidance? } (owner or manager)
  * DELETE /tools/defaults/:name    back to the shipped tool (owner or manager)
  */
-const defaultView = ({ spec, enabled, description, guidance, updated_at, updated_by }) => ({
+const defaultView = ({ spec, shipped = spec, edited = false, enabled, description, guidance, updated_at, updated_by }) => ({
   name: spec.name,
   enabled,
   description: description || spec.description || '',
-  shipped_description: spec.description || '',
-  customized: Boolean(description || guidance),
+  shipped_description: shipped.description || '',
+  customized: Boolean(description || guidance || edited),
+  // The Store changed the tool itself (its calls, inputs or saves): its copy runs instead of the shipped one.
+  edited,
+  definition: spec.definition ? definitionFile(spec.definition) : null,
+  shipped_definition: shipped.definition ? definitionFile(shipped.definition) : null,
+  audience: spec.audience || 'everyone',
+  cache_ttl_s: spec.cache_ttl_s || 0,
+  saves: spec.saves || {},
   guidance,
   mutating: !!spec.mutating,
   args: spec.args || null,
@@ -85,7 +98,7 @@ toolsRouter.put('/tools/defaults/:name', async (req, res, next) => {
     let description; let guidance;
     try { description = text(body.description, 600); guidance = text(body.guidance, 1000); } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
     // The shipped wording saved back is no customization.
-    if (description && description === current.spec.description) description = null;
+    if (description && description === current.shipped.description) description = null;
     const saved = {
       enabled: body.enabled ?? current.enabled,
       description: description === undefined ? current.description : description,
@@ -102,7 +115,7 @@ toolsRouter.put('/tools/defaults/:name', async (req, res, next) => {
         [current.spec.name, saved.enabled, saved.description, saved.guidance, by, nowMs()]);
     }
     log.info('[tools/defaults]', current.spec.name, saved.enabled ? 'on' : 'removed', by);
-    res.json({ ok: true, tool: defaultView({ spec: current.spec, ...saved, updated_at: nowMs(), updated_by: by }) });
+    res.json({ ok: true, tool: defaultView({ spec: current.spec, shipped: current.shipped, edited: current.edited, ...saved, updated_at: nowMs(), updated_by: by }) });
   } catch (e) { next(e); }
 });
 
@@ -111,8 +124,53 @@ toolsRouter.delete('/tools/defaults/:name', async (req, res, next) => {
     if (!ADMIN_ROLES.includes(req.user?.role)) return res.status(403).json({ ok: false, error: 'an owner or manager edits tools' });
     const current = defaultToolsForStore().find((t) => t.spec.name === req.params.name);
     if (!current) return res.status(404).json({ ok: false, error: 'not a default tool of this store' });
-    await q(`DELETE FROM ai_tool_settings WHERE tool_name = $1`, [current.spec.name]);
-    res.json({ ok: true, tool: defaultView({ spec: current.spec, enabled: true, description: null, guidance: null, updated_at: null, updated_by: null }) });
+    // Reset: the Store's copy of the tool and its settings go; the shipped tool is back.
+    await resetDefault(current.shipped.name);
+    res.json({ ok: true, tool: defaultView({ spec: current.shipped, shipped: current.shipped, enabled: true, description: null, guidance: null, updated_at: null, updated_by: null }) });
+  } catch (e) { next(e); }
+});
+
+/* ── PUT /tools/defaults/:name/definition ────────────────────
+ * The Store's own copy of a default tool (the same format as any tool): its steps, inputs,
+ * saves, cache. It runs instead of the shipped tool until DELETE /tools/defaults/:name resets it.
+ */
+toolsRouter.put('/tools/defaults/:name/definition', async (req, res, next) => {
+  try {
+    if (!ADMIN_ROLES.includes(req.user?.role)) return res.status(403).json({ ok: false, error: 'an owner or manager edits tools' });
+    const current = defaultToolsForStore().find((t) => t.shipped.name === req.params.name);
+    if (!current) return res.status(404).json({ ok: false, error: 'not a default tool of this store' });
+    const raw = { ...(req.body?.definition || req.body || {}), name: current.shipped.name };
+    try {
+      const saved = await saveTool(raw, { by: req.user?.username || req.user?.sub || null });
+      log.info('[tools/defaults] edited', saved.name);
+      res.json({ ok: true, tool: saved });
+    } catch (e) {
+      if (e instanceof ToolDefinitionError) return res.status(400).json({ ok: false, error: e.message });
+      throw e;
+    }
+  } catch (e) { next(e); }
+});
+
+/* ── Tool files ──────────────────────────────────────────────
+ * GET  /tools/export?names=a,b       a bundle of definitions (alayon.tools/1), never a secret
+ * POST /tools/import?dry_run=1       { bundle } or the file itself: what would happen to each tool;
+ *                                    without dry_run (owner or manager) it saves them
+ */
+toolsRouter.get('/tools/export', async (req, res, next) => {
+  try {
+    const names = String(req.query.names || '').split(',').map((n) => n.trim()).filter(Boolean);
+    const bundle = await exportTools(names);
+    res.setHeader('content-disposition', `attachment; filename="alayon-tools-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.json(bundle);
+  } catch (e) { next(e); }
+});
+
+toolsRouter.post('/tools/import', async (req, res, next) => {
+  try {
+    const dryRun = !['0', 'false'].includes(String(req.query.dry_run ?? '1'));
+    if (!dryRun && !ADMIN_ROLES.includes(req.user?.role)) return res.status(403).json({ ok: false, error: 'an owner or manager imports tools' });
+    const out = await importTools(req.body?.bundle || req.body, { dryRun, by: req.user?.username || req.user?.sub || null });
+    res.status(out.ok ? 200 : 400).json(out);
   } catch (e) { next(e); }
 });
 

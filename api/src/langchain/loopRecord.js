@@ -22,6 +22,15 @@ const EN_WORDS = new Set(('the a an is are was were i you we they it this that y
   + 'cancel cancelled confirm balance container containers price total gallon gallons').split(/\s+/));
 
 /** 'tl' | 'en' | 'taglish' | 'unknown' from a rough word count. */
+/**
+ * The one label for how a Turn ran: Strict Answer mode wins, else the Learning mode
+ * (off → open, guided → guided, free → training). Context and the loop record both use it.
+ */
+export function turnModeLabel(overrides = {}) {
+  if (overrides.strict_grounding === true) return 'strict';
+  return { guided: 'guided', free: 'training' }[overrides.train_mode] || 'open';
+}
+
 export function detectLanguage(text) {
   const words = String(text || '').toLowerCase().match(/[a-zñ'-]+/g) || [];
   if (!words.length) return 'unknown';
@@ -90,8 +99,7 @@ export function buildLoopRecord({
   return {
     v: LOOP_RECORD_VERSION,
     channel: channel || null,
-    mode: trace.overrides?.strict_grounding === true ? 'strict'
-      : ({ off: 'open', free: 'training', guided: 'guided' }[trace.overrides?.train_mode] ?? null),
+    mode: trace.policy?.label ?? (trace.overrides ? turnModeLabel(trace.overrides) : null),
     timings: {
       total: num(timings.total),
       customer: num(timings.customer),

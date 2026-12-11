@@ -1,0 +1,49 @@
+{
+  "format": "alayon.tool/1",
+  "name": "customer_create",
+  "description": "Add a new store customer in the POS (name, phone, optional one-line address).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "phone": {
+        "type": "string",
+        "format": "phone"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "address": {
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "phone"
+    ]
+  },
+  "effect": "write",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {
+    "customer_id": "customer_id"
+  },
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "customer_create",
+    "endpoints": [
+      "GET /customers",
+      "POST /customers"
+    ]
+  }
+}

@@ -172,9 +172,13 @@ test('non-admins keep only the AI-mode overrides, clamped', async () => {
     routePolicy(req, { status: () => ({ json: () => {} }) }, () => {});
     assert.deepEqual(req.body.overrides, { train_mode: 'free', temperature: 1, max_iterations: 8 });
   }
-  const guided = { user: { role: 'cashier' }, path: '/playground/turn', method: 'POST', body: { overrides: { train_mode: 'guided' } } };
+  // Guided and Strict are AI modes too, so staff keep them; an unknown mode is dropped.
+  const guided = { user: { role: 'cashier' }, path: '/playground/turn', method: 'POST', body: { overrides: { train_mode: 'guided', strict_grounding: true } } };
   routePolicy(guided, { status: () => ({ json: () => {} }) }, () => {});
-  assert.equal('overrides' in guided.body, false);
+  assert.deepEqual(guided.body.overrides, { train_mode: 'guided', strict_grounding: true });
+  const unknown = { user: { role: 'cashier' }, path: '/playground/turn', method: 'POST', body: { overrides: { train_mode: 'wild' } } };
+  routePolicy(unknown, { status: () => ({ json: () => {} }) }, () => {});
+  assert.equal('overrides' in unknown.body, false);
 });
 
 test('admins keep every override', async () => {

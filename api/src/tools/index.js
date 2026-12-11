@@ -31,9 +31,16 @@ export const withToolSettings = (rows, fn) =>
   storeSettings.run(new Map((rows || []).map((row) => [row.tool_name, row])), fn);
 const settingOf = (name) => storeSettings.getStore()?.get(name) || null;
 
-/** A default tool as the open store set it, or undefined when the store removed it. */
+/* Who the Turn serves (tools/definition.js audience): on a customer Channel the staff-only tools
+ * (customer lists, stock, staff, sales) are not offered. Set by runTurn from the Turn policy;
+ * outside a Turn (Studio, REST, MCP) a signed-in person is staff. */
+const toolAudience = new AsyncLocalStorage();
+export const withToolAudience = (audience, fn) => toolAudience.run(audience === 'customer' ? 'customer' : 'staff', fn);
+const reaches = (spec) => !spec || spec.audience !== 'staff' || toolAudience.getStore() !== 'customer';
+
+/** A tool as the open store set it (any tool: default or its own), or undefined when the store removed it. */
 function asStoreSet(spec) {
-  if (!spec || spec.source !== 'default') return spec;
+  if (!spec) return spec;
   const setting = settingOf(spec.name);
   if (!setting) return spec;
   if (setting.enabled === false) return undefined;
@@ -41,17 +48,22 @@ function asStoreSet(spec) {
   return Object.freeze({ ...spec, description: setting.description || spec.description, guidance: setting.guidance || null });
 }
 
+/* A store's own copy of a default tool (source default_edited, kept in ai_custom_tools) takes the
+ * shipped one's place; its other tools join the shipped ones. */
+const resolved = (name) => {
+  const scoped = scopedTools.getStore()?.get(name);
+  const shipped = REGISTRY.get(name);
+  if (scoped?.source === 'default_edited' && shipped) return servesStore(scoped) ? scoped : undefined;
+  if (shipped) return servesStore(shipped) ? shipped : undefined;
+  return scoped;
+};
 const lookup = (name) => {
-  const spec = REGISTRY.get(name);
-  if (spec) return servesStore(spec) ? asStoreSet(spec) : undefined;
-  return scopedTools.getStore()?.get(name);
+  const spec = asStoreSet(resolved(name));
+  return reaches(spec) ? spec : undefined;
 };
 const available = () => {
-  const type = businessTypeForTenant();
-  return [
-    ...[...REGISTRY.values()].filter((spec) => servesStore(spec, type)).map(asStoreSet).filter(Boolean),
-    ...(scopedTools.getStore()?.values() ?? []),
-  ];
+  const names = new Set([...REGISTRY.keys(), ...(scopedTools.getStore()?.keys() ?? [])]);
+  return [...names].map(lookup).filter(Boolean);
 };
 
 /**
@@ -62,10 +74,14 @@ export function defaultToolsForStore() {
   const type = businessTypeForTenant();
   return [...REGISTRY.values()]
     .filter((spec) => spec.source === 'default' && servesStore(spec, type))
-    .map((spec) => {
-      const setting = settingOf(spec.name);
+    .map((shipped) => {
+      const setting = settingOf(shipped.name);
+      const edited = scopedTools.getStore()?.get(shipped.name);
+      const spec = edited?.source === 'default_edited' ? edited : shipped;
       return {
         spec,
+        shipped,
+        edited: spec !== shipped,
         enabled: setting?.enabled !== false,
         description: setting?.description || null,
         guidance: setting?.guidance || null,
@@ -76,7 +92,9 @@ export function defaultToolsForStore() {
 }
 
 /** True when the open store switched this default tool off. */
-export const isRemovedForStore = (name) => REGISTRY.get(name)?.source === 'default' && settingOf(name)?.enabled === false;
+export const isRemovedForStore = (name) => settingOf(name)?.enabled === false && Boolean(REGISTRY.get(name) || scopedTools.getStore()?.get(name));
+/** True when the tool exists but is for staff and this Turn serves a customer. */
+export const isStaffOnlyHere = (name) => { const s = asStoreSet(resolved(name)); return Boolean(s) && !reaches(s); };
 
 export function register(spec) {
   if (!spec?.name || typeof spec.handler !== 'function') {
@@ -126,6 +144,12 @@ export function listToolSpecs() {
     business_types: t.business_types || null,
     endpoints: t.endpoints || [],
     guidance: t.guidance || null,
+    inputs: t.inputs || null,
+    audience: t.audience || 'everyone',
+    cache_ttl_s: t.cache_ttl_s || 0,
+    saves: t.saves || null,
+    kind: t.kind || null,
+    definition: t.definition || null,
     handler: t.handler
   }));
 }
@@ -205,6 +229,7 @@ export async function runTool(name, argsOrCtx, extra = {}) {
   const tool = lookup(name);
   if (!tool) {
     if (isRemovedForStore(name)) return { ok: false, message: `${name} is switched off for this store.`, data: null, error: 'tool_removed' };
+    if (isStaffOnlyHere(name)) return { ok: false, message: `${name} is for staff only.`, data: null, error: 'tool_staff_only' };
     return { ok: false, message: `Unknown tool: ${name}`, data: null };
   }
 
@@ -324,9 +349,11 @@ function normalizeSpec(raw) {
     ? raw.required_args
     : (raw.mutating ? (argsSpec ? Object.keys(argsSpec) : slots || []) : []);
 
-  // Synthesize a JSON-schema-ish `parameters` for the prompt.
+  // A definition's inputs are already JSON Schema; older specs get one built from their args.
   const parameters = { type: 'object', properties: {}, required: requires };
-  if (argsSpec) {
+  if (raw.inputs?.properties) {
+    for (const [key, p] of Object.entries(raw.inputs.properties)) parameters.properties[key] = { ...p };
+  } else if (argsSpec) {
     for (const [key, type] of Object.entries(argsSpec)) {
       parameters.properties[key] = jsonSchemaType(type);
     }
@@ -346,6 +373,14 @@ function normalizeSpec(raw) {
     preview: raw.preview || null,
     // The store's own note on when to use the tool and how to describe its results.
     guidance: raw.guidance || null,
+    // Outputs kept as slots, and how long a read result is reused (session/slots.js).
+    saves: raw.saves && Object.keys(raw.saves).length ? raw.saves : null,
+    cache_ttl_s: Number(raw.cache_ttl_s) || 0,
+    audience: raw.audience || 'everyone',
+    business_types: raw.business_types || null,
+    kind: raw.kind || null,
+    source: raw.source || null,
+    definition: raw.definition || null,
     handler: raw.handler,
   });
 }

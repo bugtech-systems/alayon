@@ -27,7 +27,7 @@ function cosine(a, b) {
 export async function clusterProposals({ embed = null, minSize = 3, minSessions = 2, cosineMin = 0.82, jaccardMin = 0.5 } = {}) {
   const rows = await q(
     `SELECT id, utterance, session_id, contact_hash, cluster_id FROM ai_intent_proposals
-      WHERE status IN ('pending','ready') ORDER BY created_at ASC LIMIT 2000`);
+      WHERE pick IS NULL AND status IN ('pending','ready') ORDER BY created_at ASC LIMIT 2000`);
   if (!rows.length) return { proposals: 0, clusters: 0, ready: 0, method: 'none' };
 
   let vectors = null; let method = 'overlap';

@@ -8,12 +8,12 @@ import { config } from '../../config.js';
 import { updateSession, pushReply } from '../session.js';
 import { isDuplicate } from '../repeatGuard.js';
 import { getTool } from '../../tools/index.js';
-import { hydrateContactSlots } from '../sessionSlots.js';
+import { openLedger, storedLedger } from '../../session/slots.js';
 import { DEFAULT_INTENT, DEFAULT_SCOPE, resolvePredictedNextIntent, summarizeSession, asObject, insertMessage } from './support.js';
 
 export async function persistAndReturn({
   traceId, session, inbound, timings, t0, trace,
-  intentName, scope, reply, stage, awaiting, confidence, slots,
+  intentName, scope, reply, stage, awaiting, confidence, slots, ledger = null,
   pendingAction, toolRuns, analysis, customerSnapshot, intentTable,
   customerId, isTerminal, returnTrace, turnBefore, ragResult, classification, composed,
   allowedIntentNames, contextAccum = null,
@@ -68,7 +68,12 @@ export async function persistAndReturn({
 
   trace.duplicate_detected = isDuplicate(session.recent_replies, finalReply);
   const recent = pushReply(session.recent_replies, finalReply, config.guardrails?.maxRepeatLookback || 6);
-  const finalSlots = hydrateContactSlots(slots || session.slots || {}, session, session.contact_number, null);
+  // The ledger is saved with the session: values in slots, where each came from and the tool
+  // results kept in flow_state (session/slots.js).
+  const turnLedger = (ledger || openLedger({ ...storedLedger(session), slots: slots || session.slots || {} }, { session }))
+    .hydrate({ contactNumber: session.contact_number });
+  const finalSlots = turnLedger.view();
+  const ledgerState = turnLedger.toState();
 
   const flowState = { ...(session.flow_state || {}) };
   if (toolRuns?.length) {
@@ -80,6 +85,8 @@ export async function persistAndReturn({
       fields: lastRun.result?.data || lastRun.data || {}, chain_depth: toolRuns.length,
     };
   }
+  flowState.slot_sources = ledgerState.slot_sources;
+  flowState.tool_results = ledgerState.tool_results;
   flowState.agent_mode = 'langchain';
   if (customerSnapshot) flowState.customer_snapshot = customerSnapshot;
   flowState.last_intent_prediction = { ...prediction, at: Date.now() };

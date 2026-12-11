@@ -4,39 +4,7 @@ import { q, one, nowMs } from '../db.js';
 import { sanitizePhoneNumber } from '../utils/helpers.js';
 import { upsertTraining } from '../langchain/retrieve.js';
 import { runTurn } from '../langchain/turn.js';
-import { getSettings, getSmsSettings } from '../ai/repos.js';
-import { id } from '../utils/ids.js';
-import { resolveCustomer } from '../langchain/customerState.js';
-
-/* ─────────────────────────────────────────────────────────────
- * SMS persistence helpers
- * ───────────────────────────────────────────────────────────── */
-
-
-async function persistOutboundSms({ conversationId, customerId, phone, text }) {
-  if (!conversationId) return null;
-  const t = nowMs();
-  try {
-    const messageId = id('sms');
-    // await q(
-    //   `INSERT INTO sms_messages
-    //      (id, conversation_id, customer_id, contact_number,
-    //       direction, message, status, sent_at, created_at, updated_at)
-    //    VALUES ($1,$2,$3,$4,'out',$5,'sent',$6,$6,$6)`,
-    //   [messageId, conversationId, customerId || null, sanitizePhoneNumber(phone), text, t],
-    // );
-    await q(
-      `UPDATE sms_conversations
-          SET last_message = $1, last_message_time = $2, updated_at = $2
-        WHERE id = $3`,
-      [text, t, conversationId],
-    );
-    return messageId;
-  } catch (e) {
-    log.error?.('persistOutboundSms failed', e);
-    return null;
-  }
-}
+import { handleInboundSms } from './agent.js';
 
 export const chatRouter = Router();
 
@@ -76,167 +44,7 @@ chatRouter.post('/chat', async (req, res) => {
 
 
 
-chatRouter.post('/sms/inbound', async (req, res) => {
-  try {
-    const {
-      from,
-      text,
-      customer_id,
-      session_id,
-      scope,
-      options,
-      overrides,
-      messageId: inboundMessageId,
-    } = req.body || {};
-    // The GSM worker persists the inbound row and sends its id; nothing else assigns one here.
-    const messageId = inboundMessageId || null;
-
-    /* ── 0. Validate ─────────────────────────────────────── */
-    const phone = sanitizePhoneNumber(from);
-    if (!phone) {
-      return res.status(400).json({ ok: false, error: 'from is required' });
-    }
-    if (!text || !String(text).trim()) {
-      return res.status(400).json({ ok: false, error: 'text is required' });
-    }
-    const message = String(text).trim();
-
-    // /* ── 1. Persist inbound first (never lose a message) ─── */
-    // const { conversationId, messageId } = await persistInboundSms({
-    //   phone,
-    //   text: message,
-    //   customerId: customer_id || null,
-    // });
-
-    /* ── 2. Load settings (AI on/off, auto-reply, mode) ─── */
-    const settings = await getSettings();
-    const smsSettings = await getSmsSettings();
-    const trainingMode = settings?.training_mode === true;
-    let {customer} = await resolveCustomer({contactNumber: phone});
-
-    const baseResponse = {
-      session_id: session_id || null,
-      training_mode: trainingMode,
-      settings: {
-        ai_enabled: settings.enabled,
-        sms_auto_reply_enabled: smsSettings.auto_reply_enabled,
-        has_auto_reply_message: !!smsSettings.auto_reply_message,
-      },
-    };
-
-
-    /* ── 3. Gate 1: AI disabled ──────────────────────────── */
-    if (!settings.enabled) {
-      const autoReply = smsSettings.auto_reply_message;
-
-      if (autoReply) {
-        const outboundId = await persistOutboundSms({
-          customerId: customer?.id || null,
-          phone,
-          text: autoReply,
-        });
-        log.info?.(`sms/inbound from=${phone} replied reason=ai_disabled`);
-        return res.json({
-          ok: true,
-          replied: true,
-          reason: 'ai_disabled',
-          response_text: autoReply,
-          message_id: outboundId,
-          ...baseResponse,
-        });
-      }
-
-      log.info?.(`sms/inbound from=${phone} skipped reason=ai_disabled_no_auto_reply`);
-      return res.json({
-        ok: true,
-        replied: false,
-        reason: 'ai_disabled_no_auto_reply',
-        response_text: null,
-        message_id: messageId,
-        ...baseResponse,
-      });
-    }
-
-    /* ── 4. Gate 2a: SMS auto-reply disabled ─────────────── */
-    if (!smsSettings.auto_reply_enabled) {
-      log.info?.(`sms/inbound from=${phone} skipped reason=sms_auto_reply_disabled`);
-      return res.json({
-        ok: true,
-        replied: false,
-        reason: 'sms_auto_reply_disabled',
-        response_text: null,
-        message_id: messageId,
-        ...baseResponse,
-      });
-    }
-
-
-
-    /* ── 6. Run the turn (one engine; training_mode no longer picks it) ── */
-    const mergedOverrides = { ...(options || {}), ...(overrides || {}) };
-
-    let result;
-    try {
-      result = await runTurn({
-        channel: 'sms',
-        sessionId: session_id || null,
-        customerId: customer_id || customer?.id || null,
-        contactNumber: phone,
-        text: message,
-        requestedScope: scope || null,
-        overrides: mergedOverrides,
-        returnTrace: options?.return_trace !== false,
-      });
-    } catch (agentErr) {
-      log.error('sms/inbound turn failed', agentErr);
-      const reply =
-        settings.auto_reply_message || settings.defaultauto_reply_message;
-
-      const outboundId = await persistOutboundSms({
-        customerId: customer_id || null,
-        phone,
-        text: reply,
-      });
-      return res.json({
-        ok: true,
-        replied: true,
-        reason: 'agent_error',
-        response_text: reply,
-        error: agentErr?.message || String(agentErr),
-        message_id: outboundId,
-        ...baseResponse,
-      });
-    }
-
-    /* ── 7. Extract reply (unified shape) ────────────────── */
-    // runAgentChat historically returns { response | reply | message, scope, intent }
-    // runTurn historically returns { reply, scope, intent, session }
-    const replyText =
-      result?.response || result?.reply || result?.message || null;
-    /* ── 8. Persist outbound if we have a reply ──────────── */
-    if (replyText) {
-      await persistOutboundSms({
-        customerId: customer_id || customer?.id || null,
-        phone,
-        text: replyText,
-      });
-    }
-
-    /* ── 9. Respond ──────────────────────────────────────── */
-    return res.json({
-      ...result,
-      ok: !result?.error,
-      replied: !!replyText,
-      reason: result?.error ? 'agent_error' : result?.held_for_review ? 'held_for_review' : 'agent_reply',
-      response_text: replyText,
-      session_id: result?.session?.id || session_id || null,
-      ...baseResponse,
-    });
-  } catch (e) {
-    log.error('POST /api/agent/sms/inbound failed', e);
-    return res.status(500).json({ ok: false, error: e?.message || String(e) });
-  }
-});
+chatRouter.post('/sms/inbound', (req, res) => handleInboundSms(req, res, { worker: true }));
 
 chatRouter.post('/chat/regenerate', async (req, res) => {
   try {
@@ -293,7 +101,7 @@ chatRouter.post('/chat/regenerate', async (req, res) => {
       returnTrace: true,
     });
 
-    
+
 
 
     return res.json({ ...result });

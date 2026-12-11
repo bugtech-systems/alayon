@@ -2,7 +2,8 @@
 // One proposal in Review (docs/studio-v2-design.md §5, §7): the messages it came from, what a
 // Training turn or Propose drafted (new intent or an improvement to a close one, a typed
 // procedure, the answer template), then Customize → "Learned as" → Approve or Reject.
-// Approving runs the eval gate; the typed procedure is saved as a draft in Memory › Procedures.
+// Approving checks first: nothing goes live until the check passes, then the Intent, its phrasings
+// and its procedure go live together. A failed check changes nothing customers see.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageSquareQuote, Pencil, Sparkles } from 'lucide-react';
@@ -40,6 +41,7 @@ export const PROPOSAL_TONE: Record<string, 'yellow' | 'green' | 'red' | 'slate' 
   pending: 'slate', ready: 'yellow', evaluating: 'blue', approved: 'green', eval_failed: 'red', rejected: 'slate',
 };
 const pct = (v: number | null | undefined) => (v == null ? 'n/a' : `${Math.round(v * 100)}%`);
+const STATUS_LABEL: Record<string, string> = { evaluating: 'checking', eval_failed: 'failed the check' };
 
 function formFromDraft(d: IntentDraft): Partial<IntentFormState> {
   const s = (k: string) => (d[k] == null ? '' : String(d[k]));
@@ -102,7 +104,7 @@ function ProposalDetail({ detail, canDraft, canApprove, onDone }: { detail: Deta
     <div className="space-y-4">
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={PROPOSAL_TONE[p.status] ?? 'slate'}>{p.status.replace(/_/g, ' ')}</Badge>
+          <Badge tone={PROPOSAL_TONE[p.status] ?? 'slate'}>{STATUS_LABEL[p.status] ?? p.status.replace(/_/g, ' ')}</Badge>
           {p.confidence != null && <span className="text-xs text-muted">agent confidence {Number(p.confidence).toFixed(2)}</span>}
           <span className="text-xs text-muted ml-auto">{dateTime(p.created_at)}</span>
         </div>
@@ -111,7 +113,8 @@ function ProposalDetail({ detail, canDraft, canApprove, onDone }: { detail: Deta
         {p.suggested?.learned_as && <p className="text-xs text-muted mt-1"><span className="text-muted-2">Learned as:</span> {p.suggested.learned_as}</p>}
         {p.eval && (
           <p className={cn('text-xs mt-1', p.eval.passed ? 'text-success' : 'text-danger')}>
-            Eval gate {p.eval.passed ? 'passed' : 'failed'}: new intent {pct(p.eval.new_intent_accuracy)}, other intents {pct(p.eval.regression_accuracy)}
+            Check {p.eval.passed ? 'passed' : 'failed'}: new intent {pct(p.eval.new_intent_accuracy)}, other intents {pct(p.eval.regression_accuracy)}
+            {p.eval.passed ? '. It is live.' : '. Nothing went live.'}
           </p>
         )}
         {p.eval?.error && <p role="alert" className="text-xs text-danger mt-1">{p.eval.error}</p>}
@@ -155,7 +158,7 @@ function ProposalDetail({ detail, canDraft, canApprove, onDone }: { detail: Deta
       {!canApprove && isOpen && <p className="text-xs text-muted">Owners and managers approve or reject proposals.</p>}
       {formOpen && draft?.draft && (
         <DraftSheet proposalId={p.id} result={draft} training={training} canApprove={canApprove} onClose={() => setFormOpen(false)}
-          onApproved={(name) => onDone(`Approved ${name}. The eval gate is checking it; its procedure is a draft in Memory › Procedures.`)} />
+          onApproved={(name) => onDone(`Approved ${name}. It is being checked, and goes live with its procedure only if the check passes.`)} />
       )}
     </div>
   );
@@ -172,6 +175,11 @@ function TrainingSummary({ t }: { t: TrainingProposal }) {
         {t.evidence.message_ids.length > 0 && <span className="text-muted ml-auto">evidence: {t.evidence.message_ids.length} turn{t.evidence.message_ids.length === 1 ? '' : 's'}</span>}
       </div>
       {t.goal && <p><span className="text-muted">Goal: </span>{t.goal}</p>}
+      {t.flow.after && <p><span className="text-muted">Follows: </span><span className="font-mono">{t.flow.after}</span> (suggested as its next intent)</p>}
+      {t.draft_intent_id && <p className="text-muted">Saved as a draft intent: try it in Playground under Training. Customers never meet a draft.</p>}
+      {((t.evidence.rated?.good.length ?? 0) + (t.evidence.rated?.bad.length ?? 0)) > 0 && (
+        <p className="text-muted">Drafted from {t.evidence.rated!.good.length} good and {t.evidence.rated!.bad.length} bad rated replies to similar messages.</p>
+      )}
       {t.change && (
         <div className="space-y-1">
           {t.change.add_phrasings.length > 0 && <p><span className="text-success">+ phrasings: </span>{t.change.add_phrasings.map((x) => `“${x}”`).join(', ')}</p>}
@@ -252,7 +260,7 @@ function DraftSheet({ proposalId, result, training, canApprove, onClose, onAppro
 
   return (
     <Sheet open wide onClose={onClose} title={target ? `Improve ${target.name}` : 'Customize the proposal'}
-      description="Check every tab, the procedure and what the agent says it learned. Approving makes it live after the eval gate passes; a failed gate rolls it back.">
+      description="Check every tab, the procedure and what the agent says it learned. Approving checks it first: it goes live only if the check passes, and a failed check changes nothing customers see.">
       <div className="space-y-3 mb-3">
         {procedure && (
           <section className="rounded-lg border border-border p-3 text-xs space-y-2" aria-label="Procedure">

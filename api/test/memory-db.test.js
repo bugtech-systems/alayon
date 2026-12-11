@@ -79,10 +79,11 @@ const api = (p, { role = 'owner', tenant = T, method = 'GET', body } = {}) => fe
   body: body ? JSON.stringify(body) : undefined,
 });
 
-test('store custom tools execute configured API, MCP, and SQL operations through the intent sequence', { skip }, async () => {
+test('store custom tools execute configured API, MCP, and SQL operations as procedure steps', { skip }, async () => {
   const { withCustomTools } = await import('../src/tools/custom.js');
   const { register, unregister } = await import('../src/tools/index.js');
-  const { runIntentToolSequence } = await import('../src/langchain/intentConfig.js');
+  const { runProcedure } = await import('../src/langchain/procedureRun.js');
+  const { getTool, runTool } = await import('../src/tools/index.js');
   register({
     name: 'test.connector_echo', description: 'Echo a sample argument', args: { value: 'string' },
     handler: async ({ args }) => ({ ok: true, data: { value: args.value } }),
@@ -107,11 +108,11 @@ test('store custom tools execute configured API, MCP, and SQL operations through
     assert.equal(catalog.tools.filter(({ name }) => name.startsWith('custom.')).length, 3);
     const other = await (await api('/tools', { tenant: OTHER })).json();
     assert.equal(other.tools.some(({ name }) => name.startsWith('custom.')), false);
-    const intent = { metadata: { tool_sequence: connectors.map((name) => ({
-      tool: `custom.${name}`, args: { value: 'sample' },
-    })) } };
-    const result = await db.withTenant(T, () => withCustomTools(() => runIntentToolSequence({ intent })));
-    assert.equal(result.stopped, false, JSON.stringify(result.toolRuns));
+    const procedure = { steps: connectors.map((name, i) => ({ no: i + 1, action: 'tool', tool: `custom.${name}`, args_map: { value: 'sample' } })) };
+    const result = await db.withTenant(T, () => withCustomTools(() => runProcedure({
+      procedure, toolSpec: (name) => getTool(name), callTool: (name, a) => runTool(name, { args: a }),
+    })));
+    assert.ok(result.toolRuns.every((r) => r.ok), JSON.stringify(result.toolRuns));
     assert.equal(result.toolRuns.length, connectors.length);
     assert.deepEqual(result.toolRuns[0].data, { value: 'sample' });
     assert.match(JSON.stringify(result.toolRuns[1].data), /sample/);

@@ -63,7 +63,8 @@ function slotDefs(schema: unknown): SlotDef[] {
 }
 
 function overridesFor(run: RunConfig, canPickModels: boolean): Overrides {
-  const o: Overrides = { ...AI_MODES[run.mode].overrides };
+  // The API expands the AI mode into its overrides (api/src/langchain/turnPolicy.js AI_MODES).
+  const o: Overrides = { ai_mode: run.mode };
   if (run.mode !== 'strict' && run.temperature != null) o.temperature = run.temperature;
   if (run.skipTools) o.skip_tools = true;
   if (canPickModels && run.classifyModel) o.classify_model = run.classifyModel;

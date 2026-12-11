@@ -1,0 +1,42 @@
+{
+  "format": "alayon.tool/1",
+  "name": "order_history",
+  "description": "The customer's recent orders from the POS (jobs, online orders and delivery sales) with a status summary. Use for \"what are my orders\", \"may pending ba ako\". status: open, completed, cancelled, out_for_delivery or all.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "customer_id": {
+        "type": "string"
+      },
+      "contact_number": {
+        "type": "string",
+        "format": "phone"
+      },
+      "status": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 0,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "order_history",
+    "endpoints": [
+      "GET /customers",
+      "GET /service-orders",
+      "GET /online-orders",
+      "GET /sales"
+    ]
+  }
+}

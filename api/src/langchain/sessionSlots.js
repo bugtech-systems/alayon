@@ -1,61 +1,11 @@
 // src/workflow/sessionSlots.js
 'use strict';
 
-import { sanitizePhoneNumber } from "../utils/helpers.js";
 
-/* ────────────────────────────────────────────────────────── */
-/*  Session slot hydration                                     */
-/* ────────────────────────────────────────────────────────── */
+// Contact hydration and hasValue live in the slot ledger (session/slots.js).
+export { hasValue } from '../session/slots.js';
+import { hasValue } from '../session/slots.js';
 
-/**
- * Promote identity/contact fields into session.slots so downstream
- * consumers (classifier prompt, tools, composer) see the phone
- * immediately instead of re-deriving it every turn.
- *
- * Rules:
- *  - contact_number wins over phone if both are missing.
- *  - Existing slot values are NEVER overwritten (user may have corrected).
- *  - Returns a NEW object; caller decides whether to persist.
- */
-export function hydrateContactSlots(slots, session, contactNumber, customer) {
-  const out = { ...(slots || {}) };
-
-  const phone =
-    contactNumber ||
-    session?.contact_number ||
-    session?.slots?.contact_number ||
-    session?.slots?.phone ||
-    customer?.phone ||
-    null;
-
-  if (phone && !hasValue(out.phone)) out.phone = String(sanitizePhoneNumber(phone));
-  // Intents ask for `contact_number` (regex ^(\+?63|0)9…): the number the customer
-  // is texting from is that number, so never ask them for it.
-  if (phone && !hasValue(out.contact_number)) {
-    const local = String(sanitizePhoneNumber(phone) || '');
-    if (/^9\d{9}$/.test(local)) out.contact_number = `0${local}`;
-  }
-  // if (phone && !hasValue(out.phone))          out.phone          = String(phone);
-
-  if (customer?.id && !hasValue(out.customer_id)) {
-    out.customer_id = String(customer.id);
-  }
-  if (customer?.id && hasValue(customer.first_name) && !hasValue(out.first_name)) {
-    out.first_name = String(customer.first_name);
-  }
-    if (customer?.id && hasValue(customer.last_name) && !hasValue(out.last_name)) {
-    out.last_name = String(customer.last_name);
-  }
-    if (customer?.id && !hasValue(out.is_subscribed)) {
-    out.is_subscribed = String(customer.is_subscribed);
-  }
-  return {...out, ...customer};
-}
-
-export function hasValue(v) {
-  return v !== null && v !== undefined &&
-    (typeof v !== 'string' || v.trim().length > 0);
-}
 /* ────────────────────────────────────────────────────────── */
 /*  Explicit order facts in the message                        */
 /* ────────────────────────────────────────────────────────── */

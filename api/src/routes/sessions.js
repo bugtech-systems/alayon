@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { q, one, nowMs } from '../db.js';
 import { loadSessionContext, dropSessionContext } from '../runtime/sessionContext.js';
 import { buildTurnContext } from '../langchain/turnContext.js';
+import { withSessionEdit, staffEditSlots } from '../session/edit.js';
 
 export const sessionsRouter = Router();
 
@@ -115,8 +116,11 @@ sessionsRouter.patch('/sessions/:id', async (req, res, next) => {
     const values = [];
     let i = 1;
 
+    // Slots go through the ledger (kept as a staff edit, with where each value came from).
+    const editsSlots = 'slots' in b && !('flow_state' in b);
     for (const k of allowed) {
       if (!(k in b)) continue;
+      if (k === 'slots' && editsSlots) continue;
       let v = b[k];
       if (jsonbCols.has(k)) {
         fields.push(`${k} = $${i++}::jsonb`);
@@ -130,17 +134,23 @@ sessionsRouter.patch('/sessions/:id', async (req, res, next) => {
       values.push(v);
     }
 
-    if (!fields.length) return res.status(400).json({ error: 'no valid fields' });
+    if (!fields.length && !editsSlots) return res.status(400).json({ error: 'no valid fields' });
 
     fields.push(`updated_at = $${i++}`);
     values.push(nowMs());
     values.push(req.params.id);
 
-    await q(
-      `UPDATE ai_sessions SET ${fields.join(', ')}
-        WHERE id = $${i} AND deleted_at IS NULL`,
-      values,
-    );
+    const found = await withSessionEdit(req.params.id, async (s) => {
+      if (!s) return false;
+      await q(
+        `UPDATE ai_sessions SET ${fields.join(', ')}
+          WHERE id = $${i} AND deleted_at IS NULL`,
+        values,
+      );
+      if (editsSlots) await staffEditSlots(req.params.id, { slots: b.slots || {} });
+      return true;
+    });
+    if (!found) return res.status(404).json({ error: 'not found' });
 
     const updated = await one(
       `SELECT * FROM ai_sessions WHERE id=$1 LIMIT 1`,
@@ -201,6 +211,7 @@ sessionsRouter.post('/sessions/:id/reset', async (req, res, next) => {
   try {
 
     const ts = nowMs();
+    await withSessionEdit(req.params.id, async () => {
     await dropSessionContext(req.params.id);
     await q(
       `UPDATE ai_sessions
@@ -221,6 +232,7 @@ sessionsRouter.post('/sessions/:id/reset', async (req, res, next) => {
         WHERE id = $2 AND deleted_at IS NULL`,
       [ts, req.params.id],
     );
+    });
     const updated = await one(
       `SELECT * FROM ai_sessions WHERE id=$1 LIMIT 1`,
       [req.params.id],
@@ -243,7 +255,7 @@ sessionsRouter.post('/sessions/:id/set-intent', async (req, res, next) => {
     if (!intent) return res.status(404).json({ error: 'intent not found' });
 
     const ts = nowMs();
-    await q(
+    await withSessionEdit(req.params.id, () => q(
       `UPDATE ai_sessions
           SET prev_intent   = current_intent,
               current_intent = $1,
@@ -253,7 +265,7 @@ sessionsRouter.post('/sessions/:id/set-intent', async (req, res, next) => {
               updated_at     = $4
         WHERE id = $5`,
       [intent.name, scope || null, intent.scope, ts, req.params.id],
-    );
+    ));
 
     const updated = await one(
       `SELECT * FROM ai_sessions WHERE id=$1 LIMIT 1`,
@@ -266,12 +278,12 @@ sessionsRouter.post('/sessions/:id/set-intent', async (req, res, next) => {
 /* ── POST /sessions/:id/clear-pending ────────────────────── */
 sessionsRouter.post('/sessions/:id/clear-pending', async (req, res, next) => {
   try {
-    await q(
+    await withSessionEdit(req.params.id, () => q(
       `UPDATE ai_sessions
           SET pending_action = NULL, awaiting = NULL, updated_at = $1
         WHERE id = $2`,
       [nowMs(), req.params.id],
-    );
+    ));
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

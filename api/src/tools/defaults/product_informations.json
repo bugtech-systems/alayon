@@ -1,0 +1,38 @@
+{
+  "format": "alayon.tool/1",
+  "name": "product_informations",
+  "description": "Search the store's products by words, category or id and return current POS prices, quantity prices, stock and sold-out state. Empty query lists the catalog.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "product_id": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string"
+      },
+      "include_sold_out": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 120,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "product_informations",
+    "endpoints": [
+      "GET /catalog"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "format": "alayon.tool/1",
+  "name": "store_information",
+  "description": "The store this assistant serves: name, business type, address, contact number and the payment methods it accepts (Cash, GCash, Maya, Card, ...) with account names and numbers.",
+  "inputs": {
+    "type": "object",
+    "properties": {},
+    "required": []
+  },
+  "effect": "read",
+  "audience": "everyone",
+  "business_types": null,
+  "cache_ttl_s": 600,
+  "saves": {},
+  "preview": null,
+  "kind": "api",
+  "config": {
+    "connection": "pos",
+    "steps": [],
+    "transform": "store_information",
+    "endpoints": [
+      "GET /merchant/me",
+      "GET /payment-methods"
+    ]
+  }
+}
