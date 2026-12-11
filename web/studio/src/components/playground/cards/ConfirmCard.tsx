@@ -1,6 +1,6 @@
 'use client';
-// A POS write waiting for the customer's yes: what will happen, then Confirm,
-// Change details or Cancel. Nothing is written until Confirm is sent.
+// An action waiting for the customer's yes (a POS write, or a procedure's confirm step): what
+// will happen, then Confirm, Change details or Cancel. Nothing runs until Confirm is sent.
 import { ShieldCheck } from 'lucide-react';
 import type { SessionRow } from '@/lib/api/turns';
 import { Badge } from '@/components/ui/Badge';
@@ -15,8 +15,8 @@ export function ConfirmCard({ action, busy, onSend }: {
   const args = Object.entries(action.args ?? {}).filter(([k, v]) => !k.endsWith('_id') && v != null && v !== '').slice(0, 8);
   return (
     <ChatCard icon={<ShieldCheck size={15} />} title="Check before the agent goes ahead" label="Confirmation"
-      aside={action.tool ? <Badge tone="yellow" className="font-mono">{action.tool} · writes to POS</Badge> : null}>
-      <p className="text-muted">The reply above is the quote. Nothing is written to the POS until the customer says yes.</p>
+      aside={action.tool ? <Badge tone="yellow" className="font-mono">{action.tool} · waits for yes</Badge> : null}>
+      <p className="text-muted">The reply above says what will happen. Nothing runs until the customer says yes.</p>
       {args.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           {args.map(([k, v]) => (

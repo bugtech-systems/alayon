@@ -12,14 +12,28 @@
 // object { "<tenant id>": "<POS store id>" }; tenants not in it use POS_STORE_ID.
 'use strict';
 
+import { existsSync } from 'node:fs';
 import { currentTenant } from '../db.js';
 import { log } from '../logger.js';
 import { config } from '../config.js';
+import { traceStep } from '../tools/toolLog.js';
 
 const env = process.env;
 
+/**
+ * The POS API URL as this process can reach it. Inside a container, "localhost" is the container
+ * itself, never the POS on the host: a localhost URL (handy when the API runs on the host) is
+ * read as host.docker.internal, which docker-compose.yml maps to the host. POS_API_URL_NO_REWRITE=1
+ * keeps the URL as written.
+ */
+export function posBaseUrl(raw = env.POS_API_URL, { inContainer = existsSync('/.dockerenv') } = {}) {
+  const url = String(raw || '').replace(/\/+$/, '');
+  if (!url || !inContainer || env.POS_API_URL_NO_REWRITE === '1') return url;
+  return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, '$1host.docker.internal');
+}
+
 export const posConfig = {
-  baseUrl: (env.POS_API_URL || '').replace(/\/+$/, ''),
+  baseUrl: posBaseUrl(),
   email: env.POS_EMAIL || '',
   password: env.POS_PASSWORD || '',
   pin: env.POS_PIN || '',
@@ -102,7 +116,23 @@ export class PosError extends Error {
 
 const sessions = new Map(); // storeId|'' -> { token, expiresAt, merchant, permissions, refreshToken, pending }
 
+/** A POS path for the Tool log, with phone-like numbers in it masked. */
+const logPath = (path) => String(path).replace(/\d{7,}/g, (d) => d.slice(0, 2) + '*'.repeat(d.length - 4) + d.slice(-2));
+
 async function rawFetch(path, { method = 'GET', body, token } = {}) {
+  const t0 = Date.now();
+  try {
+    const data = await rawFetchOnce(path, { method, body, token });
+    traceStep('pos', { method, path: logPath(path), status: 200, ms: Date.now() - t0,
+      ...(Array.isArray(data) ? { rows: data.length } : Array.isArray(data?.items) ? { rows: data.items.length } : {}) });
+    return data;
+  } catch (e) {
+    traceStep('pos', { method, path: logPath(path), status: e?.status ?? null, ms: Date.now() - t0, error: e?.message || String(e), code: e?.code ?? null });
+    throw e;
+  }
+}
+
+async function rawFetchOnce(path, { method = 'GET', body, token } = {}) {
   if (!posConfig.baseUrl) throw new PosError('POS_API_URL is not set', { code: 'POS_NOT_CONFIGURED' });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), posConfig.timeoutMs);

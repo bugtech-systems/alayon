@@ -1,6 +1,7 @@
 // src/tools/index.js
 'use strict';
 
+import { recordToolCall, withToolTrace } from './toolLog.js';
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { log } from '../logger.js';
@@ -179,23 +180,48 @@ export async function runTool(name, argsOrCtx, extra = {}) {
       };
 
   const t0 = Date.now();
+  // Every call lands in the Tool log (toolLog.js) with its input, the steps it ran and its output.
+  const logged = {
+    tool: name,
+    channel: ctx.channel || extra.channel || 'agent',
+    actor: ctx.actor || extra.actor || null,
+    sessionId: ctx.session?.id || ctx.sessionId || extra.session?.id || null,
+    idempotencyKey: ctx.idempotencyKey || null,
+    source: tool.source || (tool.custom ? 'custom' : tool.learning ? 'training' : 'platform'),
+    args: ctx.args,
+  };
+  let out; let error = null; let steps = [];
   try {
-    const result = await callHandler(name, tool, ctx);
+    const run = await withToolTrace(() => callHandler(name, tool, ctx));
+    steps = run.steps;
+    const result = run.value;
     const ok = result?.ok !== false;
     log.info('[ai.tool]', name, ok ? 'ok' : 'fail', `${Date.now() - t0}ms`);
-    return {
+    if (!ok && result?.error) error = String(result.error);
+    out = {
       ok,
       message: result?.message || (ok ? 'Done.' : 'Tool failed.'),
       data: result?.data ?? null,
     };
   } catch (e) {
     log.error('[ai.tool]', name, e?.message || e);
-    return {
+    error = String(e?.message || e);
+    steps = e?.toolSteps || steps;
+    out = {
       ok: false,
       message: `Paumanhin, may technical na problema sa ${name}. Subukan ulit.`,
       data: null,
     };
   }
+  if (ctx.log !== false) {
+    await recordToolCall({
+      ...logged,
+      phase: out.ok ? (tool.mutating ? 'commit' : 'read') : 'failed',
+      ok: out.ok, error: error || (out.ok ? null : out.message), message: out.message, data: out.data,
+      steps, durationMs: Date.now() - t0,
+    });
+  }
+  return { ...out, steps };
 }
 
 /* ──────────────────────────────────────────────────────────────

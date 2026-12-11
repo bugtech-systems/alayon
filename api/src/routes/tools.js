@@ -78,7 +78,8 @@ toolsRouter.post('/tools/:name/preview', async (req, res) => {
       if (!getTool(toolName)) return res.status(404).json({ ok: false, error: 'tool not found' });
       return res.json({ ok: true, tool: toolName, mutating: false, confirm_token: null });
     }
-    const out = await guardedCall({ tool: toolName, input: req.body?.args || {}, actor: req.user, channel: 'rest' });
+    const channel = req.body?.client === 'studio' ? 'studio' : 'rest'; // Studio's Test button
+    const out = await guardedCall({ tool: toolName, input: req.body?.args || {}, actor: req.user, channel });
     res.json({ ...out, mutating: true });
   } catch (e) { sendGuardError(res, toolName, e); }
 });
@@ -107,7 +108,8 @@ toolsRouter.post('/tools/:name/run', async (req, res) => {
       idempotency_key: req.body?.idempotency_key,
       confirm_text: req.body?.confirm_text,
     };
-    const out = await guardedCall({ tool: toolName, input, actor: req.user, channel: 'rest' });
+    const channel = req.body?.client === 'studio' ? 'studio' : 'rest'; // Studio's Test button
+    const out = await guardedCall({ tool: toolName, input, actor: req.user, channel });
     res.json({ ...out, tool: toolName, duration_ms: Date.now() - t0, error: out.ok ? null : out.message });
   } catch (e) { sendGuardError(res, toolName, e); }
 });
@@ -120,17 +122,35 @@ function sendGuardError(res, toolName, e) {
   return res.status(500).json({ ok: false, tool: toolName, error: 'tool failed' });
 }
 
-/* ── GET /tools/audit/recent ─────────────────────────────── */
+/* ── GET /tools/audit/recent ─────────────────────────────
+ * The Tool log: every tool call with its input, what it did and what it returned.
+ * Filters: tool, channel (agent | studio | rest | mcp), ok (true | false), session_id, q (text in
+ * the message or error), before (created_at, for the next page).
+ */
 toolsRouter.get('/tools/audit/recent', async (req, res, next) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const params = [];
+    const where = ['true'];
+    const add = (sql, v) => { params.push(v); where.push(sql.replaceAll('?', `$${params.length}`)); };
+    if (req.query.tool) add('tool = ?', String(req.query.tool));
+    if (req.query.channel) add('channel = ?', String(req.query.channel));
+    if (req.query.ok === 'true' || req.query.ok === 'false') add('ok = ?', req.query.ok === 'true');
+    if (req.query.session_id) add('session_id = ?', String(req.query.session_id));
+    if (req.query.q) add('(message ILIKE ? OR error ILIKE ?)', `%${String(req.query.q).slice(0, 100)}%`);
+    if (Number(req.query.before)) add('created_at < ?', Number(req.query.before));
+    params.push(limit);
     const rows = await q(
-      `SELECT id, tool, phase, actor, actor_role, channel, ok, error, duration_ms, idempotency_key, args, created_at
+      `SELECT id, tool, phase, actor, actor_role, channel, ok, error, duration_ms, idempotency_key, args,
+              session_id, source, message, result, steps, created_at
          FROM ai_tool_audit
+        WHERE ${where.join(' AND ')}
         ORDER BY created_at DESC
-        LIMIT $1`,
-      [limit],
+        LIMIT $${params.length}`,
+      params,
     );
-    res.json({ ok: true, count: (rows?.rows || rows || []).length, rows: rows?.rows || rows || [] });
+    const list = rows?.rows || rows || [];
+    const tools = await q(`SELECT DISTINCT tool FROM ai_tool_audit ORDER BY tool`).catch(() => []);
+    res.json({ ok: true, count: list.length, rows: list, tools: (tools?.rows || tools || []).map((r) => r.tool) });
   } catch (e) { next(e); }
 });

@@ -64,7 +64,7 @@ export type ToolSpec = {
   mutating: boolean;
   args: Record<string, unknown> | string[] | null;
   requires: string[];
-  /** default: an Alayon Studio default tool (Alayon POS API); platform: knowledge, hand-off, training; custom: the owner's. */
+  /** default: an Alayon Studio default tool (Alayon POS API); custom: the owner's. */
   source?: 'default' | 'platform' | 'custom';
   /** POS business types the tool is offered to; null for every store. */
   business_types?: string[] | null;
@@ -202,9 +202,25 @@ export type ModelRow = {
 
 export type ModelsDetailed = { default_model?: string | null; embed_model?: string | null; installed_tags?: string[]; models: ModelRow[]; ollama_error?: string | null };
 
+/** One thing a tool call did: a POS API request, a SQL query or an HTTP call. */
+export type ToolStep = {
+  kind: 'pos' | 'sql' | 'http' | string; at_ms?: number; ms?: number; method?: string; path?: string; url?: string;
+  status?: number | null; rows?: number; query?: string; params?: string[]; error?: string; code?: string | null;
+};
+
 export type ToolAuditRow = {
   id: string; tool: string; phase?: string | null; actor?: string | null; actor_role?: string | null; channel?: string | null;
   ok: boolean; error?: string | null; duration_ms?: number | null; created_at: number | string;
+  args?: Record<string, unknown> | null; session_id?: string | null; source?: string | null; message?: string | null;
+  result?: unknown; steps?: ToolStep[] | null; idempotency_key?: string | null;
+};
+
+export type ToolAuditFilter = { tool?: string; channel?: string; ok?: 'true' | 'false'; session_id?: string; q?: string; before?: number };
+
+/** What a tool call from Studio's Test panel returned (api/src/tools/guard.js). */
+export type ToolRunResult = {
+  ok: boolean; phase?: string; message?: string | null; data?: unknown; steps?: ToolStep[]; duration_ms?: number; error?: string | null;
+  confirm_token?: string; requires_confirm_text?: string | null; warnings?: string[]; args?: Record<string, unknown>;
 };
 
 export const modelsApi = {
@@ -214,7 +230,17 @@ export const modelsApi = {
     api<{ model: string; done: boolean; message: { role: string; content: string } }>('/models/test-chat', {
       method: 'POST', signal, body: { model, system, messages: [{ role: 'user', content: message }] },
     }),
-  toolAudit: (signal?: AbortSignal) => api<{ rows: ToolAuditRow[] }>('/tools/audit/recent?limit=100', { signal }),
+  toolAudit: (filter: ToolAuditFilter = {}, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ limit: '100' });
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== '') qs.set(k, String(v));
+    return api<{ rows: ToolAuditRow[]; tools?: string[] }>(`/tools/audit/recent?${qs}`, { signal });
+  },
+  /** Run a read tool, or commit a previewed write (confirm_token + idempotency_key). Logged as channel "studio". */
+  runTool: (name: string, args: Record<string, unknown>, confirm?: { confirm_token: string; idempotency_key: string; confirm_text?: string }) =>
+    api<ToolRunResult>(`/tools/${encodeURIComponent(name)}/run`, { method: 'POST', body: { args, client: 'studio', ...(confirm || {}) } }),
+  /** Preview a write tool: a confirm token for the same args, nothing written yet. */
+  previewTool: (name: string, args: Record<string, unknown>) =>
+    api<ToolRunResult>(`/tools/${encodeURIComponent(name)}/preview`, { method: 'POST', body: { args, client: 'studio' } }),
 };
 
 /* ── Models by pipeline role (api/src/routes/modelRoles.js) ──────────── */

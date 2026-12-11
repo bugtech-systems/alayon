@@ -8,7 +8,8 @@
 //                 (+ confirm_text for voids/refunds/cancels/deletes)
 //
 // A retried commit with the same idempotency_key returns the stored result
-// instead of running the tool again. Every call lands in ai_tool_audit.
+// instead of running the tool again. Every call lands in ai_tool_audit: runTool logs the
+// calls that run (toolLog.js); the guard logs previews, refusals and replays.
 // (The confirm-token protocol is engineering synthesis from the spec.)
 import { q, one, tx, newId, nowMs, currentTenant } from '../db.js';
 import { runTool, getTool, isWriteTool } from './index.js';
@@ -98,9 +99,9 @@ export async function guardedCall({ tool, input, actor, channel }) {
   const t0 = Date.now();
 
   if (!isWriteTool(tool)) {
-    const res = await runTool(tool, { args, session: null });
-    await audit({ actor, channel, tool, phase: 'read', args, ok: res?.ok !== false, error: res?.ok === false ? res?.message : null, durationMs: Date.now() - t0 });
-    return { phase: 'read', ok: res?.ok !== false, data: res?.data ?? null, message: res?.message ?? null };
+    // runTool writes the Tool log row (input, steps, output).
+    const res = await runTool(tool, { args, session: null, channel, actor });
+    return { phase: 'read', ok: res?.ok !== false, data: res?.data ?? null, message: res?.message ?? null, steps: res?.steps || [], duration_ms: Date.now() - t0 };
   }
 
   if (!WRITE_ROLES.has(actor?.role)) {
@@ -165,12 +166,12 @@ export async function guardedCall({ tool, input, actor, channel }) {
 
   let res; let err = null;
   try {
-    res = await runTool(tool, { args, session: null });
+    res = await runTool(tool, { args, session: null, channel, actor, idempotencyKey: key });
   } catch (e) { err = e; }
   const ok = !err && res?.ok !== false;
   const result = { ok, tool, data: res?.data ?? null, message: res?.message ?? (err ? 'tool failed' : null) };
   await q(`UPDATE ai_tool_idempotency SET status = $1, result = $2, updated_at = $3 WHERE key = $4`,
     [ok ? 'done' : 'failed', JSON.stringify(result), nowMs(), key]);
-  await audit({ actor, channel, tool, phase: ok ? 'commit' : 'failed', args, ok, error: err?.message || (ok ? null : res?.message), idempotencyKey: key, durationMs: Date.now() - t0 });
-  return { phase: 'commit', ...result };
+  if (err) await audit({ actor, channel, tool, phase: 'failed', args, ok: false, error: err.message, idempotencyKey: key, durationMs: Date.now() - t0 });
+  return { phase: 'commit', ...result, steps: res?.steps || [], duration_ms: Date.now() - t0 };
 }

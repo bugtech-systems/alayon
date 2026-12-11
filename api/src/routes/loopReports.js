@@ -14,6 +14,10 @@
 //   GET /api/analytics/loop/turns/:id one turn with its inbound message and loop record
 //   GET /api/analytics/loop/turns/:id/view  one turn as Studio shows it (src/turns/turnRecord.js)
 //   GET /api/analytics/loop/export.csv the same turns as CSV, for spreadsheets
+//   GET /api/analytics/loop/sessions/:id/trace  a whole session in order: every message in and
+//                                     out, each turn's intent, stages and tools, and every tool call
+//
+// ?channel= picks the Turns: customer (default), chats (customer + Playground), tests, all, or one Channel.
 import { Router } from 'express';
 import { q as dbRows, one as dbOne } from '../db.js';
 import {
@@ -138,8 +142,11 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
 
     const n = totals?.turns || 0;
     const r = (x) => (x == null ? null : Math.round(Number(x)));
+    const channels = await q(`SELECT COALESCE(${turnSql.channel}, 'none') AS key, count(*)::int AS n
+                                FROM ai_messages m WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`, params);
     res.json({
       ok: true,
+      channels,
       range: { from, to, bucket_ms: bucketMs },
       totals: {
         turns: 0, sessions: 0, rated_good: 0, rated_bad: 0, corrected: 0,
@@ -381,9 +388,65 @@ loopReportsRouter.get('/analytics/loop/turns/:id', async (req, res, next) => {
 /** One Turn as Studio shows it (the Turn record module's view). */
 loopReportsRouter.get('/analytics/loop/turns/:id/view', async (req, res, next) => {
   try {
-    const row = await one(`SELECT ${TURN_COLUMNS}, m.meta AS meta FROM ai_messages m WHERE m.id = $1 AND m.direction = 'out' AND m.deleted_at IS NULL`, [req.params.id]);
+    const row = await one(`SELECT ${TURN_COLUMNS}, m.meta AS meta, m.parent_id,
+                                  (SELECT i.created_at FROM ai_messages i WHERE i.id = m.parent_id) AS asked_at
+                             FROM ai_messages m WHERE m.id = $1 AND m.direction = 'out' AND m.deleted_at IS NULL`, [req.params.id]);
     if (!row) return res.status(404).json({ ok: false, error: 'turn not found' });
-    res.json({ ok: true, turn: turnView(row) });
+    // The tool calls this turn made, with input, steps and output (the Tool log, tools/toolLog.js).
+    const since = Number(row.asked_at || Number(row.created_at) - 120_000) - 1_000;
+    const toolCalls = row.session_id ? await q(
+      `SELECT id, tool, phase, channel, ok, error, message, args, result, steps, duration_ms, created_at
+         FROM ai_tool_audit WHERE session_id = $1 AND created_at BETWEEN $2 AND $3 ORDER BY created_at`,
+      [row.session_id, since, Number(row.created_at) + 1_000]) : [];
+    res.json({ ok: true, turn: turnView(row), tool_calls: toolCalls });
+  } catch (e) { next(e); }
+});
+
+/**
+ * A session from start to end: every message (in and out, with or without a turn record), each
+ * reply's intent, route, stages and tools, and every tool call the session made. Intent sequence
+ * tracing reads this: it shows where the intent changed and why.
+ */
+loopReportsRouter.get('/analytics/loop/sessions/:id/trace', async (req, res, next) => {
+  try {
+    const sid = req.params.id;
+    const [messages, toolCalls] = await Promise.all([
+      q(`SELECT m.id, m.direction, m.message, m.intent, m.stage, m.parent_id, m.created_at, m.meta->'loop' AS loop,
+                m.meta->>'trace_id' AS trace_id
+           FROM ai_messages m WHERE m.session_id = $1 AND m.deleted_at IS NULL
+          ORDER BY m.created_at, m.id LIMIT 500`, [sid]),
+      q(`SELECT id, tool, phase, channel, ok, error, message, args, result, steps, duration_ms, created_at
+           FROM ai_tool_audit WHERE session_id = $1 ORDER BY created_at LIMIT 500`, [sid]),
+    ]);
+    if (!messages.length) return res.status(404).json({ ok: false, error: 'session not found' });
+    let previous = null;
+    const steps = messages.map((m) => {
+      if (m.direction !== 'out') return { id: m.id, direction: 'in', text: m.message, created_at: Number(m.created_at) };
+      const turn = m.loop ? readTurn({ ...m, reply: m.message, user_text: null, session_id: sid }) : null;
+      const intent = m.intent || null;
+      const changed = previous !== null && intent !== previous;
+      const from = previous;
+      previous = intent ?? previous;
+      return {
+        id: m.id, direction: 'out', text: m.message, created_at: Number(m.created_at), parent_id: m.parent_id,
+        intent, stage: m.stage, outcome: outcomeOf(m.stage, turn?.loop?.outcome?.awaiting ?? null),
+        intent_changed: changed, from_intent: changed ? from : null,
+        confidence: turn?.loop?.route?.confidence ?? null, routed_by: turn?.loop?.route?.routed_by ?? null,
+        mode: turn?.loop?.mode ?? null, channel: turn?.loop?.channel ?? null, action: turn?.loop?.route?.action ?? null,
+        stages: (turn?.loop?.pipeline || []).map((p) => ({ stage: p.stage, ms: p.ms ?? null, label: stageOutcomeLabel(p.stage, p.outcome) })),
+        tools: turn?.loop?.tools || [], guards: turn?.loop?.guards || [], total_ms: turn?.loop?.timings?.total ?? null,
+        recorded: !!m.loop,
+      };
+    });
+    const replies = steps.filter((s) => s.direction === 'out');
+    res.json({
+      ok: true, session_id: sid,
+      started_at: steps[0].created_at, ended_at: steps[steps.length - 1].created_at,
+      messages_in: steps.length - replies.length, replies: replies.length,
+      intents: [...new Set(replies.map((s) => s.intent).filter(Boolean))],
+      sequence: replies.reduce((seq, s) => (s.intent && seq[seq.length - 1] !== s.intent ? [...seq, s.intent] : seq), []),
+      steps, tool_calls: toolCalls,
+    });
   } catch (e) { next(e); }
 });
 

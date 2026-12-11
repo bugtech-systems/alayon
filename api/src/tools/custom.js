@@ -5,6 +5,7 @@
 //      store's Alayon POS tables (pos/sqlSchema.js), with {{arg}} placeholders the agent fills
 //      from the intent's slots.
 // An intent must list a tool before the agent can call it.
+import { traceStep } from './toolLog.js';
 import pg from 'pg';
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -360,11 +361,20 @@ async function runApi(def, values, secret) {
   if (secret) headers[def.secret_header] = secret;
   if (def.method === 'GET') for (const [k, v] of Object.entries(rest)) url.searchParams.set(k, String(v));
   else headers['content-type'] = 'application/json';
-  const response = await fetch(url, {
-    method: def.method, headers, body: def.method === 'POST' ? JSON.stringify(rest) : undefined,
-    redirect: 'error', signal: AbortSignal.timeout(TIMEOUT),
-  });
+  const t0 = Date.now();
+  const shown = `${url.origin}${url.pathname}`; // no query string: it can carry customer details
+  let response;
+  try {
+    response = await fetch(url, {
+      method: def.method, headers, body: def.method === 'POST' ? JSON.stringify(rest) : undefined,
+      redirect: 'error', signal: AbortSignal.timeout(TIMEOUT),
+    });
+  } catch (e) {
+    traceStep('http', { method: def.method, url: shown, ms: Date.now() - t0, error: e?.message || String(e) });
+    throw e;
+  }
   const body = await readBody(response);
+  traceStep('http', { method: def.method, url: shown, status: response.status, ms: Date.now() - t0 });
   if (!response.ok) throw new Error(`The API answered HTTP ${response.status}${typeof body === 'string' && body ? `: ${body.slice(0, 160)}` : ''}`);
   return pick(body, def.result_path);
 }
@@ -402,7 +412,15 @@ async function runSql(def, values) {
     posTables ||= (await client.query(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")).rows.map((r) => r.table_name);
     const { text, order } = scopedSql(def.query, posTables);
-    const { rows } = await client.query({ text, values: [...order.map((name) => values[name] ?? null), storeId] });
+    const t0 = Date.now();
+    let rows;
+    try {
+      ({ rows } = await client.query({ text, values: [...order.map((name) => values[name] ?? null), storeId] }));
+    } catch (e) {
+      traceStep('sql', { query: def.query, params: order, ms: Date.now() - t0, error: e?.message || String(e) });
+      throw e;
+    }
+    traceStep('sql', { query: def.query, params: order, rows: rows.length, ms: Date.now() - t0 });
     await client.query('COMMIT');
     return rows;
   } catch (e) {

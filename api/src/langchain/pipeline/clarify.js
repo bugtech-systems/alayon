@@ -15,7 +15,14 @@ export async function clarify(state) {
     candidateIntentTools = resolveIntentTools({ resolvedIntentRow, skipTools: false });
     confirmationApproved = pendingDecision === 'proceed';
     writeTool = candidateIntentTools.some((tool) => tool.write);
-    needsConfirmation = isConfirmationRequired(resolvedIntentRow, cls) || writeTool;
+    // Only a change to POS data waits for the customer's yes. An intent whose tools all only read
+    // (a menu, a price, an order's status) answers at once, even when the intent asks to confirm:
+    // a yes/no before a lookup only delays the answer, and the reply written while waiting has no data.
+    // A procedure that stops at a confirm step still asks.
+    const readOnlyTools = candidateIntentTools.length > 0 && !writeTool;
+    needsConfirmation = writeTool || cls.procedureConfirm === true
+      || (!readOnlyTools && isConfirmationRequired(resolvedIntentRow, cls));
+    if (!needsConfirmation && cls.action === 'confirm') cls.action = 'proceed';
     awaitingConfirmation = needsConfirmation
       && !confirmationApproved
       && pendingDecision !== 'cancel'

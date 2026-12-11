@@ -102,3 +102,11 @@ test('slots: an explicit count or size in the message is read deterministically'
   assert.deepEqual(explicitOrderSlots('Magkano po ang refill ng 5 gallon slim?'), { size: 'slim' });
   assert.deepEqual(explicitOrderSlots('Opo, ituloy nyo po'), {});
 });
+
+test('inside a container a localhost POS URL points at the host', async () => {
+  const { posBaseUrl } = await import('../src/pos/client.js');
+  assert.equal(posBaseUrl('http://localhost:4000/api/v1/', { inContainer: true }), 'http://host.docker.internal:4000/api/v1');
+  assert.equal(posBaseUrl('http://127.0.0.1:4000/api/v1', { inContainer: true }), 'http://host.docker.internal:4000/api/v1');
+  assert.equal(posBaseUrl('http://localhost:4000/api/v1', { inContainer: false }), 'http://localhost:4000/api/v1');
+  assert.equal(posBaseUrl('https://pos.example.com/api/v1', { inContainer: true }), 'https://pos.example.com/api/v1');
+});

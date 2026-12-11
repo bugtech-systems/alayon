@@ -23,6 +23,15 @@ export const TURN_RECORD_VERSION = LOOP_RECORD_VERSION;
  *  Channels and counts as a customer one. Every other Channel is a test Channel. */
 export const CUSTOMER_CHANNELS = Object.freeze(['sms', 'chat', 'studio']);
 
+/** Channel groups a report can ask for (?channel=…): customer conversations, those plus the
+ *  Playground, only test Channels, or every Turn. Any other value names one Channel. */
+export const CHANNEL_GROUPS = Object.freeze({
+  customer: [...CUSTOMER_CHANNELS, ''],
+  chats: [...CUSTOMER_CHANNELS, 'playground', ''],
+  tests: ['playground', 'simulation', 'eval', 'scenario'],
+  all: null,
+});
+
 /* ── Write ─────────────────────────────────────────────────────────────────── */
 
 /**
@@ -154,7 +163,10 @@ export function turnFilter(filter, params) {
   ];
   // Every "?" in a fragment is the same value.
   const add = (sql, v) => { params.push(v); w.push(sql.replaceAll('?', `$${params.length}`)); };
-  if (f.channel) add(`${turnSql.channel} = ?`, f.channel);
+  if (f.channel && f.channel in CHANNEL_GROUPS) {
+    const group = CHANNEL_GROUPS[f.channel];
+    if (group) { params.push(group); w.push(`COALESCE(${turnSql.channel}, '') = ANY($${params.length}::text[])`); }
+  } else if (f.channel) add(`${turnSql.channel} = ?`, f.channel);
   else if (!f.sessionId) {
     params.push(CUSTOMER_CHANNELS);
     w.push(`COALESCE(${turnSql.channel}, '') = ANY(array_append($${params.length}::text[], ''))`);

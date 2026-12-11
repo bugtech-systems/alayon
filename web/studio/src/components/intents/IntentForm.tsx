@@ -352,6 +352,9 @@ export function IntentForm({
                 <input type="checkbox" checked={f.confirmation_required || writes} disabled={writes} onChange={(e) => set({ confirmation_required: e.target.checked })} />
                 Ask the customer to confirm before the tool runs{writes && <span className="text-xs text-muted">(always on for write tools)</span>}
               </label>
+              {tool && !writes && f.confirmation_required && (
+                <p className="text-xs text-muted">{tool.name} only reads, so the agent runs it without asking. Confirmation applies to tools that change POS data.</p>
+              )}
               {(f.confirmation_required || writes) && (
                 <Field label="Confirmation question" hint="Placeholders: {{slots.quantity}}. Prices and totals come from the POS quote, never from here.">
                   {(p) => <Textarea {...p} rows={2} value={f.confirmation_template} onChange={(e) => set({ confirmation_template: e.target.value })} placeholder="Itutuloy ko na po ba ang order na {{slots.quantity}} galon?" />}

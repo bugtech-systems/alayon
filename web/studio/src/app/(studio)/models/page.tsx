@@ -1,11 +1,11 @@
 'use client';
 // Models and tools. Models tab: one model picker per pipeline role (docs/studio-v2-design.md §8).
 // Tools tab: the Alayon Studio default tools (Alayon POS API) and the store's custom tools.
-// Tool log: recent tool calls.
-// Server tab: the store's AI server, installing models on it, and the stores (was Settings).
+// Tool log: every tool call with its input, steps and output (components/models/ToolLog.tsx).
+// AI server tab: the store's AI server and installing models on it.
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { PencilLine } from 'lucide-react';
+import { FlaskConical, PencilLine } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { can } from '@/lib/auth/roles';
 import { Page, PageHeader } from '@/components/layout/Page';
@@ -14,13 +14,14 @@ import { Badge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { Empty } from '@/components/ui/Empty';
 import { Loading, LoadError } from '@/components/ui/State';
-import { intentsApi, modelRolesApi, modelsApi, toolArgs, type ToolSpec } from '@/lib/api/studio';
-import { dateTime, duration } from '@/lib/format';
+import { intentsApi, modelRolesApi, toolArgs, type ToolSpec } from '@/lib/api/studio';
 import { CustomTools } from '@/components/models/CustomTools';
 import { RolePickers } from '@/components/models/RolePickers';
 import { AiServerCard } from '@/components/models/AiServerCard';
 import { InstallModel } from '@/components/models/InstallModel';
-import { StoresCard } from '@/components/models/StoresCard';
+import { Button } from '@/components/ui/Button';
+import { ToolTester } from '@/components/models/ToolTester';
+import { ToolLog } from '@/components/models/ToolLog';
 
 type Tab = 'models' | 'tools' | 'audit' | 'server';
 
@@ -32,7 +33,8 @@ function InstallOnServer() {
   return <InstallModel installed={[...new Set(installed)].sort()} />;
 }
 
-function ToolsTab() {
+function ToolsTab({ canWrite }: { canWrite: boolean }) {
+  const [testing, setTesting] = useState<string | null>(null);
   const tools = useQuery({ queryKey: ['tool-specs'], queryFn: () => intentsApi.tools() });
   const intents = useQuery({ queryKey: ['intent-catalog'], queryFn: ({ signal }) => intentsApi.list(signal) });
   const usedBy = useMemo(() => {
@@ -54,6 +56,8 @@ function ToolsTab() {
         {t.mutating ? <Badge tone="yellow"><PencilLine size={11} /> writes POS data</Badge> : <Badge tone="green">read only</Badge>}
         {t.business_types?.length ? <Badge>{t.business_types.map(typeLabel).join(', ')}</Badge> : t.source === 'default' ? <Badge>every store</Badge> : null}
         {(usedBy.get(t.name) ?? []).map((n) => <Badge key={n} tone="brand" className="font-mono">{n}</Badge>)}
+        <Button size="sm" variant={testing === t.name ? 'secondary' : 'ghost'} className="ml-auto" aria-expanded={testing === t.name}
+          onClick={() => setTesting(testing === t.name ? null : t.name)}><FlaskConical size={12} aria-hidden /> Test</Button>
       </div>
       <p className="text-xs text-muted mt-1">{t.description}</p>
       {!!t.endpoints?.length && (
@@ -66,6 +70,7 @@ function ToolsTab() {
           {toolArgs(t).map((a) => <span key={a} className="font-mono mr-2">{a}{t.requires.includes(a) ? '*' : ''}</span>)}
         </p>
       )}
+      {testing === t.name && <ToolTester tool={t} canWrite={canWrite} onClose={() => setTesting(null)} />}
     </li>
   );
   if (tools.isLoading) return <Card><CardBody><Loading rows={4} /></CardBody></Card>;
@@ -83,36 +88,6 @@ function ToolsTab() {
   );
 }
 
-function AuditTab() {
-  const audit = useQuery({ queryKey: ['tool-audit'], queryFn: ({ signal }) => modelsApi.toolAudit(signal), refetchInterval: 15_000 });
-  if (audit.isLoading) return <Loading rows={5} className="p-4" />;
-  if (audit.isError) return <LoadError what="the tool log" error={audit.error} onRetry={() => audit.refetch()} />;
-  const rows = audit.data?.rows ?? [];
-  if (!rows.length) return <Empty title="No tool calls yet" description="Every tool call the agent makes is logged here." />;
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm min-w-[640px]">
-        <thead><tr className="text-left text-xs text-muted border-b border-border">
-          <th scope="col" className="px-4 py-2">When</th><th scope="col" className="px-2 py-2">Tool</th><th scope="col" className="px-2 py-2">Phase</th>
-          <th scope="col" className="px-2 py-2">Channel</th><th scope="col" className="px-2 py-2">Result</th><th scope="col" className="px-2 py-2 text-right">Time</th>
-        </tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-b border-border/60 align-top">
-              <td className="px-4 py-2 text-xs text-muted whitespace-nowrap">{dateTime(Number(r.created_at))}</td>
-              <td className="px-2 py-2 font-mono text-xs">{r.tool}</td>
-              <td className="px-2 py-2 text-xs">{r.phase ?? '—'}</td>
-              <td className="px-2 py-2 text-xs">{r.channel ?? '—'}</td>
-              <td className="px-2 py-2 text-xs">{r.ok ? <Badge tone="green">ok</Badge> : <><Badge tone="red">failed</Badge>{r.error && <p className="text-danger mt-1 max-w-xs truncate" title={r.error}>{r.error}</p>}</>}</td>
-              <td className="px-2 py-2 text-xs text-right">{duration(r.duration_ms ?? undefined) || '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 export default function ModelsPage() {
   const { session } = useAuth();
   const canEdit = can(session?.user.role, 'system.manage');
@@ -121,15 +96,12 @@ export default function ModelsPage() {
   return (
     <Page>
       <PageHeader title="Models and tools" description="Which model runs each step of the agent, the tools it can call, and the AI server it runs on." />
-      <Tabs tabs={[{ key: 'models', label: 'Models' }, { key: 'tools', label: 'Tools' }, { key: 'audit', label: 'Tool log' }, { key: 'server', label: 'Server and stores' }]} value={tab} onChange={setTab}>
+      <Tabs tabs={[{ key: 'models', label: 'Models' }, { key: 'tools', label: 'Tools' }, { key: 'audit', label: 'Tool log' }, { key: 'server', label: 'AI server' }]} value={tab} onChange={setTab}>
         {tab === 'models' && <div className="pt-4 max-w-3xl"><RolePickers canEdit={canEdit} isOwner={isOwner} /></div>}
-        {tab === 'tools' && <div className="space-y-4 pt-4">{canEdit && <CustomTools />}<ToolsTab /></div>}
-        {tab === 'audit' && <Card className="mt-4"><AuditTab /></Card>}
+        {tab === 'tools' && <div className="space-y-4 pt-4">{canEdit && <CustomTools />}<ToolsTab canWrite={canEdit} /></div>}
+        {tab === 'audit' && <Card className="mt-4"><ToolLog /></Card>}
         {tab === 'server' && (
-          <div className="grid gap-4 pt-4 lg:grid-cols-2">
-            <div className="space-y-4 min-w-0"><AiServerCard canEdit={canEdit} />{canEdit && <InstallOnServer />}</div>
-            <div className="min-w-0">{canEdit && <StoresCard />}</div>
-          </div>
+          <div className="space-y-4 pt-4 max-w-3xl"><AiServerCard canEdit={canEdit} />{canEdit && <InstallOnServer />}</div>
         )}
       </Tabs>
     </Page>

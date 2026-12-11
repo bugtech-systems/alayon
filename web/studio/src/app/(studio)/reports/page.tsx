@@ -21,6 +21,9 @@ import { PipelinePanel } from '@/components/playground/PipelinePanel';
 import { viewTurn } from '@/lib/pipeline';
 import type { LoopRecord, PlaygroundTurn, StoredTurnView } from '@/lib/api/turns';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { SessionTrace } from '@/components/reports/SessionTrace';
+import { ToolCallDetail } from '@/components/models/ToolCallDetail';
+import type { ToolStep } from '@/lib/api/studio';
 
 type Summary = {
   totals: { turns: number; sessions: number; fallback_rate: number | null; guarded_rate?: number | null; avg_confidence?: number | null; rated_good: number; rated_bad: number; corrected: number };
@@ -30,7 +33,9 @@ type Summary = {
   series: { bucket: number; turns: number; failures: number; p50_ms: number | null }[];
   range: { bucket_ms: number };
   confirmation: { asked: number; approved: number };
+  channels?: { key: string; n: number }[];
 };
+type TurnToolCall = { id: string; tool: string; ok: boolean | null; error?: string | null; message?: string | null; args?: unknown; result?: unknown; steps?: ToolStep[] | null; duration_ms?: number | null };
 type Turn = {
   id: string;
   session_id: string;
@@ -77,7 +82,7 @@ function reportView(turn: Turn) {
 }
 
 /** Channels whose Turns are customer conversations (api turns/turnRecord.js CUSTOMER_CHANNELS). */
-const CHANNEL_LABEL: Record<string, string> = { sms: 'SMS', chat: 'Web chat (Studio Chat)', studio: 'Web chat', playground: 'Playground', simulation: 'Simulate', eval: 'Approval check replay' };
+const CHANNEL_LABEL: Record<string, string> = { sms: 'SMS', chat: 'Web chat (Studio Chat)', studio: 'Web chat', playground: 'Playground', simulation: 'Simulate', eval: 'Approval check replay', scenario: 'Scenario', none: 'No channel recorded' };
 const RATING: Record<NonNullable<StoredTurnView['rating']>, { label: string; tone: BadgeTone }> = {
   good: { label: 'Rated good', tone: 'green' }, bad: { label: 'Rated bad', tone: 'red' }, correction: { label: 'Corrected', tone: 'yellow' },
 };
@@ -107,9 +112,10 @@ function TurnFlow({ turn, onClose }: { turn: Turn; onClose: () => void }) {
   const view = reportView(turn);
   const stored = useQuery({
     queryKey: ['loop-reports', 'turn-view', turn.id],
-    queryFn: ({ signal }) => api<{ turn: StoredTurnView }>(`${endpoint}/turns/${encodeURIComponent(turn.id)}/view`, { signal }),
+    queryFn: ({ signal }) => api<{ turn: StoredTurnView; tool_calls?: TurnToolCall[] }>(`${endpoint}/turns/${encodeURIComponent(turn.id)}/view`, { signal }),
   });
   const facts = stored.data?.turn;
+  const toolCalls = stored.data?.tool_calls ?? [];
   return <Card data-anchor="reports/turn"><CardTitle title="Turn input and output" sub={`${turn.intent ? words(turn.intent) : 'No intent'}, ${dateTime(turn.created_at)}`} actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>} />
     <CardBody className="space-y-4">
     {facts ? <TurnFacts view={facts} /> : stored.isError ? <p className="text-sm text-muted">The Turn record could not be loaded.</p> : <Loading rows={1} />}
@@ -121,6 +127,15 @@ function TurnFlow({ turn, onClose }: { turn: Turn; onClose: () => void }) {
       <div><h3 className="mb-2 text-xs text-muted">Path through the agent loop</h3><FlowChart view={view} /></div>
       <div className="min-w-0"><h3 className="mb-2 text-xs text-muted">Stage by stage</h3><PipelinePanel view={view} /></div>
     </div>
+    {toolCalls.length > 0 && <div className="space-y-3">
+      <h3 className="text-xs text-muted">Tool calls in this turn: input, process and output</h3>
+      {toolCalls.map((c) => <div key={c.id} className="rounded-lg border border-border p-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs"><span className="font-mono">{c.tool}</span>
+          <Badge tone={c.ok === false ? 'red' : 'green'}>{c.ok === false ? 'failed' : 'ok'}</Badge>
+          {c.duration_ms != null && <span className="text-muted">{duration(c.duration_ms)}</span>}</div>
+        <ToolCallDetail args={c.args} steps={c.steps} message={c.message} data={c.result} error={c.error} ok={c.ok ?? undefined} />
+      </div>)}
+    </div>}
     </CardBody>
   </Card>;
 }
@@ -174,22 +189,23 @@ function Reports() {
 
 function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab: (t: TabKey) => void; session: string; setSession: (s: string) => void }) {
   const [days, setDays] = useState(7);
+  const [channel, setChannel] = useState('chats');
   const [mode, setMode] = useState('');
   const [intent, setIntent] = useState('');
   const [selected, setSelected] = useState('');
   const [offset, setOffset] = useState(0);
-  const query = new URLSearchParams({ days: String(days) });
+  const query = new URLSearchParams({ days: String(days), channel });
   if (mode) query.set('mode', mode);
   if (intent) query.set('intent', intent);
   if (session) query.set('session_id', session);
   const range = query.toString();
-  const overview = useReport<Summary>(['loop-reports', 'overview', days], `${endpoint}/summary?days=${days}`, emptySummary(days));
+  const overview = useReport<Summary>(['loop-reports', 'overview', days, channel], `${endpoint}/summary?days=${days}&channel=${channel}`, emptySummary(days));
   const summary = useReport<Summary>(['loop-reports', 'summary', range], `${endpoint}/summary?${range}`, emptySummary(days));
   const turns = useReport(['loop-reports', 'turns', range, offset], `${endpoint}/turns?${range}&limit=25&offset=${offset}`, NO_TURNS,
     tab === 'turns' || Boolean(selected));
   const modeKeys = ['strict', 'open', 'training'] as const;
   const modeSummaries = useQuery({
-    queryKey: ['loop-reports', 'modes', days, intent, session],
+    queryKey: ['loop-reports', 'modes', days, channel, intent, session],
     queryFn: ({ signal }) => Promise.all(modeKeys.map((m) => {
       const q = new URLSearchParams(query); q.set('mode', m);
       return api<Summary>(`${endpoint}/summary?${q}`, { signal });
@@ -229,6 +245,12 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
           <Select className="w-auto" value={days} onChange={(event) => { setDays(Number(event.target.value)); setIntent(''); resetPage(); }}>
             <option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
           </Select></label>
+        <label className="space-y-1"><span className="block text-xs text-muted">Conversations</span>
+          <Select className="w-auto" value={channel} onChange={(event) => { setChannel(event.target.value); setIntent(''); resetPage(); }}>
+            <option value="chats">Customer chats and Playground</option><option value="customer">Customer chats only</option>
+            <option value="playground">Playground only</option><option value="tests">Tests (Playground, Simulate, replays)</option>
+            <option value="all">Everything</option>
+          </Select></label>
         <label className="space-y-1"><span className="block text-xs text-muted">Mode</span>
           <Select className="w-auto" value={mode} onChange={(event) => { setMode(event.target.value); resetPage(); }}>
             <option value="">All modes</option><option value="strict">Strict</option><option value="open">Open</option>
@@ -245,11 +267,12 @@ function LiveReports({ tab, setTab, session, setSession }: { tab: TabKey; setTab
         <Button size="sm" variant="secondary" className="ml-auto" onClick={() => void downloadCsv(range)}>Download turns as CSV</Button>
       </div>
       {!summary.loading && data.totals.turns === 0 && (
-        <p className="mb-3 text-sm text-muted">No turns in this range yet. Talk to the agent in Chat or the Playground, or widen the range; the reports fill in as it answers.</p>
+        <p className="mb-3 text-sm text-muted">No turns in this range yet. Talk to the agent in Chat or the Playground, widen the range, or pick Everything under Conversations; the reports fill in as it answers.</p>
       )}
       <Card className="overflow-hidden">
         <Tabs tabs={TABS} value={tab} onChange={(t) => { setTab(t); }}>
           <div className="space-y-3 p-3">
+            {session && <div key={session} className="scroll-mt-4"><SessionTrace sessionId={session} onTurn={setSelected} onClose={() => { setSession(''); resetPage(); }} /></div>}
             {turn && <div key={turn.id} className="scroll-mt-4" ref={revealOnMount}><TurnFlow turn={turn} onClose={() => setSelected('')} /></div>}
             {tab === 'overview' && (summary.loading ? <Loading rows={4} /> : <OverviewTab data={data} modeStats={mode ? null : modeStats} />)}
             {tab === 'training' && <TrainingTab query={range}
@@ -286,6 +309,9 @@ function OverviewTab({ data, modeStats }: { data: Summary; modeStats: ModeStats[
       <div className="grid gap-3 lg:grid-cols-2">
         <Section title="Intents handled" sub="Turns per intent; hover for fallbacks.">
           <HBars rows={data.intents.slice(0, 14).map(({ intent: label, turns: value, fallback }) => ({ label: words(label), value, note: `${label}: ${value} turns, ${fallback} fell back` }))} />
+        </Section>
+        <Section title="Where turns came from" sub="Turns per channel in this selection: customer chats, the Playground, simulations and replays.">
+          <HBars empty="No turns." rows={(data.channels ?? []).map(({ key, n }) => ({ label: CHANNEL_LABEL[key] ?? words(key), value: n }))} />
         </Section>
         <Section title="Feedback" sub="Ratings from Chat and the Playground. Ratings re-weight the examples, facts and phrasings a turn used.">
           <HBars empty="No ratings yet." rows={[

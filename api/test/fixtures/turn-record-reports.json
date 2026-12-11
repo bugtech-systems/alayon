@@ -1,6 +1,24 @@
 {
   "summary": {
     "ok": true,
+    "channels": [
+      {
+        "key": "chat",
+        "n": 2
+      },
+      {
+        "key": "sms",
+        "n": 2
+      },
+      {
+        "key": "none",
+        "n": 1
+      },
+      {
+        "key": "studio",
+        "n": 1
+      }
+    ],
     "range": {
       "from": 978307200000,
       "to": 978566400000,

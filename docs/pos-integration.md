@@ -25,7 +25,7 @@ Run the API tests, database tests included, with `docker compose --profile test 
 
 | Variable | Meaning |
 |---|---|
-| `POS_API_URL` | e.g. `http://localhost:4000/api/v1`. Empty means POS integration is off; the default tools then answer that the store system is not connected. |
+| `POS_API_URL` | e.g. `http://localhost:4000/api/v1`. Inside the API container a `localhost` / `127.0.0.1` URL is read as `host.docker.internal` (set `POS_API_URL_NO_REWRITE=1` to keep it). Empty means POS integration is off; the default tools then answer that the store system is not connected. |
 | `POS_EMAIL` / `POS_PASSWORD` | POS user the agent signs in as. Use a dedicated staff account with only the permissions the agent needs; locally it is the demo owner. |
 | `POS_STORE_ID` | Default POS store for the agent. |
 | `POS_TENANT_STORES` | Optional `tenantId:storeId,…` map when one AI deployment serves several stores. |

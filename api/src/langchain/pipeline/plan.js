@@ -151,7 +151,7 @@ export async function plan(state) {
         cls.missingSlots = uniqueMissingSlots([walk.stop.slot, ...(cls.missingSlots || [])]);
       } else if (walk.stop.kind === 'confirm' || walk.stop.kind === 'tool') {
         // The procedure is ready to act: a confirm step ahead asks yes/no first.
-        if (walk.stop.kind === 'confirm') cls.requiresConfirmation = true;
+        if (walk.stop.kind === 'confirm') { cls.requiresConfirmation = true; cls.procedureConfirm = true; }
         if (cls.action === 'ask' && !(cls.missingToolArgs || []).length) {
           cls.action = 'proceed';
           cls.reason = 'procedure_ready';
