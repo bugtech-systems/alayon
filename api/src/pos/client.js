@@ -116,6 +116,22 @@ export class PosError extends Error {
 
 const sessions = new Map(); // storeId|'' -> { token, expiresAt, merchant, permissions, refreshToken, pending }
 
+/* Per-store agent sign-ins (src/pos/agentAccounts.js): the store's own AI staff account. A store
+ * without one uses the shared POS_EMAIL account, which only opens stores of its own business. */
+const storeCredentials = new Map(); // storeId -> { email, password }
+/** Set (or clear) a store's agent sign-in. Returns true when it changed. */
+export function setStoreCredentials(storeId, creds) {
+  if (!storeId) return false;
+  const cur = storeCredentials.get(storeId);
+  const next = creds?.email && creds?.password ? { email: creds.email, password: creds.password } : null;
+  if (cur?.email === next?.email && cur?.password === next?.password) return false;
+  if (next) storeCredentials.set(storeId, next); else storeCredentials.delete(storeId);
+  sessions.delete(storeId); // the next call signs in with the new account
+  return true;
+}
+/** 'store' when the store has its own agent account, else 'shared'. */
+export const agentAccountKind = (storeId = storeIdForTenant()) => (storeCredentials.has(storeId) ? 'store' : 'shared');
+
 /** A POS path for the Tool log, with phone-like numbers in it masked. */
 const logPath = (path) => String(path).replace(/\d{7,}/g, (d) => d.slice(0, 2) + '*'.repeat(d.length - 4) + d.slice(-2));
 
@@ -167,17 +183,37 @@ async function rawFetchOnce(path, { method = 'GET', body, token } = {}) {
   return json?.data ?? json;
 }
 
+/** PosError codes that mean the store's agent sign-in is missing or broken (not a missing permission). */
+export const ACCOUNT_CODES = new Set(['POS_STORE_MISMATCH', 'POS_AGENT_ACCOUNT', 'POS_STORE_UNMAPPED']);
+
+export const NO_AGENT_ACCOUNT_MESSAGE =
+  "this store's AI assistant has no POS account yet. The store owner or an admin signs in to the Studio once with their POS account to connect it";
+
 async function login(storeId) {
-  const body = { email: posConfig.email, ...(posConfig.password ? { password: posConfig.password } : { pin: posConfig.pin }) };
+  const own = storeId ? storeCredentials.get(storeId) : null;
+  const body = own
+    ? { email: own.email, password: own.password }
+    : { email: posConfig.email, ...(posConfig.password ? { password: posConfig.password } : { pin: posConfig.pin }) };
   if (storeId) body.storeId = storeId;
-  const data = await rawFetch('/auth/login', { method: 'POST', body });
+  let data;
+  try {
+    data = await rawFetch('/auth/login', { method: 'POST', body });
+  } catch (e) {
+    // The store's own account was removed or its password changed in the POS.
+    if (own && e instanceof PosError && (e.status === 401 || e.status === 403)) {
+      throw new PosError(`the store's AI POS account could not sign in (${e.message}). ${NO_AGENT_ACCOUNT_MESSAGE}`,
+        { status: 403, code: 'POS_AGENT_ACCOUNT', details: { store_id: storeId } });
+    }
+    throw e;
+  }
   const token = data?.tokens?.accessToken;
   if (!token) throw new PosError('POS login returned no access token', { code: 'POS_AUTH' });
   // The POS opens another store when the one asked for is not allowed for this user.
   // Acting there would read or write the wrong store's customers, so refuse.
   if (storeId && data.merchant?.id !== storeId) {
-    throw new PosError(`the agent's POS user cannot open store ${storeId} (POS opened ${data.merchant?.slug || 'another store'})`,
-      { status: 403, code: 'POS_STORE_MISMATCH' });
+    if (data.tokens?.refreshToken) rawFetchOnce('/auth/logout', { method: 'POST', body: { refreshToken: data.tokens.refreshToken } }).catch(() => {});
+    throw new PosError(own ? `the store's AI POS account cannot open store ${storeId}. ${NO_AGENT_ACCOUNT_MESSAGE}` : NO_AGENT_ACCOUNT_MESSAGE,
+      { status: 403, code: 'POS_STORE_MISMATCH', details: { store_id: storeId, opened: data.merchant?.slug || null } });
   }
   const expiresAt = Date.parse(data.tokens.accessTokenExpiresAt || '') || (Date.now() + 10 * 60_000);
   const session = {
@@ -187,7 +223,7 @@ async function login(storeId) {
     merchant: data.merchant || null,
     permissions: new Set(data.permissions || []),
   };
-  log.info('[pos] signed in', session.merchant?.slug || storeId || '(default store)');
+  log.info('[pos] signed in', session.merchant?.slug || storeId || '(default store)', own ? '(store agent account)' : '(shared account)');
   return session;
 }
 
@@ -256,6 +292,7 @@ export async function posHealth() {
     return {
       enabled: true,
       ok: true,
+      agent_account: agentAccountKind(),
       store: store.merchant ? { id: store.merchant.id, slug: store.merchant.slug, name: store.merchant.name, type: store.merchant.businessType } : null,
     };
   } catch (e) {
@@ -268,11 +305,16 @@ export async function posHealth() {
  * Returns the POS session view: user, merchant (the store opened), stores they can open,
  * permissions. Their POS tokens are not kept: the studio issues its own token.
  */
-export async function posUserLogin({ email, password, pin, storeId }) {
+export async function posUserLogin({ email, password, pin, storeId, keepSession = false }) {
   const body = { email, ...(password ? { password } : { pin }) };
   if (storeId) body.storeId = storeId;
   const data = await rawFetch('/auth/login', { method: 'POST', body });
   if (!data?.user?.id || !data?.merchant?.id) throw new PosError('POS login returned no user', { code: 'POS_AUTH' });
+  // keepSession: the caller uses the session briefly (setting up the store's agent account)
+  // and signs it out itself with posLogout.
+  if (keepSession) {
+    return { user: data.user, merchant: data.merchant, stores: data.stores || [], permissions: data.permissions || [], tokens: data.tokens || null };
+  }
   // Sign the POS session out again: the studio does not use it.
   if (data.tokens?.refreshToken) {
     rawFetch('/auth/logout', { method: 'POST', body: { refreshToken: data.tokens.refreshToken } }).catch(() => {});
@@ -280,8 +322,20 @@ export async function posUserLogin({ email, password, pin, storeId }) {
   return { user: data.user, merchant: data.merchant, stores: data.stores || [], permissions: data.permissions || [] };
 }
 
+/** Calls the POS with someone else's access token (the signed-in owner's, while setting up a store). */
+export function posCallAs(token, path, { method = 'GET', body } = {}) {
+  return rawFetchOnce(path, { method, body, token });
+}
+
+/** Signs a POS session out (best effort). */
+export function posLogout(refreshToken) {
+  if (!refreshToken) return Promise.resolve();
+  return rawFetchOnce('/auth/logout', { method: 'POST', body: { refreshToken } }).catch(() => {});
+}
+
 /** Test hook: forget tokens and cached reads. */
 export function resetPosClient() {
   sessions.clear();
+  storeCredentials.clear();
   cache.clear();
 }

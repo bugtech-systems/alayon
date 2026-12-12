@@ -170,13 +170,38 @@ async function posSessionPayload({ userId, posUser, stores, tenantId, role, stor
 }
 
 /**
+ * An owner's or admin's sign-in gives each of their stores the agent's own POS staff account
+ * (src/pos/agentAccounts.js), so the agent's tools work in every store, not just the one the
+ * shared POS_EMAIL account belongs to. The store being opened is awaited (up to 12 s) so its tools
+ * work right away; the others finish in the background. Never fails the sign-in.
+ */
+async function connectStoreAgents(pos, { actor, openedStoreId, signOut }) {
+  try {
+    const { connectAgentAccounts } = await import('../pos/agentAccounts.js');
+    const { agentAccountKind, tenantForStore } = await import('../pos/client.js');
+    const { opened, all } = connectAgentAccounts(pos, {
+      actor,
+      first: openedStoreId,
+      tenantFor: tenantForStore,
+      hasAccount: (id) => agentAccountKind(id) === 'store',
+    });
+    all.catch((e) => log.warn('[auth] agent accounts:', e.message));
+    await Promise.race([opened, new Promise((r) => setTimeout(r, 12_000))]);
+  } catch (e) {
+    log.warn('[auth] agent accounts not set up:', e.message);
+    signOut();
+  }
+}
+
+/**
  * POST /api/auth/pos-login { email, password | pin, store_id? }
  * Opens the asked-for POS store (or the user's default store). A store with no AI tenant
  * yet is set up from the template when the user is its owner or admin.
  */
 authRouter.post('/auth/pos-login', loginLimiter, async (req, res, next) => {
   try {
-    const { posEnabled, posUserLogin, tenantForStore, PosError } = await import('../pos/client.js');
+    const posClient = await import('../pos/client.js');
+    const { posEnabled, posUserLogin, tenantForStore, PosError } = posClient;
     if (!posEnabled()) return res.status(404).json({ ok: false, error: 'POS sign-in is not configured on this server' });
     const parsed = PosLoginBody.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ ok: false, error: 'email and password (or PIN) are required' });
@@ -184,7 +209,7 @@ authRouter.post('/auth/pos-login', loginLimiter, async (req, res, next) => {
 
     let pos;
     try {
-      pos = await posUserLogin({ email, password, pin, storeId });
+      pos = await posUserLogin({ email, password, pin, storeId, keepSession: true });
     } catch (e) {
       if (e instanceof PosError && (e.status === 401 || e.status === 400 || e.status === 422)) {
         return res.status(401).json({ ok: false, error: 'invalid POS email or password' });
@@ -192,7 +217,11 @@ authRouter.post('/auth/pos-login', loginLimiter, async (req, res, next) => {
       if (e instanceof PosError && e.code === 'POS_UNREACHABLE') return res.status(503).json({ ok: false, error: 'the POS is not reachable' });
       throw e;
     }
+    // The POS session is kept only to give the user's stores their agent account; every path
+    // below signs it out (connectAgentAccounts does, or signOut for an early return).
+    const signOut = () => { const { posLogout } = posClient; posLogout(pos.tokens?.refreshToken); };
     if (storeId && pos.merchant.id !== storeId) {
+      signOut();
       return res.status(403).json({ ok: false, error: 'you cannot open that POS store' });
     }
 
@@ -205,11 +234,12 @@ authRouter.post('/auth/pos-login', loginLimiter, async (req, res, next) => {
       if (withAgent) store = withAgent;
     }
     const role = mapPosRole(store.role || pos.user.role);
-    if (role === 'rider') return res.status(403).json({ ok: false, error: `the POS role ${pos.user.role} has no studio access` });
+    if (role === 'rider') { signOut(); return res.status(403).json({ ok: false, error: `the POS role ${pos.user.role} has no studio access` }); }
 
     let tenantId = tenantForStore(store.id);
     if (!tenantId) {
       if (!CAN_PROVISION.has(role)) {
+        signOut();
         return res.status(403).json({ ok: false, error: 'this store has no AI agent yet; ask the store owner to sign in once to set it up' });
       }
       const { provisionTenantForStore } = await import('../pos/tenants.js');
@@ -219,6 +249,7 @@ authRouter.post('/auth/pos-login', loginLimiter, async (req, res, next) => {
     const userId = await upsertPosUser(pos.user);
     await upsertMembership(userId, tenantId, role);
     log.info(`[auth] POS sign-in ${pos.user.id} → ${tenantId} as ${role}`);
+    await connectStoreAgents(pos, { actor: userId, openedStoreId: store.id, signOut });
     return res.json(await posSessionPayload({ userId, posUser: pos.user, stores: pos.stores, tenantId, role, storeId: store.id }));
   } catch (e) { next(e); }
 });

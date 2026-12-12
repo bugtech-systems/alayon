@@ -17,7 +17,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeDefinition, toolSpec, registerTransform } from './definition.js';
-import { posGet, posPost, posPatch, posStore, invalidate, PosError, businessTypeForTenant } from '../pos/client.js';
+import { posGet, posPost, posPatch, posStore, invalidate, PosError, ACCOUNT_CODES, businessTypeForTenant } from '../pos/client.js';
 import {
   php, pesos, toCents, phoneKey, posPhone,
   listCustomers, resolveToolCustomer, customerView,
@@ -91,7 +91,7 @@ function fail(e, what) {
     const denied = e.status === 403;
     return {
       ok: false,
-      message: denied ? `${what}: the assistant's POS account is not allowed to do this.` : `${what}: ${e.message}`,
+      message: denied && !ACCOUNT_CODES.has(e.code) ? `${what}: the assistant's POS account is not allowed to do this.` : `${what}: ${e.message}`,
       data: { pos_error: e.code, status: e.status, details: e.details ?? null },
     };
   }

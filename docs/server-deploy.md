@@ -271,6 +271,7 @@ edit `.env` or commit to `dev`.
 | Studio not reachable from another PC | Set `PUBLIC_BIND=0.0.0.0` in `.env`. If ufw is on, open the firewall: `sudo ufw allow 3111/tcp && sudo ufw allow 3110/tcp`. |
 | `not healthy in time: api(running/starting)` | Read `docker compose logs api`. A slow first boot needs a longer timeout: `HEALTH_TIMEOUT=600 bash scripts/deploy.sh`. |
 | Embedding or turns fail with an Ollama error | Check `curl http://192.168.1.140:11434/api/tags` from the server. That PC must be on, with Ollama listening on the LAN (`OLLAMA_HOST=0.0.0.0`), and have the models named in `.env` and `ai_models`. |
+| Tools in one store fail with "has no POS account yet" (`POS_STORE_MISMATCH` in the Tool log) | That store belongs to another POS business than `POS_EMAIL`. Its owner or an admin signs in to the Studio once; that creates the store's agent account (see pos-integration.md). `docker compose logs api \| grep "agent account"` shows the result. |
 | POS sign-in or tools fail | The `alayon-pos` stack must be up on :4000 (`docker ps`), and `POS_EMAIL`/`POS_PASSWORD`/`POS_STORE_ID` must be valid for it. The API reaches it through `host.docker.internal`. |
 | `$'\r': command not found` | A script was saved with Windows line endings. `.gitattributes` keeps `*.sh` LF; for a hand-copied file, run `sed -i 's/\r$//' file`. |
 | Disk full during build | `docker system prune -af` removes unused images (volumes and data stay). Then redeploy. |

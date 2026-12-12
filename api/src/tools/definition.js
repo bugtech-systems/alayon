@@ -33,7 +33,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { traceStep } from './toolLog.js';
-import { posRequest, PosError, businessTypeForTenant } from '../pos/client.js';
+import { posRequest, PosError, ACCOUNT_CODES, businessTypeForTenant } from '../pos/client.js';
 
 export const TOOL_FORMAT = 'alayon.tool/1';
 export const BUNDLE_FORMAT = 'alayon.tools/1';
@@ -580,7 +580,7 @@ function posFailure(e, def) {
   const what = `Could not run ${def.name}`;
   return {
     ok: false,
-    message: denied ? `${what}: the assistant's POS account is not allowed to do this.` : `${what}: ${e.message}`,
+    message: denied && !ACCOUNT_CODES.has(e.code) ? `${what}: the assistant's POS account is not allowed to do this.` : `${what}: ${e.message}`,
     data: { pos_error: e.code, status: e.status, details: e.details ?? null },
   };
 }

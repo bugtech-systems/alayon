@@ -9,6 +9,11 @@ import { ensureDefaultTenantMapping, loadTenantStores } from './pos/tenants.js';
 // by another API process is picked up.
 async function refreshTenantStores() {
   try { await loadTenantStores(); } catch (e) { log.warn('[pos] could not load tenant stores:', e.message); }
+  try {
+    const { loadAgentAccounts } = await import('./pos/agentAccounts.js');
+    const n = await loadAgentAccounts();
+    if (n) log.info('[pos] loaded', n, 'new or changed store agent account(s)');
+  } catch (e) { log.warn('[pos] could not load store agent accounts:', e.message); }
 }
 await ensureDefaultTenantMapping().catch((e) => log.warn('[pos] default tenant mapping:', e.message));
 await refreshTenantStores();

@@ -26,13 +26,27 @@ Run the API tests, database tests included, with `docker compose --profile test 
 | Variable | Meaning |
 |---|---|
 | `POS_API_URL` | e.g. `http://localhost:4000/api/v1`. Inside the API container a `localhost` / `127.0.0.1` URL is read as `host.docker.internal` (set `POS_API_URL_NO_REWRITE=1` to keep it). Empty means POS integration is off; the default tools then answer that the store system is not connected. |
-| `POS_EMAIL` / `POS_PASSWORD` | POS user the agent signs in as. Use a dedicated staff account with only the permissions the agent needs; locally it is the demo owner. |
+| `POS_EMAIL` / `POS_PASSWORD` | Shared POS user the agent signs in as in `POS_STORE_ID`'s business. Other businesses' stores use their own agent account (below). Locally it is the demo owner. |
+| `POS_AGENT_KEY` | Optional key that encrypts the per-store agent passwords. Default: derived from `JWT_SECRET`. Changing either means each owner signs in once more to set the accounts up again. |
+| `POS_AGENT_EMAIL_DOMAIN` | Email domain of the per-store agent accounts (default `agent.alayon.store`). |
 | `POS_STORE_ID` | Default POS store for the agent. |
 | `POS_TENANT_STORES` | Optional `tenantId:storeId,…` map when one AI deployment serves several stores. |
 | `POS_DATABASE_URL` | Read-only connection to the POS database, used by SQL custom tools. |
 | `POS_TEMPLATE_TENANT_ID` | Tenant whose agent setup a newly connected store starts from (default `DEFAULT_TENANT_ID`). |
 
 The client (`src/pos/client.js`) keeps one signed-in session per store and renews it on 401. It caches catalog and customer reads for 30 s; any write clears that cache. `/api/health` reports `pos`, and `ok` is false when the POS is configured but unreachable.
+
+## The agent's POS account in each store (`src/pos/agentAccounts.js`)
+
+A POS user opens only stores of its own business. The shared `POS_EMAIL` account therefore cannot work in another owner's store: the POS opens a different store, and the client refuses the call with `POS_STORE_MISMATCH` rather than read the wrong store.
+
+Each store therefore gets its own agent account:
+
+- When an owner or admin signs in to the Studio with their POS account, the AI uses that sign-in, before signing it out, to create a staff user **Alayon AI Assistant** (`ai-<store id>@agent.alayon.store`, role ADMIN, random password) in each store they manage. A store whose account already exists has its password reset instead.
+- The store being opened is set up before the sign-in returns (up to 12 s). The others finish in the background, using `POST /auth/switch-store` on the same sign-in.
+- The password is kept AES-256-GCM encrypted in `pos_agent_accounts` (migration `m023`). The POS client signs in as that user for the store. Every API process reloads the table each minute.
+- The `POS_STORE_ID` store keeps the shared account.
+- Until a store is connected, its tools answer: "this store's AI assistant has no POS account yet. The store owner or an admin signs in to the Studio once with their POS account to connect it". The same applies after the owner deactivates or removes the account on the POS Staff page.
 
 ## Default tools (`src/tools/defaults.js`)
 
