@@ -46,7 +46,7 @@ type Turn = {
   created_at: number;
   loop: (LoopRecord & { mode?: string | null }) | null;
 };
-const endpoint = '/analytics/loop';
+const endpoint = '/insights/loop';
 const emptySummary = (days: number): Summary => ({
   totals: { turns: 0, sessions: 0, fallback_rate: null, guarded_rate: null, avg_confidence: null, rated_good: 0, rated_bad: 0, corrected: 0 },
   latency: [], intents: [], transitions: [], series: [], range: { bucket_ms: emptyRange(days).bucket_ms }, confirmation: { asked: 0, approved: 0 },

@@ -1,7 +1,7 @@
 'use client';
 // Intent sequence tracing for one session: every message in order, each reply's intent (and where
 // it changed), how it was picked, the loop stages it ran, its tools, and every tool call's input,
-// steps and output. Reads GET /analytics/loop/sessions/:id/trace.
+// steps and output. Reads GET /insights/loop/sessions/:id/trace.
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
@@ -34,7 +34,7 @@ type Trace = {
 export function SessionTrace({ sessionId, onTurn, onClose }: { sessionId: string; onTurn?: (id: string) => void; onClose: () => void }) {
   const trace = useQuery({
     queryKey: ['loop-reports', 'session-trace', sessionId],
-    queryFn: ({ signal }) => api<Trace>(`/analytics/loop/sessions/${encodeURIComponent(sessionId)}/trace`, { signal }),
+    queryFn: ({ signal }) => api<Trace>(`/insights/loop/sessions/${encodeURIComponent(sessionId)}/trace`, { signal }),
   });
   const [openCall, setOpenCall] = useState<string | null>(null);
   const t = trace.data;

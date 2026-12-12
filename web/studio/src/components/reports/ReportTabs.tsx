@@ -1,6 +1,6 @@
 'use client';
 // The Reports tabs that answer "what should I train next?", "where do conversations go?"
-// and "what did each stage of the agent loop do?". Data: /analytics/loop/{training,flows,stages}.
+// and "what did each stage of the agent loop do?". Data: /insights/loop/{training,flows,stages}.
 import { Card, CardBody, CardTitle } from '@/components/ui/Card';
 import { Stat, StatGrid } from '@/components/ui/Stat';
 import { Badge } from '@/components/ui/Badge';
@@ -11,7 +11,7 @@ import { duration, words } from '@/lib/format';
 import { ConfidenceHistogram, HBars, OutcomeBar, STATUS, STORE_COLORS, StackedColumns, TransitionHeatmap, type Series } from './charts';
 import { FlowDiagram, type FlowLink, type FlowNode } from './FlowDiagram';
 
-const endpoint = '/analytics/loop';
+const endpoint = '/insights/loop';
 
 /** A report section: titled card with its explanation. */
 export function Section({ title, sub, children, action }: { title: string; sub?: string; children: React.ReactNode; action?: React.ReactNode }) {

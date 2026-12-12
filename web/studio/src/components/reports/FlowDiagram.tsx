@@ -2,7 +2,7 @@
 // Intent flow tracing: sessions move left to right through their intents, one column per
 // step. Band width is the number of sessions. Where sessions end is a small outcome marker
 // beside the intent they ended on (answered, waiting on the customer, fell back), so no band
-// has to cross the chart. Built from /analytics/loop/flows.
+// has to cross the chart. Built from /insights/loop/flows.
 import { useId, useMemo, useState } from 'react';
 import { HatchDefs, STATUS } from './charts';
 

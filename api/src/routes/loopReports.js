@@ -29,6 +29,9 @@ import {
 const q = (text, params) => dbRows(text, params).catch((e) => { console.error('[loop-reports]', e.message); return []; });
 const one = (text, params) => dbOne(text, params).catch((e) => { console.error('[loop-reports]', e.message); return null; });
 
+// Served under /insights/loop/* and, for older clients, /analytics/loop/*.
+// Ad and tracker blockers (EasyList, uBlock, Brave) cancel any request whose path contains
+// /analytics/, which showed as net::ERR_BLOCKED_BY_CLIENT on the Studio's Reports page.
 export const loopReportsRouter = Router();
 
 const DAY = 86_400_000;
@@ -44,7 +47,7 @@ const turnFilter = (req, params) => turnWhere(turnFilterFromQuery(req.query), pa
 
 const pct = (n, d) => (d ? Math.round((1000 * Number(n)) / Number(d)) / 10 : null);
 
-loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/summary', '/analytics/loop/summary'], async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);
@@ -188,7 +191,7 @@ loopReportsRouter.get('/analytics/loop/summary', async (req, res, next) => {
 });
 
 /* ── Agent loop stages: what each pipeline stage did (meta.loop.pipeline) ── */
-loopReportsRouter.get('/analytics/loop/stages', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/stages', '/analytics/loop/stages'], async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);
@@ -296,7 +299,7 @@ export function intentFlows(rows, { steps = 5, top = 12 } = {}) {
   };
 }
 
-loopReportsRouter.get('/analytics/loop/flows', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/flows', '/analytics/loop/flows'], async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);
@@ -307,7 +310,7 @@ loopReportsRouter.get('/analytics/loop/flows', async (req, res, next) => {
 });
 
 /* ── Training: feedback, Review decisions and memory, over time and per intent ── */
-loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/training', '/analytics/loop/training'], async (req, res, next) => {
   try {
     const { from, to, tz } = range(req);
     const bucketMs = to - from <= 2 * DAY ? 3_600_000 : DAY;
@@ -363,7 +366,7 @@ loopReportsRouter.get('/analytics/loop/training', async (req, res, next) => {
 });
 
 
-loopReportsRouter.get('/analytics/loop/turns', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/turns', '/analytics/loop/turns'], async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);
@@ -377,7 +380,7 @@ loopReportsRouter.get('/analytics/loop/turns', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-loopReportsRouter.get('/analytics/loop/turns/:id', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/turns/:id', '/analytics/loop/turns/:id'], async (req, res, next) => {
   try {
     const turn = await one(`SELECT ${TURN_COLUMNS}, m.meta AS meta FROM ai_messages m WHERE m.id = $1 AND m.direction = 'out'`, [req.params.id]);
     if (!turn) return res.status(404).json({ ok: false, error: 'turn not found' });
@@ -389,7 +392,7 @@ loopReportsRouter.get('/analytics/loop/turns/:id', async (req, res, next) => {
 });
 
 /** One Turn as Studio shows it (the Turn record module's view). */
-loopReportsRouter.get('/analytics/loop/turns/:id/view', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/turns/:id/view', '/analytics/loop/turns/:id/view'], async (req, res, next) => {
   try {
     const row = await one(`SELECT ${TURN_COLUMNS}, m.meta AS meta, m.parent_id,
                                   (SELECT i.created_at FROM ai_messages i WHERE i.id = m.parent_id) AS asked_at
@@ -410,7 +413,7 @@ loopReportsRouter.get('/analytics/loop/turns/:id/view', async (req, res, next) =
  * reply's intent, route, stages and tools, and every tool call the session made. Intent sequence
  * tracing reads this: it shows where the intent changed and why.
  */
-loopReportsRouter.get('/analytics/loop/sessions/:id/trace', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/sessions/:id/trace', '/analytics/loop/sessions/:id/trace'], async (req, res, next) => {
   try {
     const sid = req.params.id;
     const [messages, toolCalls] = await Promise.all([
@@ -453,7 +456,7 @@ loopReportsRouter.get('/analytics/loop/sessions/:id/trace', async (req, res, nex
   } catch (e) { next(e); }
 });
 
-loopReportsRouter.get('/analytics/loop/export.csv', async (req, res, next) => {
+loopReportsRouter.get(['/insights/loop/export.csv', '/analytics/loop/export.csv'], async (req, res, next) => {
   try {
     const params = [];
     const where = turnFilter(req, params);

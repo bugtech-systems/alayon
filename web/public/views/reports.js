@@ -20,7 +20,7 @@ export function mount(root, params) {
   async function loadLive() {
     if (!isLive()) return;
     try {
-      liveData = await api(`/analytics/loop/summary?from=${Date.now() - liveDays * 86_400_000}`);
+      liveData = await api(`/insights/loop/summary?from=${Date.now() - liveDays * 86_400_000}`);
       liveErr = null;
     } catch (e) { liveErr = e.message; }
     renderLive();

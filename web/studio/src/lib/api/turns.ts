@@ -115,7 +115,7 @@ export type LoopRecord = {
 };
 
 /**
- * One Turn as Studio shows it (api GET /analytics/loop/turns/:id/view, src/turns/turnRecord.js turnView).
+ * One Turn as Studio shows it (api GET /insights/loop/turns/:id/view, src/turns/turnRecord.js turnView).
  * `counted` is false for a test Channel's Turn or a reply a rerun replaced.
  */
 export type StoredTurnView = {
