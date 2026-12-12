@@ -83,6 +83,10 @@ test('every seeded scenario reaches its goal in open mode', () => {
 
 test('custom prompt simulations record goals and confirmed writes across modes without mutating the workspace', () => {
   const state = fresh();
+  // Training mode samples among close intents on purpose, seeded per random session id. At the
+  // default exploration (0.5) it picked product_information for this order about 4% of runs and
+  // failed CI at random; this test is about goal and write bookkeeping, so explore as little as possible.
+  state.settings.exploration = 0;
   const before = structuredClone(state);
   const prompt = 'Order po ng 2 galon na slim, pa-deliver po bukas.';
   const sessions = ['strict', 'open', 'training'].map((mode) => simulate(state, { mode, prompt, goalId: 'order' }));
