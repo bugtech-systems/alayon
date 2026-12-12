@@ -288,6 +288,21 @@ export const aiEndpointApi = {
   test: (url: string | null) => api<AiProbe>('/settings/ai-endpoint/test', { method: 'POST', body: { url } }),
 };
 
+/* ── POS connection: the agent's POS account in the open store ───────── */
+
+export type PosConnection = {
+  ok: true; enabled: boolean; tenant_id?: string; store_id: string | null;
+  account?: 'store' | 'shared' | null; agent_email?: string | null;
+  last_ok_at?: number | null; last_error?: string | null;
+  check?: { ok: boolean; code?: string | null; error?: string; store?: { slug: string; name: string; type?: string } | null };
+};
+
+export const posConnectionApi = {
+  get: () => api<PosConnection>('/pos/connection'),
+  connect: (body: { email: string; password?: string; pin?: string }) =>
+    api<PosConnection>('/pos/connection', { method: 'POST', body }),
+};
+
 /* ── Models and tools ─────────────────────────────────────────────────── */
 
 export type ModelRow = {

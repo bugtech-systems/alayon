@@ -46,6 +46,7 @@ Each store therefore gets its own agent account:
 - The store being opened is set up before the sign-in returns (up to 12 s). The others finish in the background, using `POST /auth/switch-store` on the same sign-in.
 - The password is kept AES-256-GCM encrypted in `pos_agent_accounts` (migration `m023`). The POS client signs in as that user for the store. Every API process reloads the table each minute.
 - The `POS_STORE_ID` store keeps the shared account.
+- Without signing out: **Models and tools → Servers → Alayon POS connection** (`GET/POST /api/pos/connection`) shows the live sign-in check and connects the open store with an owner's or admin's POS sign-in.
 - Until a store is connected, its tools answer: "this store's AI assistant has no POS account yet. The store owner or an admin signs in to the Studio once with their POS account to connect it". The same applies after the owner deactivates or removes the account on the POS Staff page.
 
 ## Default tools (`src/tools/defaults.js`)

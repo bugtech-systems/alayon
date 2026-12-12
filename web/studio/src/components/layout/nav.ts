@@ -43,7 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Business',
     items: [
-      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Models, tools, tool log and AI server', needs: 'system.manage' },
+      { href: '/models', label: 'Models and tools', icon: Boxes, hint: 'Models, tools, tool log, POS connection and AI server', needs: 'system.manage' },
     ],
   },
 ];

@@ -1,6 +1,7 @@
 'use client';
 // One tool call, laid out as Input → Process → Output: what went in, each POS / SQL / HTTP
 // step the tool ran (with status and time), and what came back. Used by the Test panel and the Tool log.
+import Link from 'next/link';
 import { Badge } from '@/components/ui/Badge';
 import { duration } from '@/lib/format';
 import type { ToolStep } from '@/lib/api/studio';
@@ -48,6 +49,13 @@ export function ToolSteps({ steps }: { steps?: ToolStep[] | null }) {
   );
 }
 
+/** The tool failed because the store's agent has no POS account it can open the store with. */
+const ACCOUNT_CODES = new Set(['POS_STORE_MISMATCH', 'POS_AGENT_ACCOUNT']);
+function needsPosAccount(data: unknown): boolean {
+  const code = data && typeof data === 'object' ? (data as { pos_error?: unknown }).pos_error : null;
+  return typeof code === 'string' && ACCOUNT_CODES.has(code);
+}
+
 export function ToolCallDetail({ args, steps, message, data, error, ok }: {
   args?: unknown; steps?: ToolStep[] | null; message?: string | null; data?: unknown; error?: string | null; ok?: boolean;
 }) {
@@ -65,6 +73,11 @@ export function ToolCallDetail({ args, steps, message, data, error, ok }: {
         <h4 className="text-xs font-medium text-muted">3. Output</h4>
         {message && <p className={`text-xs ${ok === false ? 'text-danger' : ''}`}>{message}</p>}
         {error && error !== message && <p className="text-xs text-danger break-words">Error: {error}</p>}
+        {needsPosAccount(data) && (
+          <p className="text-xs">
+            <Link href="/models?tab=server" className="text-brand-300 underline">Connect this store to the POS</Link> to fix it.
+          </p>
+        )}
         <Json value={data} label="Tool output data" />
       </section>
     </div>
